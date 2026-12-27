@@ -98,8 +98,9 @@ data class CallUi(
 )
 
 /** Last cellular call and its close deadline, on the host's monotonic clock. */
-data class EndedCallUi(val caller: CallUi, val closeAtMs: Long) {
+data class EndedCallUi(val caller: CallUi, val closeAtMs: Long, val keptOpen: Boolean = false) {
     fun remainingMs(nowMs: Long): Long = (closeAtMs - nowMs).coerceAtLeast(0L)
+    fun visibleAt(nowMs: Long): Boolean = keptOpen || remainingMs(nowMs) > 0L
 }
 
 /** Everything the in-call screen shows. */
@@ -121,9 +122,15 @@ data class InCallUi(
 fun InCallUi.retainEndedCall(previous: InCallUi, nowMs: Long): InCallUi {
     if (primary != null) return this
     val endedCall = previous.primary?.let { EndedCallUi(it, nowMs + 3_000) }
-        ?: previous.ended?.takeIf { it.remainingMs(nowMs) > 0 }
+        ?: previous.ended?.takeIf { it.visibleAt(nowMs) }
     return copy(ended = endedCall)
 }
+
+fun InCallUi.keepEndedCallOpen(expected: EndedCallUi): InCallUi =
+    if (primary == null && ended == expected) copy(ended = expected.copy(keptOpen = true)) else this
+
+fun InCallUi.clearEndedCall(expected: EndedCallUi): InCallUi =
+    if (ended == expected) copy(ended = null) else this
 
 /** What the in-call screen's buttons do; the platform acts on the real calls, only from taps. */
 interface InCallActions {
@@ -361,7 +368,7 @@ private fun RoundToggle(button: CallButton, on: Boolean, onClick: () -> Unit, mo
 }
 
 @Composable
-fun EndedCallScreen(call: CallUi, secondsRemaining: Int, actions: InCallActions, onClose: () -> Unit) {
+fun EndedCallScreen(call: CallUi, secondsRemaining: Int?, actions: InCallActions, onKeepOpen: () -> Unit, onClose: () -> Unit) {
     Surface(Modifier.fillMaxSize()) {
         Column(
             Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = 24.dp),
@@ -390,8 +397,10 @@ fun EndedCallScreen(call: CallUi, secondsRemaining: Int, actions: InCallActions,
                     }
                 }
             }
-            Button(onClick = onClose, modifier = Modifier.padding(vertical = 20.dp)) {
-                Text("Close ($secondsRemaining)")
+            Row(Modifier.padding(vertical = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                if (secondsRemaining != null) TextButton(onClick = onKeepOpen) { Text("Keep open") }
+                Button(onClick = onClose) { Text(secondsRemaining?.let { "Close ($it)" } ?: "Close") }
             }
         }
     }

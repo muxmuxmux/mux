@@ -1092,6 +1092,16 @@ list position.
 Above it in the [stack](#hub-buttons), an optional mux button opens the mux assistant's chat, or opens it in
 Talk mode (Settings → Talk mode → Floating mux button; see [talk-mode.md](talk-mode.md#entering-and-leaving)).
 
+In [Hub search](#hub-search), **Group** and **Blast** turn the search into a recipient picker.
+Long-press a saved contact or an eligible local result to start a Group selection. Selected people
+and group chats keep their checkmarks as the query changes, and can be removed from the selection
+bar. **Cancel** returns to ordinary search. Changing the profile, rail or content filter clears
+the selection. Recipient selection is unavailable in Incognito.
+
+**Continue** opens **Select network** with those recipients and the chosen mode. The page uses the
+same route and membership checks as **New chat**. Returning from it takes you back to search.
+Selecting recipients or continuing does not create a chat or send anything.
+
 Calendar audience, contact and group linking, Merge contacts, Search everyone, Blast audience,
 Graph connection, Connect, and profile rules use the same search field and person rows.
 Selected people stay visible while filtering a multi-select list. The New chat, group merge,
@@ -1692,8 +1702,9 @@ avatar and name, a grid of round toggle buttons, and one red End button (see
 
 - The options, in this order:
   - each of the person's phone numbers, from any identity (the phone's contacts, call history,
-    WhatsApp, Signal, Google Messages, …), once per number. It opens the phone's dialer with the
-    number filled in (`ACTION_DIAL`), where the user places the call;
+    WhatsApp, Signal, Google Messages, …), once per number. Tapping the Phone option calls that
+    number on Android, following the phone's permission and SIM rules. The device dialer fills in
+    the number when direct calling is unavailable;
   - WhatsApp, Signal, Telegram and Messenger, once per identity the person has there with a usable
     number, username or ID. It opens the person's chat in that app, whose own call button places the
     call. None of these apps documents a link that starts a call, so `mux` never tries one;
@@ -1718,7 +1729,7 @@ avatar and name, a grid of round toggle buttons, and one red End button (see
 
   | Option | Link | Opens | Verified |
   |---|---|---|---|
-  | Phone | `ACTION_DIAL` with `tel:<number>` | the dialer, number filled in (`mux`'s dial pad when it is the phone app) | Android docs; the same intent as Call back |
+  | Phone | Android Telecom or the device dialer | the selected call on Android, or the number filled in the dialer | [Phone call behavior](phone.md#calling-and-messaging-a-number) |
   | WhatsApp | `https://wa.me/<number>`, digits only | the chat | link: WhatsApp docs; on the phone: unverified |
   | Telegram | `https://t.me/<username>`, else `https://t.me/+<number>`, else `tg://openmessage?user_id=<id>` | the chat | `t.me` links: Telegram docs; `tg://openmessage`: unverified |
   | Signal | `https://signal.me/#p/+<number>` | the chat | unverified (the link form is not documented) |
@@ -3081,10 +3092,10 @@ A complete email address can find a local person by the exact address observed i
 saved contact data within the search scope, even when there is no one-to-one thread. Separate
 people with the same address remain separate. This lookup uses the device's stored evidence.
 
-For a typed **All** search, eligible saved contacts, indexed messages, and matching chat titles
-appear as each local lookup finishes. Saved contacts stay first in **Your contacts**, while
-available messages can appear before a slower contact lookup finishes. The selected profile and
-rail constrain these results from the first row.
+For a typed **All** search in the Inbox or on an account or network rail, saved contacts that
+match an indexed name appear as you type, using their saved names and pictures. The search adds
+matching messages, chat titles and details as their lookups finish. Saved contacts stay first in
+**Your contacts**. The selected profile and rail constrain these results from the first row.
 The list shows that searching is still in progress until the ranked local response arrives. That
 response incorporates people, Graph and other ranked matches, may reorder the initial rows and
 shows each result once. Changing or closing the search discards pending results for the old
@@ -3094,11 +3105,12 @@ criteria. Network results keep their existing eligibility and search policy.
 With **All**, the result list has small headings for the sections that have results.
 **Your contacts** shows people linked to a local contact card or saved account contact.
 Tapping a local person result opens their contact conversation directly, with the active profile
-and network scope. An own-profile or Photos-only result opens its profile. Long-press a saved
-contact to open its profile or edit the contact. Long-pressing any person result also offers
-**Hide** and **Forget…** (see [Person actions](#person-actions)). Hidden and blocked people never
-appear in the results. When a scoped chat is
-available, the same menu also offers that chat's inbox actions. **On this device** keeps other
+and network scope. An own-profile or Photos-only result opens its profile. A long press on an
+eligible recipient enters [Group or Blast selection](#new-conversation). Use the row’s **More** menu
+for actions such as **Open profile**, **Edit contact**, **Hide** and **Forget…** (see [Person actions](#person-actions)).
+When selection is unavailable, long press opens those actions. Hidden and blocked people never
+appear in the results. When a scoped chat is available, the same menu also offers that chat's inbox
+actions. **On this device** keeps other
 local people, chats, messages and content together by relevance. **Network results** shows live
 network matches and account search status.
 Content-specific searches keep their own layout.

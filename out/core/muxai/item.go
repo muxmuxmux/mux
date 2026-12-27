@@ -58,6 +58,8 @@ type Item struct {
 	TS int64 `json:"-"`
 	// HistoricalTurnStart marks an earlier composer submission supplied as quoted data.
 	HistoricalTurnStart bool `json:"-"`
+	// BrowserTurn limits displayable public-web history to its originating model turn.
+	BrowserTurn string `json:"browser_turn,omitempty"`
 
 	// Tool calls and results.
 	CallID         string                           `json:"call_id,omitempty"`

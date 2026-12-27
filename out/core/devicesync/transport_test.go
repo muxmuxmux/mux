@@ -33,6 +33,7 @@ type testProjection struct {
 	block       atomic.Pointer[func(context.Context) error]
 	beforeApply atomic.Pointer[func(context.Context, Batch[string]) error]
 	liveText    *LiveTextOptions[string]
+	account     func(context.Context, string, string, AccountHistoryQuery) (Batch[string], error)
 }
 
 func testHistory(source ...string) *testProjection {
@@ -74,7 +75,8 @@ func (p *testProjection) openWithDatasets(t *testing.T, chat *ChatOptions, conta
 	}
 	node, err := newNode(t.Context(), Options[string]{
 		Chat: chat, Contacts: contacts, OwnDeviceChats: own, Followups: followups, AnalyzerOwnership: analyzer, ChatPins: pinOptions,
-		LiveText: p.liveText,
+		LiveText:       p.liveText,
+		AccountHistory: p.account,
 		Load: func() ([]byte, error) {
 			p.mu.Lock()
 			defer p.mu.Unlock()

@@ -19,6 +19,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -91,6 +93,8 @@ data class PeopleRow(
     val reach: List<String> = emptyList(),
     /** Open merge suggestions (People directory only). */
     val suggestions: Int = 0,
+    /** The local name index confirmed a saved contact before its details loaded. */
+    val savedContactPreview: Boolean = false,
 ) {
     fun summary() = PersonSummary(id, displayName, avatar, isSelf, networks, identities, lastActivityTs, tier)
 }
@@ -221,6 +225,13 @@ suspend fun Api.searchQuery(query: String, scope: String, live: Boolean = true, 
         if (progressive) put("progressive", true)
     })
 
+private suspend fun Api.searchContactPreview(query: String, profileId: String?, rail: HubFilter?): List<RankedResult> =
+    client.request("search.contacts_preview", buildJsonObject {
+        put("query", query)
+        profileId?.let { put("profile_id", it) }
+        rail?.let { put("rail", railJson(it)) }
+    })
+
 /** The channel rail's filter as search.query takes it (views.md "Search and filters"). */
 fun railJson(f: HubFilter): JsonObject = buildJsonObject {
     fun strs(v: List<String>) = JsonArray(v.map { JsonPrimitive(it) })
@@ -305,6 +316,7 @@ fun rememberPeopleSearch(api: Api, query: String, scope: String, profileId: Stri
     val criteria = PeopleSearchScope(scope, profileId, types, rail, browseContacts, q)
     // Leaving these criteria and then returning creates a new response owner.
     val queryScope = remember(api, criteria) { Any() }
+    var contactPreview by remember(queryScope) { mutableStateOf(emptyList<RankedResult>()) }
     val watchingRoster by rememberUpdatedState(browseContacts)
     val live = remember(api) { LiveSearchState() }
     val idle = remember { LiveSearchState() }
@@ -340,6 +352,14 @@ fun rememberPeopleSearch(api: Api, query: String, scope: String, profileId: Stri
         } finally {
             cancelRequestedSearch()
         }
+    }
+    LaunchedEffect(queryScope) {
+        if (scope != "hub" || q.isEmpty() || types.isNotEmpty() ||
+            rail != null && !rail.canBrowseContacts()) return@LaunchedEffect
+        val rows = try { api.searchContactPreview(q, profileId, rail) }
+        catch (e: Exception) { e.rethrowCancellation(); return@LaunchedEffect }
+        currentCoroutineContext().ensureActive()
+        contactPreview = rows
     }
     LaunchedEffect(api, criteria, rosterRevision.takeIf { browseContacts }) {
         cancelRequestedSearch()
@@ -391,7 +411,11 @@ fun rememberPeopleSearch(api: Api, query: String, scope: String, profileId: Stri
         }
     }
     val current = scopedResponse?.takeIf { it.first === queryScope }?.second
-    return current to (if (current == null || current.partial || current.failed) idle else live)
+    val visible = if (contactPreview.isNotEmpty() && (current == null || current.partial || current.failed)) {
+        val response = current ?: SearchResponse(partial = true)
+        response.copy(results = (contactPreview + response.results).associateBy { SearchRow.Local(it).key }.values.toList())
+    } else current
+    return visible to (if (visible == null || visible.partial || visible.failed) idle else live)
 }
 
 /** The People section: each person with how they are known and where they can be reached. */
@@ -415,6 +439,7 @@ fun PeopleResultRow(
     selected: Boolean = false,
     onSelect: (() -> Unit)? = null,
     menuItems: (@Composable (dismiss: () -> Unit) -> Unit)? = null,
+    onLongPressSelect: (() -> Unit)? = null,
 ) {
     var menuOpen by remember(p.id) { mutableStateOf(false) }
     var open by remember(p.id) { mutableStateOf(false) }
@@ -429,6 +454,9 @@ fun PeopleResultRow(
     }
     val onTap = { if (openDirectly) onOpenPerson(p.id) else open = !open }
     val rowActions = when {
+        onLongPressSelect != null -> Modifier.combinedClickable(
+            onClick = onTap, onLongClickLabel = "Select for Group or Blast", onLongClick = onLongPressSelect,
+        )
         menuItems != null -> Modifier.combinedClickable(
             onClick = onTap, onLongClickLabel = "Contact actions", onLongClick = { menuOpen = true },
         )
@@ -446,7 +474,7 @@ fun PeopleResultRow(
                 Box(avatarAction) {
                     if (selected) SelectedMark(40)
                     else {
-                        if (p.avatar.isBlank()) PrioritizeAvatar(api, p.id)
+                        if (p.avatar.isBlank() && !p.savedContactPreview) PrioritizeAvatar(api, p.id)
                         Avatar(p.displayName, p.reach.firstOrNull().orEmpty(), p.avatar, api, size = 40, networks = p.reach)
                     }
                 }
@@ -463,6 +491,11 @@ fun PeopleResultRow(
                     }
                 }
                 if (p.suggestions > 0) Text("${p.suggestions} suggested", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                if (menuItems != null && onLongPressSelect != null) {
+                    IconButton(onClick = { menuOpen = true }) {
+                        Icon(Glyphs.More, contentDescription = "Contact actions")
+                    }
+                }
             }
             if (menuItems != null) {
                 val dismiss = { menuOpen = false }

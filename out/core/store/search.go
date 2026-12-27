@@ -258,6 +258,63 @@ type PersonName struct {
 	Name string
 }
 
+// SavedContactName is the local row shown before Hub search loads identities and chat details.
+type SavedContactName struct {
+	ID           int64
+	Name, Avatar string
+}
+
+func (s *Store) SearchSavedContactNames(ctx context.Context, query string, personScope map[int64]bool, limit int) ([]SavedContactName, error) {
+	match := s.ftsMatch(query)
+	if match == "" || limit <= 0 {
+		return nil, nil
+	}
+	where := ""
+	args := []any{match}
+	if personScope != nil {
+		ids := make([]int64, 0, len(personScope))
+		for id := range personScope {
+			ids = append(ids, id)
+		}
+		raw, err := json.Marshal(ids)
+		if err != nil {
+			return nil, err
+		}
+		where = ` AND p.id IN (SELECT value FROM json_each(?))`
+		args = append(args, string(raw))
+	}
+	order := `+rank`
+	if !s.fts5 {
+		order = `most_fts.rowid DESC`
+	}
+	rows, err := s.queryer().QueryContext(ctx, `SELECT p.id, p.display_name, p.avatar
+		FROM most_fts JOIN most_person p ON p.id = most_fts.ref
+		WHERE most_fts MATCH ? AND most_fts.kind = 'person' AND p.is_self = 0
+		AND NOT (`+ArchivePersonSupersededSQL+`)
+		AND EXISTS (
+			SELECT 1 FROM most_person_identity pi JOIN most_identity i ON i.id = pi.identity_id
+			WHERE pi.person_id = p.id AND (i.network IN ('androidcontacts','maccontacts','qrcontacts') OR EXISTS (
+				SELECT 1 FROM most_identity_source src WHERE src.identity_id = i.id
+				AND (src.origin = 'card' OR src.origin = 'directory' AND src.relation IN ('address_book','contact')))))
+		AND NOT EXISTS (
+			SELECT 1 FROM most_person_identity pi JOIN most_identity i ON i.id = pi.identity_id
+			WHERE pi.person_id = p.id AND i.network IN ('localsend','kdeconnect','bitchat','bonjour')
+			AND i.display_name = p.display_name)`+where+` ORDER BY `+order+`, p.id LIMIT ?`, append(args, limit)...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var matches []SavedContactName
+	for rows.Next() {
+		var row SavedContactName
+		if err := rows.Scan(&row.ID, &row.Name, &row.Avatar); err != nil {
+			return nil, err
+		}
+		matches = append(matches, row)
+	}
+	return matches, rows.Err()
+}
+
 // SelfPersonIDs lists self person IDs, including any legacy rows pending recomputation.
 func (s *Store) SelfPersonIDs(ctx context.Context) ([]int64, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT id FROM most_person WHERE is_self = 1 ORDER BY id`)

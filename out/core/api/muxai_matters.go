@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -236,20 +238,172 @@ func matterBackgroundFieldsAllowed(row store.InboxFollowup, edit matterEdit) boo
 	return true
 }
 
-// directMatterEditInstruction derives local edit authority from the actual
-// composer turn and its target. The broker and edit plan still revalidate the
-// active grant, exact revision, fields and source anchors before writing.
-func (c *Core) directMatterEditInstruction(call *toolbroker.Call) bool {
+const directMatterLead = `(?i)^(?:please\s+)?(?:(?:(?:can|could|would|will) you\s+(?:please\s+)?)|i want you to\s+)?`
+
+var directMatterCreate = regexp.MustCompile(directMatterLead + `(?:create|start|make|add|open)\s+(?:(?:a|another)\s+)?(?:new\s+)?matter\b`)
+var directMatterUpdate = regexp.MustCompile(directMatterLead + `(update|edit|rename|complete|resolve|close|dismiss|reopen)\s+(?:the\s+)?matter\s+#?([1-9][0-9]*)\b`)
+
+// directMatterInstruction takes local write authority only from the actual composer. The
+// broker and planner still check the current grant, exact revision and authorized sources.
+func (c *Core) directMatterInstruction(call *toolbroker.Call, create bool) bool {
 	if call.Source != toolbroker.SourceMuxAI {
 		return false
 	}
 	target := c.muxFollowupTarget(call.SessionID)
 	text, supplied := c.muxAITurnText(call.SessionID)
-	if target == 0 || !supplied || strings.TrimSpace(text) == "" {
+	if !supplied {
 		return false
 	}
 	var edit matterEdit
-	return call.Decode(&edit) == nil && edit.ID == target && edit.Revision > 0
+	if call.Decode(&edit) != nil {
+		return false
+	}
+	line, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
+	first, _ := utf8.DecodeRuneInString(line)
+	if line == "" || strings.ContainsRune(`>"'“‘`+"`", first) {
+		return false
+	}
+	if target != 0 {
+		return !create && edit.ID == target && edit.Revision > 0 && selectedMatterEditFromText(line, edit)
+	}
+	// In an unscoped chat the user must identify the affected Matter or supply the new
+	// title. Inferred evidence is still eligible for the ordinary reviewed action.
+	if len(edit.AddLinks) != 0 {
+		return false
+	}
+	if create {
+		prefix := directMatterCreate.FindStringIndex(line)
+		if prefix == nil || edit.ID != 0 || edit.Revision != 0 || edit.Title == nil || edit.Status != "" || edit.AppendNote != "" {
+			return false
+		}
+		return matterFieldsFromText(line[prefix[1]:], edit.Title, edit.Content, edit.Summary, edit.NextAction)
+	}
+	match := directMatterUpdate.FindStringSubmatch(line)
+	if len(match) == 0 || edit.Revision <= 0 {
+		return false
+	}
+	id, err := strconv.ParseInt(match[2], 10, 64)
+	if err != nil || edit.ID != id {
+		return false
+	}
+	var status string
+	switch strings.ToLower(match[1]) {
+	case "complete", "resolve", "close":
+		status = "done"
+	case "dismiss":
+		status = "dismissed"
+	case "reopen":
+		status = "open"
+	}
+	return edit.Status == status && matterFieldsFromText(line[len(match[0]):],
+		edit.Title, edit.Content, edit.Summary, edit.NextAction, matterOptionalNote(edit.AppendNote))
+}
+
+var selectedMatterLead = regexp.MustCompile(directMatterLead)
+var selectedMatterQuestion = regexp.MustCompile(`^(?:please )?(?:can|could|would|will) you\b`)
+var selectedMatterQuoted = regexp.MustCompile(`(^|[^\pL\pN])'|'([^\pL\pN]|$)|\b(?:said|says|wrote|reads|told|asked|quotes?)\b`)
+var selectedMatterJoin = regexp.MustCompile(`\s+and\s+((?:please\s+)?(?:call|rename|set|change|update|replace|append|add|record|clear|link|attach|close|complete|resolve|dismiss|reopen|mark|we're|we are)\b)`)
+
+var selectedMatterStatuses = []struct {
+	value   string
+	request *regexp.Regexp
+}{
+	{"done", regexp.MustCompile(`^(?:(?:close|complete|resolve) (?:it|this(?: one| matter| follow-up)?)|mark (?:it|this(?: matter)?) (?:as )?(?:done|complete|resolved)|we(?:'re| are) done)(?: now(?: that we know)?)?$`)},
+	{"dismissed", regexp.MustCompile(`^(?:dismiss (?:it|this(?: one| matter| follow-up)?)|this (?:doesn't|does not) matter)$`)},
+	{"open", regexp.MustCompile(`^(?:reopen (?:it|this(?: one| matter| follow-up)?)|let's return to this(?: after all)?|mark (?:it|this(?: matter)?) (?:as )?open)$`)},
+	{"waiting", regexp.MustCompile(`^mark (?:it|this(?: matter)?) (?:as )?waiting$`)},
+}
+
+func matterComposerWords(text string) string {
+	return strings.ReplaceAll(strings.ToLower(strings.Join(strings.Fields(text), " ")), "’", "'")
+}
+
+// Each selected-Matter effect must match a current, affirmative composer clause. A vague edit
+// request cannot supply a field value, and quoted imperatives cannot supply permission.
+func selectedMatterEditFromText(line string, edit matterEdit) bool {
+	line = matterComposerWords(line)
+	if strings.ContainsAny(line, `>"“”«»‘`+"`") || selectedMatterQuoted.MatchString(line) ||
+		strings.Contains(line, "?") && !selectedMatterQuestion.MatchString(line) {
+		return false
+	}
+	line = selectedMatterJoin.ReplaceAllString(line, "\n$1")
+	line = strings.ReplaceAll(line, ". ", "\n")
+	clauses := make(map[string]bool)
+	for _, part := range strings.FieldsFunc(line, func(r rune) bool { return r == ',' || r == ';' || r == '\n' }) {
+		clause := strings.TrimPrefix(strings.TrimSpace(part), "and ")
+		clause = selectedMatterLead.ReplaceAllString(clause, "")
+		clauses[strings.TrimRight(clause, " .!? ")] = true
+	}
+	if edit.Status != "" {
+		var match bool
+		for clause := range clauses {
+			for _, status := range selectedMatterStatuses {
+				if !status.request.MatchString(clause) {
+					continue
+				}
+				if status.value != edit.Status {
+					return false
+				}
+				match = true
+			}
+		}
+		if !match {
+			return false
+		}
+	}
+	for _, field := range []struct {
+		value    *string
+		prefixes []string
+	}{
+		{edit.Title, []string{"call this ", "call it ", "rename this to ", "rename it to ", "set the title to "}},
+		{edit.Content, []string{"set the note to ", "update the note to ", "set the content to ", "set the details to "}},
+		{edit.Summary, []string{"set the summary to ", "update the summary to "}},
+		{edit.NextAction, []string{"set the next action to ", "update the next action to ", "set the next step to "}},
+		{matterOptionalNote(edit.AppendNote), []string{"add a note: ", "append a note: ", "record this note: "}},
+	} {
+		if field.value == nil {
+			continue
+		}
+		value := strings.TrimRight(matterComposerWords(*field.value), " .!? ")
+		if value == "" && field.value == edit.NextAction && clauses["clear the next action"] {
+			continue
+		}
+		if value == "" || !slices.ContainsFunc(field.prefixes, func(prefix string) bool { return clauses[prefix+value] }) {
+			return false
+		}
+	}
+	for _, link := range edit.AddLinks {
+		label := link.Kind + " #" + idStr(link.ID)
+		if link.ConversationID != 0 {
+			label += " in chat #" + idStr(link.ConversationID)
+		}
+		if !clauses["link "+label] && !clauses["attach "+label] {
+			return false
+		}
+	}
+	return edit.Status != "" || edit.Title != nil || edit.Content != nil || edit.Summary != nil ||
+		edit.NextAction != nil || edit.AppendNote != "" || len(edit.AddLinks) != 0
+}
+
+func matterFieldsFromText(text string, fields ...*string) bool {
+	text = strings.ToLower(strings.Join(strings.Fields(text), " "))
+	for _, field := range fields {
+		if field == nil {
+			continue
+		}
+		value := strings.ToLower(strings.Join(strings.Fields(*field), " "))
+		if value == "" || !strings.Contains(text, value) {
+			return false
+		}
+	}
+	return true
+}
+
+func matterOptionalNote(note string) *string {
+	if note == "" {
+		return nil
+	}
+	return &note
 }
 
 type matterEditPlan struct {
@@ -286,6 +440,9 @@ func (c *Core) planMatterEdit(ctx context.Context, call *toolbroker.Call, create
 	} else {
 		if edit.ID <= 0 || edit.Revision <= 0 {
 			return out, toolbroker.Errorf(toolbroker.ErrInvalidArgument, "provide the exact Matter ID and revision")
+		}
+		if call.Source == toolbroker.SourceMuxAI && c.muxFollowupTarget(call.SessionID) != 0 && !c.directMatterInstruction(call, false) {
+			return out, toolbroker.Errorf(toolbroker.ErrReviewOutsideMatter, toolbroker.MatterReviewElsewhereMessage)
 		}
 		out.before, _, err = c.getMatter(ctx, members, call, edit.ID)
 		if errors.Is(err, store.ErrInboxFollowupMissing) {
@@ -441,19 +598,19 @@ func (c *Core) registerMuxAIMatterTools() {
 			CardReason: "Review the exact local Matter change.", Prepare: prepare, Execute: execute}
 	}
 	edit := func(create bool) toolbroker.Tool {
-		return write(func(ctx context.Context, call *toolbroker.Call) (*toolbroker.Review, error) {
+		tool := write(func(ctx context.Context, call *toolbroker.Call) (*toolbroker.Review, error) {
 			plan, err := c.planMatterEdit(ctx, call, create)
 			return &plan.review, err
 		}, func(ctx context.Context, call *toolbroker.Call, review *toolbroker.Review) (*toolbroker.Result, error) {
 			return c.runMatterEdit(ctx, call, review, create)
 		})
+		tool.ExplicitMatterInstruction = func(call *toolbroker.Call) bool { return c.directMatterInstruction(call, create) }
+		return tool
 	}
 	register("search_matters", read(c.muxSearchMatters))
 	register("get_matters", read(c.muxGetMatters))
 	register("create_matter", edit(true))
-	update := edit(false)
-	update.ExplicitMatterInstruction = c.directMatterEditInstruction
-	register("update_matter", update)
+	register("update_matter", edit(false))
 	register("find_matter_tracking", read(c.muxFindMatterTracking))
 	register("update_matter_tracking", write(c.prepareMatterTracking, c.applyMatterTracking))
 }

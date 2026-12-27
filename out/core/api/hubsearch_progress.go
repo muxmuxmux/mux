@@ -9,6 +9,35 @@ import (
 
 const hubSearchPreviewLimit = 10
 
+func (c *Core) hubContactNamePreview(ctx context.Context, query string, personScope map[int64]bool) ([]*RankedResult, error) {
+	contacts, err := c.reads.SearchSavedContactNames(ctx, query, personScope, 3*hubSearchPreviewLimit)
+	if err != nil {
+		return nil, err
+	}
+	rows := make([]*RankedResult, 0, min(len(contacts), hubSearchPreviewLimit))
+	if len(contacts) == 0 {
+		return rows, nil
+	}
+	concealed, err := c.reads.ConcealedPersonIDs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, contact := range contacts {
+		if concealed[contact.ID] {
+			continue
+		}
+		row := &PeopleRow{PersonSummary: &people.PersonSummary{
+			ID: contact.ID, DisplayName: contact.Name, Avatar: contact.Avatar,
+			Networks: []string{}, Identities: []*people.IdentityInfo{},
+		}, Reach: []string{}, Known: "In your contacts", SavedContactPreview: true}
+		rows = append(rows, hubPersonResult(row, nil, personScope != nil, row.Known, 0))
+		if len(rows) == hubSearchPreviewLimit {
+			break
+		}
+	}
+	return rows, nil
+}
+
 // The producer publishes a bounded preview and hands the same candidates to the final ranker.
 // Closing done makes the candidate snapshot visible to the owning search goroutine.
 type hubSearchMessagePage struct {

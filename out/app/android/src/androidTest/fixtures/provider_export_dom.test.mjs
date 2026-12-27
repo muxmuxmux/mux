@@ -295,6 +295,23 @@ function fileRow(panel, ordinal, control = button('Download'), size = '2.2 MB') 
     return control;
 }
 
+test('Facebook verifies the single download whose displayed size is Less than 1 MB', () => {
+    const state = fixture('Facebook');
+    state.body.append(button('Download'));
+    const panel = state.body.append(dialog(''));
+    panel.append(new FixtureElement('h2', 'Download your files'));
+    const download = fileRow(panel, '1 of 1', button('Download'), 'Less than 1 MB');
+    const observed = scanFiles(state);
+    assert.equal(observed.state, 'Verified');
+    assert.equal(observed.controls, 1);
+    assert.deepEqual(observed.page.parts, [{
+        index: 1, total: 1, size_label: 'Less than 1 MB',
+        control: { i: 1, role: 'button', label: 'Download', checked: null, disabled: false },
+    }]);
+    download.parentElement.text = 'Alice Fixture\nFile 1 of 1\nLess than 1 MB remaining';
+    assert.deepEqual(scanFiles(state), { state: 'Unmatched', controls: 1 });
+});
+
 test('Facebook multipart observation separates late rows from a disabled next file and ignores controls behind the dialog', () => {
     const state = fixture('Facebook');
     state.body.append(button('Download'));

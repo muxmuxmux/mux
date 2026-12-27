@@ -8,12 +8,14 @@ import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import io.most.shared.EndedCallScreen
+import io.most.shared.EndedCallUi
 import kotlinx.coroutines.delay
 import io.most.shared.proximityApplies
 import io.most.shared.InCallActions
@@ -26,6 +28,7 @@ import io.most.shared.MostTheme
  */
 class InCallActivity : ComponentActivity() {
     private var proximity: PowerManager.WakeLock? = null
+    private var displayedEnd: EndedCallUi? = null
 
     private val actions = object : InCallActions {
         override fun answer(id: String) = CellularCalls.answer(id)
@@ -79,11 +82,12 @@ class InCallActivity : ComponentActivity() {
             MostTheme {
                 val ui by CellularCalls.ui.collectAsState()
                 val ended = ui.ended.takeIf { ui.primary == null }
+                SideEffect { displayedEnd = ended }
                 var secondsRemaining by remember(ended) {
                     mutableIntStateOf(ended?.remainingMs(SystemClock.elapsedRealtime())?.secondsRoundedUp() ?: 0)
                 }
                 LaunchedEffect(ui.primary?.id, ended) {
-                    if (ui.primary != null) return@LaunchedEffect
+                    if (ui.primary != null || ended?.keptOpen == true) return@LaunchedEffect
                     if (ended != null) {
                         while (true) {
                             val remaining = ended.remainingMs(SystemClock.elapsedRealtime())
@@ -99,7 +103,13 @@ class InCallActivity : ComponentActivity() {
                 LaunchedEffect(atEar) { setProximity(atEar) }
                 when {
                     ui.primary != null -> InCallScreen(ui, actions, nowMs = System::currentTimeMillis)
-                    ended != null && secondsRemaining > 0 -> EndedCallScreen(ended.caller, secondsRemaining, actions, ::finish)
+                    ended != null && (ended.keptOpen || secondsRemaining > 0) ->
+                        EndedCallScreen(ended.caller, secondsRemaining.takeUnless { ended.keptOpen }, actions,
+                            onKeepOpen = { CellularCalls.keepEndedCall(ended) },
+                            onClose = {
+                                CellularCalls.dismissEndedCall(ended)
+                                if (CellularCalls.ui.value.primary == null) finish()
+                            })
                 }
             }
         }
@@ -132,6 +142,7 @@ class InCallActivity : ComponentActivity() {
 
     override fun onDestroy() {
         setProximity(false)
+        if (isFinishing) displayedEnd?.let(CellularCalls::dismissEndedCall)
         super.onDestroy()
     }
 

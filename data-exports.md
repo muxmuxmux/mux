@@ -301,6 +301,15 @@ name, display label or Instagram EIMU is insufficient. Once verified, the same a
 WebView automatically opens the provider’s official export settings or activity and scans
 existing exports without creating one.
 
+The browser’s **More** menu offers **Import a file** and **Open in external browser**. Import a file
+opens Android’s document picker for the linked account and uses the same archive validation and
+Facebook review as a manual import from Accounts. Facebook and Instagram files are merged into
+existing imports because a downloaded archive may cover only part of the account’s history. The
+external browser opens the provider’s public export settings with the external browser’s own sign-in.
+The in-app page stays in place. Both actions are available while Mux waits for a list or a file.
+They pause during an active archive read or export request. If a verified download arrives while
+Mux reads a manually chosen file, Mux processes the download after the local read finishes.
+
 On the verified export list, the guide contains dated per-export rows. It distinguishes **No exports** from
 **Processing**, **Ready**, **Unavailable**, and an unrecognized or ambiguous provider page.
 Only provider-observed dates are presented as provider dates. Each row shows provider availability

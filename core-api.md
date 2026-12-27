@@ -57,6 +57,44 @@ Android binds these functions through JNI. The macOS Swift host calls the C ABI 
 process. Compose Desktop uses a private local JSON transport to the host for requests and
 events.
 
+## Application server v1
+
+The bundled Core accepts `server.info` with no parameters. It returns `protocol_version: 1`,
+`core_version` and `capabilities`. The headless host also returns its authenticated `device_id`. Existing `core.info` and local event callbacks are unchanged.
+
+`mostd` can opt into the read-only application server. Use a dedicated, pre-provisioned test data
+directory containing a standalone `most.db` snapshot of the current schema with a chat account
+and a stored profile. A SQLite backup or `VACUUM INTO` can produce this snapshot. Keep it fixed
+while serving. The host rejects journal sidecars and opens the snapshot in query-only, immutable
+mode. Core workers and provider sessions stay off. Supply the exact profile and account IDs, a
+device label, a server certificate and key trusted by the test client, and a private regular
+file containing a 32-byte random credential encoded as unpadded base64url. Use permissions `0600`
+for the credential file. The explicitly supplied `-app-listen` address must be a literal loopback
+IP and port. If the rest of the settings are missing or invalid, startup fails. Without that flag
+`mostd` uses its usual local development console.
+
+```sh
+mostd -data ./synthetic-store -app-listen 127.0.0.1:8443 \
+  -app-cert ./test-cert.pem -app-key ./test-key.pem -app-token-file ./test-token \
+  -app-device fixture-device -app-profile global -app-account fixture-chat
+```
+
+The shared `HttpsCoreClient` allows only a literal loopback HTTPS origin for this test transport.
+Construct it with that origin and the device credential. Call `server.info` through `CoreClient`
+to read capabilities, then `server.inbox` with an optional `limit` from 1 to 50, default 20. The
+result is an array of chat previews, newest activity first, with `id`, `kind`, `title`,
+`last_activity_ts` and `unread_count`. The server checks the exact account and profile and
+filters chats in one read transaction. The caller supplies no account, profile, tenant, device,
+provider action or local path in the request. Message bodies and attachments are outside this
+first slice. The test transport has no event subscription or background polling.
+
+Wire requests are HTTPS `POST /api/v1` with `Authorization: Bearer <device-credential>` and
+`Content-Type: application/json`. The body uses the bundled `method` and `params` JSON shape.
+Successful responses use `ok: true` and `result`. Errors carry `ok: false`, `error` and
+`error_code`. A fixed method list admits only `server.info` and `server.inbox`. The server
+accepts at most 8 KiB of request data, allows no redirects or browser-origin calls, and returns
+read responses with `Cache-Control: no-store`.
+
 ## Hub chat pages
 
 `hub.threads_page` takes the filters used by `hub.threads`, a bounded `limit`,
@@ -232,6 +270,12 @@ response or event carries a credential.
   `id` and `expected_revision`. An empty condition clears that field.
   `muxai.instructions.delete` requires the exact `id` and `expected_revision`. All three take
   the active `profile_id`. Successful changes emit `muxai.instructions.changed` with the profile ID.
+- `muxai.conversation_instructions.get` and `muxai.conversation_instructions.set` take the active
+  `profile_id` and exactly one of `conversation_id`, `person_id` or `group_id`. Both return `text` and an opaque
+  `revision`. Set takes that value as `expected_revision` and up to 512 characters of `text`.
+  An empty string clears the instruction. The host verifies
+  current scope and records the exact conversation identity or merged membership. These settings
+  are local to the profile and are withheld in Incognito. They supply no tool authority.
 - `muxai.freshness` takes the active `profile_id`. It returns `instructions` as
   exact instruction ID and revision pairs and `matters` as a bounded list of
   verified Matter IDs and titles. This local review is withheld in Incognito.
@@ -240,7 +284,8 @@ response or event carries a credential.
 - `muxai.ask_from_page` takes `profile_id`, `text` and `context` from the app's contextual composer.
   The context gives a page (`chat`, `email`, `person_chat`, `person_profile`, `group_chat`,
   `group_profile`, `calendar`, or `map`) and only that page's selected references. Chat and email
-  use `conversation_id` and optionally `item_id`. Person views use `person_id`. Groups use
+  use `conversation_id` and optionally `item_id`. Person views use `person_id`. A person chat can
+  include up to 24 exact visible `conversation_ids`. Groups use
   `group_id` and up to 24 `conversation_ids`. Calendar uses a local ISO `date` and either an optional
   Store `event_id` or a `calendar_occurrence` with `account_id`, `calendar_id`, `event_id` and `start`
   (Unix milliseconds). An occurrence with no corresponding saved event supplies only its date.
@@ -389,6 +434,15 @@ Events:
   `muxai.browser_take` and returns its constrained result through `muxai.browser_complete`. Core ties
   claims to the live user turn and sharing epoch. Browser page observations are untrusted, transient
   model input. The timeline retains the action receipt.
+- `muxai.browser_public_page` carries the foreground `profile_id`, `turn_id`, and a bounded
+  `page` object with the current public HTTPS URL and title, the browser action that fetched it,
+  and loading, error, or extracted text.
+  The Browser workspace uses it only for the current profile to display an inert assistant tab.
+  This event never registers a shared-tab grant or accepts commands from page content.
+  `muxai.browser_public_stop` cancels only the specified active public browser turn in that profile.
+  A public browser turn in an exact Matter ends with that Matter's terminal `followups.turn.stage`
+  event. Its browser replies are display-only entries in that timeline.
+
 - `muxai.rule_group` carries `rule_id`, `profile_id`, `group_by`, `key`, `window_ms`,
   `conversation_id` and `item_id`. The app folds that item's notification into one notification per
   `key`.
@@ -534,7 +588,11 @@ The API answers at least these queries:
   preserves ranked results and live search. A typed **All** Hub request with a reserved `search_id`
   may set `progressive: true`. `search.progress` events carry that `search_id` and a `results`
   batch of confirmed local people, message or chat matches under the request's profile and rail. The
-  client uses each batch only while that request is pending. Ranked message results can carry
+  client uses each batch only while that request is pending. `search.contacts_preview` accepts the
+  typed query, profile and rail and returns a bounded page of saved contacts from the local name
+  index. It does not start or replace the ranked query or run a network search. The app displays
+  these contacts while the ranked query is pending and replaces them by person ID as results arrive.
+  Ranked message results can carry
   `snippet_parts`, ordered text spans with an optional `match` flag for bold text. Their `snippet`
   is plain text with its original punctuation. The complete `search.query` response
   remains the canonical ranked list. The request takes content types to keep only

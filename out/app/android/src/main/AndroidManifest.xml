@@ -347,6 +347,10 @@
             </intent-filter>
         </activity>
         <activity
+            android:name=".PlaceCallActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+        <activity
             android:name=".InCallActivity"
             android:exported="false"
             android:excludeFromRecents="true"

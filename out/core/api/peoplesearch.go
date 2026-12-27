@@ -22,6 +22,8 @@ import (
 // PeopleRow is a person in search results and the People directory.
 type PeopleRow struct {
 	*people.PersonSummary
+	// SavedContactPreview is set on the local name-only row before identities are loaded.
+	SavedContactPreview bool `json:"saved_contact_preview,omitempty"`
 	// Known is the strongest way the person is known, in plain words ("In your LinkedIn
 	// connections").
 	Known string `json:"known,omitempty"`
@@ -75,6 +77,8 @@ type searchQueryParams struct {
 	// Rail is the channel rail's filter (views.md "Search and filters"): search covers only that
 	// channel, locally and live.
 	Rail *store.HubFilter `json:"rail"`
+	// Only the dedicated local preview method can set this mode.
+	contactPreview bool
 }
 
 var searchSeq atomic.Int64
@@ -84,6 +88,21 @@ func (c *Core) handlePeopleSearch(method string, params json.RawMessage) (result
 	switch method {
 	case "search.reserve":
 		return map[string]string{"search_id": c.reserveSearch()}, ok, nil
+	case "search.contacts_preview":
+		p, err := parse[struct {
+			Query     string           `json:"query"`
+			ProfileID string           `json:"profile_id"`
+			Rail      *store.HubFilter `json:"rail"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		res, err := c.searchQuery(searchQueryParams{Query: p.Query, ProfileID: p.ProfileID, Rail: p.Rail,
+			Scope: "hub", contactPreview: true})
+		if err != nil {
+			return nil, ok, err
+		}
+		return res.Results, ok, nil
 	case "search.query":
 		p, err := parse[searchQueryParams](params)
 		if err != nil {
@@ -188,7 +207,7 @@ func (c *Core) searchQuery(p searchQueryParams) (res *SearchResponse, err error)
 		}
 		ctx = people.WithRawContactPhoneSearch(ctx, scope)
 	}
-	if q == "" && browseContacts {
+	if q == "" && browseContacts && !p.contactPreview {
 		res.Results, res.NextOffset, err = c.railContacts(*p.Rail, p.ProfileID, max(0, p.Offset), min(limit, 200))
 		return res, err
 	}
@@ -196,12 +215,37 @@ func (c *Core) searchQuery(p searchQueryParams) (res *SearchResponse, err error)
 		return res, nil
 	}
 	folded := people.Fold(q)
+	if p.contactPreview {
+		if folded == "" || exactSearchAddress(q) != "" {
+			return res, nil
+		}
+		if railActive(p.Rail) {
+			if !browseContacts {
+				return res, nil
+			}
+			// Account and network rails can verify saved provenance without loading their chats.
+			where, args, err := c.railContactWhere(*p.Rail, p.ProfileID)
+			if err != nil {
+				return nil, err
+			}
+			persons := map[int64]bool{}
+			if err := c.collectPersons(persons, `SELECT p.id FROM most_person p WHERE `+where, args...); err != nil {
+				return nil, err
+			}
+			res.Results, err = c.hubContactNamePreview(ctx, q, persons)
+			return res, err
+		}
+	}
 	var inConvs, inPersons map[int64]bool
 	scoped := p.ProfileID != "" && p.ProfileID != store.EverythingProfile
 	if scoped {
 		if inConvs, inPersons, err = c.reads.ProfileScope(ctx, p.ProfileID); err != nil {
 			return nil, err
 		}
+	}
+	if p.contactPreview {
+		res.Results, err = c.hubContactNamePreview(ctx, q, inPersons)
+		return res, err
 	}
 	var rail *railScope
 	var liveAccounts map[string]bool

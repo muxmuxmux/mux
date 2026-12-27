@@ -11,6 +11,7 @@ import android.service.voice.VoiceInteractionSessionService
 import android.speech.RecognitionService
 import android.speech.SpeechRecognizer
 import io.most.shared.SystemVoiceRequest
+import java.lang.ref.WeakReference
 import java.util.UUID
 
 private val PrivateAssistContext = VoiceInteractionSession.SHOW_WITH_ASSIST or VoiceInteractionSession.SHOW_WITH_SCREENSHOT
@@ -99,6 +100,12 @@ internal object SystemVoiceAssistant {
     private const val EXTRA_TICKET = "assistant_ticket"
     private data class Pending(val ticket: String, val request: SystemVoiceRequest, val owner: MuxVoiceSession)
     private var pending: Pending? = null
+    private var topMuxActivity: WeakReference<MainActivity>? = null
+
+    fun muxTopActivityChanged(activity: MainActivity, top: Boolean) {
+        if (top) topMuxActivity = WeakReference(activity)
+        else if (topMuxActivity?.get() === activity) topMuxActivity = null
+    }
 
     fun holdsRole(context: Context): Boolean =
         context.getSystemService(RoleManager::class.java)?.isRoleHeld(RoleManager.ROLE_ASSISTANT) == true
@@ -108,7 +115,8 @@ internal object SystemVoiceAssistant {
 
     fun issue(context: Context, owner: MuxVoiceSession): Intent {
         val ticket = UUID.randomUUID().toString()
-        pending = Pending(ticket, SystemVoiceRequest(), owner)
+        val request = if (topMuxActivity?.get() != null) SystemVoiceRequest.fromVisibleMuxChat() else SystemVoiceRequest()
+        pending = Pending(ticket, request, owner)
         return Intent(context, SystemVoiceOverlayActivity::class.java).putExtra(EXTRA_TICKET, ticket)
     }
 

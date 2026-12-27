@@ -246,7 +246,7 @@ func TestAnalyzerSelectedProviderDrivesBoundedAutomaticAndManualBatches(t *testi
 				}
 				evidenceIDs[i].Store(item.ID)
 			}
-			offset.Store(int64(30 * time.Second))
+			offset.Store(int64(time.Second))
 			// Hosted turns don't require the on-device model's memory or thermal readiness.
 			flags := uint32(16 | 1 | 4 | 32 | 64)
 			if !tc.manual {
@@ -271,6 +271,9 @@ func TestAnalyzerSelectedProviderDrivesBoundedAutomaticAndManualBatches(t *testi
 			calls, err := c.Store.AnalyzerCalls(ctx, profile, base.Format(time.DateOnly))
 			if err != nil || calls != 1 {
 				t.Fatalf("one shared multi-round turn should charge once: %d, %v", calls, err)
+			}
+			if legacy, err := c.Store.LegacyAnalyzerCalls(ctx, profile, base.Format(time.DateOnly)); err != nil || legacy != 0 {
+				t.Fatalf("managed turns consumed the historical Analyzer budget: %d, %v", legacy, err)
 			}
 			history, err := c.muxAIHistory()
 			if err != nil {

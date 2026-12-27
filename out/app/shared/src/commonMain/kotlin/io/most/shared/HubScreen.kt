@@ -141,6 +141,7 @@ internal fun HubScreen(
     /** Opens a chat by ID, for the floating mux button (talk-mode.md "Entering and leaving"). */
     onOpenChannel: (Long, String) -> Unit = { _, _ -> },
     railChrome: HubChrome = chrome,
+    onReviewSearchAudience: ((SearchAudienceSelection) -> Unit)? = null,
 ) {
     val screenActive = LocalScreenActive.current
     val hubVisible = screenActive || LocalWorkspaceSource.current != null
@@ -197,6 +198,13 @@ internal fun HubScreen(
     val profiles = LocalProfiles.current
     val profileId = profiles?.scopeId
     val phonePage = channel.isPhonePage() && (phoneRole == PhoneRoleState.Held || dialer != null)
+    val audienceScope = if (onReviewSearchAudience != null && session.searching && session.type == null &&
+        profiles?.loaded != false && !IncognitoState.on && !dialPad && !calendar && !photos && !scheduled && !followUpFilter && !phonePage) {
+        SearchAudienceScope(profileId ?: EverythingProfileId, searchScope)
+    } else null
+    val searchAudience = session.audienceFor(audienceScope)
+    val currentAudienceScope by rememberUpdatedState(audienceScope)
+    LaunchedEffect(session, audienceScope) { session.clearAudienceOutside(audienceScope) }
     var showPhoneHistory by rememberSaveable(channel?.key, profileId) { mutableStateOf(false) }
     var phoneQuery by rememberSaveable(channel?.key, profileId) { mutableStateOf("") }
     val phonePadShown = phonePage && !showPhoneHistory && !session.searching
@@ -692,6 +700,7 @@ internal fun HubScreen(
     }
     // Back ends selection first (views.md "Multi-select").
     PlatformBackHandler(enabled = screenActive && hubPageActive && selection.active) { selection = HubSelection.None }
+    PlatformBackHandler(enabled = screenActive && hubPageActive && searchAudience != null) { session.cancelAudience() }
     // Each row's count is worked out once per chat list, not at every redraw of the rail. Snoozed also depends on the time.
     val railUnread = remember(allThreads) { mutableMapOf<RailChannel?, Int>() }
     fun countUnread(c: RailChannel?) = allThreads.count { it.unreadCount > 0 && (c == null || c.matches(it)) }
@@ -903,16 +912,32 @@ internal fun HubScreen(
                 onSwipeDismiss = { exitSearch(afterSwipe = true) },
                 header = {
                 Column(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
-                    HubSearchBar(session, focus, onExit = { exitSearch() },
-                        hint = if (dialPad) "Search or dial a number" else "Search people, chats and messages")
+                    HubSearchBar(session, focus, onExit = { if (searchAudience != null) session.cancelAudience() else exitSearch() },
+                        hint = when {
+                            dialPad -> "Search or dial a number"
+                            searchAudience != null -> "Search people or groups"
+                            else -> "Search people, chats and messages"
+                        })
                     // One chip row, the same before and while searching: the types, then the hub
                     // list's own Unread and Moments. Networks, labels and Muted are in the rail
                     // (views.md "Search and filters").
-                    if (!dialPad) SearchChipRow(ChipRow(session.type, filter.unreadOnly, filter.momentsOnly), trackingChips,
+                    if (!dialPad && searchAudience == null) SearchChipRow(ChipRow(session.type, filter.unreadOnly, filter.momentsOnly), trackingChips,
                         momentsOn = LocalGraph.current?.state == "on") { row ->
                         filter = filter.copy(unreadOnly = row.unread, momentsOnly = row.moments)
                         // Unread and Moments narrow the hub list, so with nothing typed they show it.
                         if ((row.unread || row.moments) && session.query.isBlank()) session.exit() else session.chooseType(row.type)
+                    }
+                    audienceScope?.let { source ->
+                        SearchAudienceBar(searchAudience,
+                            onMode = { if (currentAudienceScope == source) session.chooseAudienceMode(source, it) },
+                            onRemove = { if (currentAudienceScope == source) session.toggleAudienceRecipient(source, it) },
+                            onCancel = session::cancelAudience,
+                            onContinue = {
+                                session.audienceFor(currentAudienceScope)?.takeIf { it.scope == source && it.canContinue }?.let {
+                                    hideKeyboard()
+                                    onReviewSearchAudience?.invoke(it)
+                                }
+                            })
                     }
                 }
             }) {
@@ -985,14 +1010,14 @@ internal fun HubScreen(
                 }
                 session.searching -> Crossfade(session.showsResults || followUps.isNotEmpty() || searchScope.canBrowseContacts(), label = "search") { results ->
                     if (!results) SearchStart(Modifier.dismissSearchOnSwipe(searchDismissSwipe) { exitSearch(afterSwipe = true) }
-                        .moveWithSearchSwipe(searchDismissSwipe))
+                        .moveWithSearchSwipe(searchDismissSwipe), selectingRecipients = searchAudience != null)
                     else Column(Modifier.nestedScroll(hideKeyboardOnScroll)) {
-                        if (followUps.isNotEmpty()) {
+                        if (followUps.isNotEmpty() && searchAudience == null) {
                             Text("Matters", modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                                 style = MaterialTheme.typography.titleSmall)
                             followUps.take(3).forEach { row -> FollowUpRow(row, api) { onOpenFollowUp(row.id) } }
                         }
-                        val destinations = if (channel == null && filter == HubFilter() && session.type == null &&
+                        val destinations = if (searchAudience == null && channel == null && filter == HubFilter() && session.type == null &&
                             onOpenSearchDestination != null
                         ) {
                             val memberships = profiles?.custom.orEmpty().takeIf { profiles?.loaded != false }
@@ -1005,6 +1030,10 @@ internal fun HubScreen(
                             destinations = destinations,
                             dismissSwipe = searchDismissSwipe,
                             onSwipeDismiss = { exitSearch(afterSwipe = true) },
+                            audience = searchAudience,
+                            onSelectRecipient = audienceScope?.let { source -> { pick ->
+                                if (currentAudienceScope == source && session.query == query) session.toggleAudienceRecipient(source, pick)
+                            } },
                             onOpenDestination = { target ->
                                 if (target.hubChannel() != null) {
                                     leaveSearchFor { onOpenSearchDestination?.invoke(target) }
@@ -1030,7 +1059,7 @@ internal fun HubScreen(
                                         e.rethrowCancellation()
                                         Screen.Profile(id)
                                     }
-                                    if (currentSearchProfile == profileId) {
+                                    if (currentSearchProfile == profileId && session.audienceFor(currentAudienceScope) == null) {
                                         if (target is Screen.Person) onOpenContactChat(id) else onOpenProfile(id)
                                     }
                                 }

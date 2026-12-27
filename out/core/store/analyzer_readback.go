@@ -34,6 +34,16 @@ func (s *Store) AnalyzerCalls(ctx context.Context, profile, day string) (int, er
 	return count, err
 }
 
+// LegacyAnalyzerCalls excludes managed attempts already charged to the shared Background AI budget.
+func (s *Store) LegacyAnalyzerCalls(ctx context.Context, profile, day string) (int, error) {
+	var count int
+	err := s.queryer().QueryRowContext(ctx, `SELECT max(0,
+		(SELECT count(*) FROM most_analyzer_run WHERE profile_id=? AND day=? AND charged=1) -
+		coalesce((SELECT runs FROM most_muxai_budget WHERE day=? AND scope=? AND key=?),0))`,
+		profile, day, day, IncomingBudgetScope, profile).Scan(&count)
+	return count, err
+}
+
 type AnalyzerReview struct {
 	Ref      AnalyzerRef
 	TS       int64

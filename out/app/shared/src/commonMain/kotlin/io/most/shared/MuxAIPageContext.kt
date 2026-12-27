@@ -66,7 +66,7 @@ private val MuxAIExcludedContextNetworks = setOf(MuxAINetwork, PhoneNetwork, Arr
 
 internal fun muxAIChannelPage(conversation: Conversation?, features: ChatFeatures): MuxAIPagePreview? {
     val channel = conversation ?: return null
-    if (!features.known || features.incognito || channel.archiveReadOnly || channel.network == MuxAINetwork) return null
+    if (features.incognito || channel.archiveReadOnly || channel.network == MuxAINetwork) return null
     val page = when (channel.kind) {
         "email_thread" -> MuxAIPage.Email
         "dm", "group" -> MuxAIPage.Chat
@@ -82,10 +82,23 @@ internal fun muxAIPersonPage(person: PersonDetail?, page: MuxAIPage, privateChat
     return MuxAIPagePreview(MuxAIPageContext(page, personId = person.id), person.displayName.ifBlank { "Contact" })
 }
 
-internal fun muxAIGroupPage(group: GroupDetail?, page: MuxAIPage): MuxAIPagePreview? {
+internal fun muxAIPersonChatPage(
+    person: PersonDetail?, privateChat: Boolean, visible: List<PersonChannel>,
+): MuxAIPagePreview? {
+    val preview = muxAIPersonPage(person, MuxAIPage.PersonChat, privateChat) ?: return null
+    val ids = visible.asSequence()
+        .filter { it.id > 0 && it.kind == "dm" && !it.archiveReadOnly && it.network !in MuxAIExcludedContextNetworks }
+        .map { it.id }.distinct().take(24).toList()
+    return preview.copy(context = preview.context.copy(conversationIds = ids.takeIf { it.isNotEmpty() }))
+}
+
+internal fun muxAIGroupPage(
+    group: GroupDetail?, page: MuxAIPage, networks: List<String> = emptyList(), accountIds: List<String> = emptyList(),
+): MuxAIPagePreview? {
     if (group == null || group.id <= 0) return null
     val ids = group.conversations.asSequence()
-        .filter { it.id > 0 && !it.archiveReadOnly && it.network !in MuxAIExcludedContextNetworks }
+        .filter { it.id > 0 && !it.archiveReadOnly && it.network !in MuxAIExcludedContextNetworks &&
+            (networks.isEmpty() || it.network in networks) && (accountIds.isEmpty() || it.accountId in accountIds) }
         .map { it.id }.distinct().take(24).toList()
     if (ids.isEmpty()) return null
     return MuxAIPagePreview(MuxAIPageContext(page, groupId = group.id, conversationIds = ids),

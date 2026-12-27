@@ -76,6 +76,7 @@ func (c *Core) startDeviceSync() {
 			},
 		},
 		AnalyzerOwnership: &devicesync.AnalyzerOwnershipOptions{Handle: c.serveAnalyzerOwner, Observe: c.resumeAnalyzerOwnerPeer},
+		AccountHistory:    c.serveDeviceAccountHistory,
 		Load:              c.loadDeviceSyncIdentity,
 		Save: func(value []byte) error {
 			return c.secrets.Put(deviceSyncIdentityKey, string(value))
@@ -135,6 +136,9 @@ func (c *Core) handleDeviceSync(method string, raw json.RawMessage) (any, error)
 	}
 	if strings.HasPrefix(method, "devicesync.analyzer_owner_") {
 		return c.handleAnalyzerOwner(method, raw)
+	}
+	if method == "devicesync.reconcile_account" {
+		return c.reconcileDeviceAccountHistory(raw)
 	}
 	var params struct {
 		LocalCandidates []string `json:"local_candidates"`
@@ -247,6 +251,8 @@ func deviceSyncErrorCode(err error) string {
 		return "device_sync_busy"
 	case errors.Is(err, devicesync.ErrPeerLimit):
 		return "device_sync_peer_limit"
+	case errors.Is(err, devicesync.ErrAccountHistoryUnsupported):
+		return "device_sync_account_history_unsupported"
 	case errors.Is(err, devicesync.ErrUntrusted), errors.Is(err, devicesync.ErrPeerNotFound):
 		return "device_sync_peer_unavailable"
 	default:

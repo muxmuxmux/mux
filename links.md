@@ -76,6 +76,20 @@ screens returns to the shared tab or ends sharing. The shared tab stays interact
 and changing its document invalidates older references. The floating panel keeps the running chat
 available.
 
+Ask Mux AI to search the public web or read a public HTTPS address from the main chat,
+floating chat or a Matter's chat. Try “Search for local train schedules online.”
+This starts a turn that can only browse the public web, using the search terms or
+address you typed. Mux sends those exact search terms to DuckDuckGo when you ask for
+a search. It follows only links from the public results it has read.
+It fetches bounded page text without a signed-in browser session and checks the network
+address on every connection, including redirects. The Browser tab shows the source URL
+and a selectable text snapshot alongside the search, open and follow activity as the
+assistant browses. It does not load scripts, forms, or remote page assets. The turn can
+continue on other Mux screens while the app is foregrounded. Stop in Browser or the chat
+to cancel. Closing the assistant's tab stops the turn and discards the tab. Choose
+**Take over** in the assistant's tab to end the turn and use the same tab as a regular
+interactive Browser tab. The live page stays private until you share it yourself.
+
 ## Suspicious links
 
 Every link is checked on the device when it is tapped or long-pressed. The checks are modelled on

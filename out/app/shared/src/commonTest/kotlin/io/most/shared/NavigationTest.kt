@@ -14,12 +14,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -306,6 +308,68 @@ class NavigationTest {
     }
 
     @Test
+    fun savedContactPreviewArrivesWhileRankedSearchIsPending() = runHeadless {
+        val alice = RankedResult(kind = "person", person = PeopleRow(1, "Alice Contact", savedContactPreview = true))
+        val bob = RankedResult(kind = "person", person = PeopleRow(2, "Bob Contact", savedContactPreview = true))
+        val final = SearchResponse(searchId = "reserved-bob", results = listOf(bob.copy(
+            person = PeopleRow(2, "Bob Contact", identities = listOf(IdentityInfo(3, "androidcontacts", "fixture"))),
+        )))
+        val reservations = listOf("reserved-alice", final.searchId).iterator()
+        val methods = mutableListOf<Pair<String, JsonObject>>()
+        var aliceReply: Continuation<JsonElement>? = null
+        var finalReply: Continuation<JsonElement>? = null
+        val api = Api(object : CoreClient {
+            override val events = MutableSharedFlow<JsonObject>()
+
+            override suspend fun call(method: String, params: JsonObject): JsonElement {
+                methods += method to params
+                val query = params["query"]
+                return when (method) {
+                    "search.contacts_preview" -> if (query == JsonPrimitive("alice")) suspendCoroutine { aliceReply = it }
+                        else MostJson.encodeToJsonElement(listOf(bob))
+                    "search.reserve" -> JsonObject(mapOf("search_id" to JsonPrimitive(reservations.next())))
+                    "search.query" -> if (query == JsonPrimitive("alice")) awaitCancellation() else suspendCoroutine { finalReply = it }
+                    "search.cancel" -> JsonObject(emptyMap())
+                    else -> error("unexpected search method")
+                }
+            }
+        })
+        var query by mutableStateOf("alice")
+        var shown: SearchResponse? = null
+        try {
+            setContent { shown = rememberPeopleSearch(api, query, "hub", "work", rail = HubFilter(accountIds = listOf("phone:1"))).first }
+            frame()
+            assertNotNull(aliceReply)
+            assertNull(shown)
+
+            query = "bob"
+            frame()
+            val preview = SearchResponse(results = listOf(bob), partial = true)
+            assertEquals(preview, shown)
+            assertNotNull(finalReply)
+            val lookup = methods.single { it.first == "search.contacts_preview" && it.second["query"] == JsonPrimitive("bob") }
+            assertTrue(methods.indexOf(lookup) < methods.indexOfFirst { it.first == "search.query" && it.second["query"] == JsonPrimitive("bob") })
+            assertEquals(JsonPrimitive("work"), lookup.second["profile_id"])
+            assertEquals(railJson(HubFilter(accountIds = listOf("phone:1"))), lookup.second["rail"])
+            assertTrue(bob.person!!.isSavedSearchContact)
+
+            aliceReply?.resume(MostJson.encodeToJsonElement(listOf(alice)))
+            aliceReply = null
+            frame()
+            assertEquals(preview, shown, "a delayed preview from the replaced query must be ignored")
+
+            // The final ranking supersedes the preview without creating another row for Bob.
+            finalReply?.resume(MostJson.encodeToJsonElement(final))
+            finalReply = null
+            frame()
+            assertEquals(final, shown)
+        } finally {
+            aliceReply?.resume(JsonArray(emptyList()))
+            finalReply?.resume(MostJson.encodeToJsonElement(final))
+        }
+    }
+
+    @Test
     fun replacingInboxSearchCancelsReservationBeforeLateReply() = runHeadless {
         val alice = SearchResponse(searchId = "reserved-alice",
             results = listOf(RankedResult(kind = "person", person = PeopleRow(id = 1, displayName = "Alice Contact"))))
@@ -325,6 +389,7 @@ class NavigationTest {
             override val events = progress
 
             override suspend fun call(method: String, params: JsonObject): JsonElement {
+                if (method == "search.contacts_preview") return JsonArray(emptyList())
                 calls += method to params
                 return when (method) {
                     "search.reserve" -> JsonObject(mapOf("search_id" to JsonPrimitive(reservations.next())))

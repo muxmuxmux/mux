@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -89,7 +90,12 @@ func (c *Core) runIncomingMuxAITurn(ctx context.Context, profile string, engine 
 	if mode.Mode == muxrules.ModeOff || engine.backend == nil || engine.route.local() {
 		return nil
 	}
-	batch, err := c.Store.ReserveIncomingBatch(ctx, profile, c.now().In(c.location()), manual)
+	now := c.now().In(c.location())
+	if _, reason, _, err := c.incomingBlock(ctx, profile, engine.route, now); err != nil || reason != "" {
+		return err
+	}
+	budget := incomingRunBudget(mode, profile, engine.route.account.ID, now)
+	batch, err := c.Store.ReserveIncomingBatch(ctx, profile, now, manual)
 	if err != nil || batch.ID == 0 {
 		return err
 	}
@@ -223,7 +229,13 @@ func (c *Core) runIncomingMuxAITurn(ctx context.Context, profile string, engine 
 			return err
 		}
 		if !charged {
-			ok, err := c.Store.ChargeAnalyzerSourceCall(ctx, batch, c.now().In(c.location()), refs)
+			ok, err := c.Store.ChargeIncomingSourceCall(ctx, batch, c.now().In(c.location()), refs, func(ctx context.Context, tx *sql.Tx) error {
+				reason, err := muxrules.ReserveRunIn(ctx, tx, budget)
+				if err == nil && reason != "" {
+					return analyzerStop(reason)
+				}
+				return err
+			})
 			if err != nil {
 				return err
 			}
@@ -272,6 +284,13 @@ func (c *Core) runIncomingMuxAITurn(ctx context.Context, profile string, engine 
 		instructionInputs = append(instructionInputs, instructionInput{source: source, text: input.Excerpt})
 	}
 	c.bindPersonalInstructions(turn, instructionInputs)
+	instructionConversations := make([]int64, 0, len(conversations))
+	for _, ref := range refs {
+		if !slices.Contains(instructionConversations, ref.ConversationID) {
+			instructionConversations = append(instructionConversations, ref.ConversationID)
+		}
+	}
+	c.bindMuxAIConversationInstructions(turn, instructionConversations, muxAIConversationInstructionTarget{}, true)
 	turnCtx = context.WithValue(turnCtx, matterNoticeAuthorityKey{}, matterNoticeAuthority{runID: batch.ID, writes: make(map[int64]matterNoticeWrite), validate: func(ctx context.Context, reader *store.Store) error {
 		if err := reader.CheckIncomingBatch(ctx, batch, c.now().UnixMilli(), refs); err != nil {
 			return err
@@ -287,6 +306,18 @@ func (c *Core) runIncomingMuxAITurn(ctx context.Context, profile string, engine 
 	if !charged {
 		return result.Err
 	}
+	cleanup, cancelCleanup := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
+	// A partial or missing receipt cannot refund a charged reservation. A provider can charge
+	// for a request whose response disappeared before it reported the final usage.
+	if used := result.Usage.InputTokens + result.Usage.OutputTokens; used > 0 && (result.Status == muxai.StatusCompleted || used > budget.Tokens) {
+		if err := muxrules.NewSQLStore(c.Store.DB).SettleRun(cleanup, budget.Day, budget.Account, budget.Tokens, used); err != nil {
+			c.log.Warn().Msg("Incoming Mux AI token settlement failed")
+		}
+	}
+	if err := c.recordIncomingProviderResult(cleanup, profile, engine.route, result); err != nil {
+		c.log.Warn().Msg("Incoming Mux AI provider cooldown could not be saved")
+	}
+	cancelCleanup()
 	if result.Status == muxai.StatusCompleted {
 		consumed := append(slices.Clone(refs), skipped...)
 		queuedReplies := replyRegistry.queued
@@ -582,21 +613,26 @@ func (c *Core) handleMuxAIIncoming(ctx context.Context, method string, raw json.
 			out.Pending++
 		}
 	}
-	manualWindow, err := c.reads.AnalyzerManualWindow(ctx, profile)
+	when := c.now().In(c.location())
+	manualWindow, manualBlock, err := c.analyzerWindow(ctx, profile, when, true)
 	if err != nil {
 		return nil, err
 	}
-	now := c.now().UnixMilli()
+	automaticWindow, _, err := c.analyzerWindow(ctx, profile, when, false)
+	if err != nil {
+		return nil, err
+	}
+	now := when.UnixMilli()
 	manualEligible := c.analyzerHostReasonFor(true) == "eligible"
-	out.CanRunNow = running == nil && out.Pending > 0 && manualEligible && status.CallsToday < status.CallLimit && manualWindow != 0 && manualWindow <= now
+	out.CanRunNow = running == nil && out.Pending > 0 && manualEligible && manualBlock == "" && manualWindow != 0 && manualWindow <= now
 	switch {
 	case out.Running:
 		out.WaitingReason = "running"
-	case status.Enabled && status.CallsToday >= status.CallLimit:
-		out.WaitingReason = "daily_budget"
+	case status.Enabled && manualBlock != "" && (status.Reason == "eligible" || status.Reason == manualBlock):
+		out.WaitingReason = manualBlock
 	case status.Reason == "eligible" && out.Pending == 0:
 		out.WaitingReason = "queue_empty"
-	case status.Reason == "eligible" && queue.NextWindowTS > now:
+	case status.Reason == "eligible" && automaticWindow > now:
 		out.WaitingReason = "debouncing"
 	case status.Reason == "eligible":
 		out.WaitingReason = "ready"

@@ -191,6 +191,14 @@ fun GroupScreen(
     }
 
     val g = group
+    val aiPage = muxAIGroupPage(g, MuxAIPage.GroupChat, nets, initialAccountIds)
+    ReportMuxPageSelection(aiPage)
+    val instructionTarget = aiPage?.context?.let { context ->
+        if (g?.merged == true) ConversationInstructionTarget(groupId = context.groupId)
+        else context.conversationIds?.singleOrNull()?.let { ConversationInstructionTarget(conversationId = it) }
+    }
+    val instructionEditor = rememberConversationInstructionEditor(api, instructionTarget)
+    instructionEditor?.Dialog()
     val accounts = LocalAccounts.current
     val accountsNow by rememberUpdatedState(accounts)
     // Pending scheduled messages of the group's conversations (views.md "Pending scheduled messages").
@@ -236,6 +244,7 @@ fun GroupScreen(
                 ChatSearchButton(chatSearch)
                 ThreadMenuButton(api, conversationId = conversationId, extra = { dismiss ->
                     ThreadPinMenuItem(api, scope, conversationId = conversationId, dismiss = dismiss)
+                    instructionEditor?.MenuItem(dismiss)
                     OpenInAppMenuItems(openInApp, dismiss, openUrl)
                 })
             },
@@ -271,7 +280,6 @@ fun GroupScreen(
                 .filter { (nets.isEmpty() || it.network in nets) && (initialAccountIds.isEmpty() || it.accountId in initialAccountIds) }
                 .map { it.id }, pendingSends.snackbar)
             if (active && loadingLatest) ChatHistoryProgress()
-            val aiPage = muxAIGroupPage(g, MuxAIPage.GroupChat)
             Box(Modifier.weight(1f).fillMaxWidth()) {
             ChatMessageTimeline(
                 state = listState, reveal = reveal,
@@ -359,7 +367,6 @@ fun GroupScreen(
                     item(key = "empty-history") { Text("No messages yet.", Modifier.padding(16.dp)) }
                 }
             } }
-            ReportMuxPageSelection(aiPage)
             }
             latestLoadError?.let {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 12.dp)) {

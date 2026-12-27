@@ -341,6 +341,7 @@ fun ComposerMediaButtons(
             muxTalkFailure("The microphone is already in use.")
             return
         }
+        api.itemTextState.prepareTalkAudio()
         listeningProfile = active
         talk = true
     }
@@ -632,10 +633,16 @@ fun ComposerMediaButtons(
             tool(Glyphs.Smiley, "Emoji") { pending = Pending.Emoji }
             if (mic) tool(Glyphs.Talk, "Talk mode") {
                 when {
-                    floating != null -> floating.talk()
+                    floating != null -> {
+                        if (floating.activeTalkProfile() != null && !floating.state.talkPending && !floating.state.showingTalk) {
+                            api.itemTextState.prepareTalkAudio()
+                        }
+                        floating.talk()
+                    }
                     talkMux -> startMuxTalk()
                     else -> {
                         voice?.close()
+                        api.itemTextState.prepareTalkAudio()
                         talk = true
                     }
                 }

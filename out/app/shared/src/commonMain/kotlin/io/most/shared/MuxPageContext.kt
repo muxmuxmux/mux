@@ -31,6 +31,16 @@ object FloatingMuxAIPage {
     internal val foreground = foregroundState.asStateFlow()
     private var page: MuxPageContext? = null
 
+    internal fun currentChatForSystemAssistant(): MuxPageContext? =
+        visible.value?.takeIf { snapshot ->
+            !IncognitoState.on && snapshot.selection?.page in setOf(
+                MuxAIPage.Chat, MuxAIPage.Email, MuxAIPage.GroupChat, MuxAIPage.PersonChat,
+            )
+        }
+
+    internal fun stillShowsSystemAssistantPage(snapshot: MuxPageContext): Boolean =
+        page === snapshot && activeProfile.value == snapshot.profileId && !IncognitoState.on
+
     fun setMuxForeground(value: Boolean) {
         foregroundState.value = value
         visible.value = page.takeIf { value }
@@ -103,7 +113,7 @@ internal fun Screen.muxPageId(): String = when (this) {
     is Screen.ComparePeople -> "compare-people"
     is Screen.Activity -> "activity"
     is Screen.VoiceClone -> "voice-clone"
-    Screen.NewConversation -> "new-conversation"
+    Screen.NewConversation, is SearchAudienceReview -> "new-conversation"
     is Screen.CalendarDate -> "calendar-date"
     is Screen.CalendarEventDetails -> "calendar-event-details"
     is Screen.CalendarEventForm -> "calendar-event-form"

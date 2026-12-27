@@ -1,5 +1,9 @@
 package io.most.app
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -13,6 +17,41 @@ class ProviderExportActionsTest {
         hasControl: Boolean = true,
     ) = providerExportRowPresentation("export-a", state, receipt, canResume = canResume,
         hasImportControl = hasControl, context = context)
+
+    @Test fun fallbackStaysAvailableWhileListingFilesOrWaitingForATap() {
+        assertTrue(providerImportFallbackAvailable(ExportRunPhase.Saving, false, false, false))
+        assertTrue(providerImportFallbackAvailable(ExportRunPhase.AwaitDownload, false, false, false))
+        assertFalse(providerImportFallbackAvailable(ExportRunPhase.Saving, false, true, false))
+        assertFalse(providerImportFallbackAvailable(ExportRunPhase.Ready, false, false, true))
+        assertFalse(providerImportFallbackAvailable(ExportRunPhase.Running, true, false, false))
+        assertFalse(providerImportFallbackAvailable(ExportRunPhase.Saving, true, false, false))
+    }
+
+    @Test fun lateVerifiedBrowserReadWaitsUntilTheLocalFileReadFinishes() = runBlocking {
+        val gate = ProviderArchiveReadGate { true }
+        val finishLocal = CompletableDeferred<Unit>()
+        val order = mutableListOf<String>()
+        val local = launch(start = CoroutineStart.UNDISPATCHED) {
+            gate.localRead {
+                order += "local starts"
+                finishLocal.await()
+                order += "local finishes"
+            }
+        }
+        val browser = launch(start = CoroutineStart.UNDISPATCHED) {
+            gate.browserRead {
+                assertTrue(gate.browserReading)
+                order += "browser starts"
+            }
+        }
+        assertEquals(listOf("local starts"), order)
+        assertFalse(gate.browserReading)
+        finishLocal.complete(Unit)
+        local.join()
+        browser.join()
+        assertEquals(listOf("local starts", "local finishes", "browser starts"), order)
+        assertFalse(gate.browserReading)
+    }
 
     @Test fun availabilityAndLocalImportAreIndependentAndReadyRowsKeepActions() {
         val fresh = row()

@@ -16,6 +16,16 @@ enum class SearchBack { None, Exit }
 /** What a rail tap is while searching: a filter that re-scopes search, or a screen to go to. */
 enum class RailTap { Filter, Destination }
 
+internal data class SearchAudienceScope(val profileId: String, val rail: HubFilter?)
+
+internal data class SearchAudienceSelection(
+    val scope: SearchAudienceScope,
+    val mode: NewChatMode,
+    val picks: List<ChatPick> = emptyList(),
+) {
+    val canContinue: Boolean get() = picks.isNotEmpty() && chatSelectionProblem(mode, picks) == null
+}
+
 /** The hub's search mode, kept by [HubChrome] so it survives opening a thread. */
 @Stable
 class SearchSession {
@@ -30,6 +40,28 @@ class SearchSession {
     /** Counts requests to focus the field and show the keyboard; each one is acted on. */
     var focusRequests by mutableIntStateOf(0)
         private set
+    private var audience by mutableStateOf<SearchAudienceSelection?>(null)
+
+    internal fun audienceFor(scope: SearchAudienceScope?): SearchAudienceSelection? = audience?.takeIf { it.scope == scope }
+
+    internal fun chooseAudienceMode(scope: SearchAudienceScope, mode: NewChatMode) {
+        if (!searching || type != null || mode == NewChatMode.Conversation) return
+        audience = SearchAudienceSelection(scope, mode, audienceFor(scope)?.picks.orEmpty())
+    }
+
+    internal fun toggleAudienceRecipient(scope: SearchAudienceScope, pick: ChatPick) {
+        if (!searching || type != null || pick.id <= 0 || pick.literal) return
+        val current = audienceFor(scope) ?: SearchAudienceSelection(scope, NewChatMode.Group)
+        val picks = if (current.picks.any { it.threadId == pick.threadId }) current.picks.filterNot { it.threadId == pick.threadId }
+            else current.picks + pick
+        audience = current.copy(picks = picks)
+    }
+
+    internal fun clearAudienceOutside(scope: SearchAudienceScope?) {
+        if (audienceFor(scope) == null) cancelAudience()
+    }
+
+    internal fun cancelAudience() { audience = null }
 
     /** Search mode is on, or something keeps it on. */
     val searching: Boolean get() = active || query.isNotBlank() || type != null
@@ -52,18 +84,20 @@ class SearchSession {
 
     /** A type chip tap: single-select; the selected one again means All. */
     fun pick(tapped: String?) {
-        type = nextType(type, tapped)
+        chooseType(nextType(type, tapped))
         active = true
     }
 
     /** Sets the type from the chip row; a type enters search mode. */
     fun chooseType(t: String?) {
+        if (type != t) cancelAudience()
         type = t
         if (t != null) active = true
     }
 
     /** The back arrow: leaves search mode entirely. */
     fun exit() {
+        cancelAudience()
         query = ""
         type = null
         active = false
@@ -80,7 +114,7 @@ class SearchSession {
 
     /** A rail tap while searching: a filter keeps search on (re-scoped), a destination leaves it. */
     fun rail(tap: RailTap) {
-        if (tap == RailTap.Destination) exit()
+        if (tap == RailTap.Destination) exit() else cancelAudience()
     }
 }
 
@@ -183,11 +217,11 @@ internal enum class SearchSection(val label: String) {
 }
 
 internal val PeopleRow.isSavedSearchContact: Boolean
-    get() = !isSelf && identities.any { identity ->
+    get() = !isSelf && (savedContactPreview || identities.any { identity ->
         identity.network in savedContactNetworks || identity.sources.any { source ->
             source.origin == "card" || source.origin == "directory" && source.relation in savedDirectoryRelations
         }
-    }
+    })
 
 private val savedContactNetworks = setOf("androidcontacts", "maccontacts", "qrcontacts")
 private val savedDirectoryRelations = setOf("address_book", "contact")

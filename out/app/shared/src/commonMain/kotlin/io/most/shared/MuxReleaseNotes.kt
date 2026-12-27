@@ -4,6 +4,8 @@ package io.most.shared
 // Dates come from the recorded package version codes at the cited revisions.
 // Archived entries have versioned build notes but no retained delivery evidence used by this catalog.
 internal val muxReleaseHistory = ReleaseHistory(listOf(
+    release("1.0.128", "2026-12-26", "Create Matters directly in Mux AI, use instructions from the open conversation, and process incoming messages sooner.", "Warm up Talk before recording, call directly from contacts, and keep the ended-call screen open.", "Select recipients in Search to start a group chat or Blast."),
+    release("1.0.127", "2026-12-26", "Recognize approximate archive sizes in Facebook and Instagram exports, and offer file import or an external browser from the guided menu.", "Ask Mux AI to search the public web or read public pages in chats and Matters.", "See matching local contacts as you type while search loads messages and other results."),
     release("1.0.126", "2026-12-25", "Show the network icon on Android notifications, keep it on stacks from one network, and use the Mux icon for mixed stacks."),
     release("1.0.125", "2026-12-25", "Show imported chat messages alongside the control for loading earlier history."),
     release("1.0.124", "2026-12-25", "Open linked Matters from conversations and get alerted when a Matter needs a concrete action.", "Keep chats unread when the Mac window is closed, minimized, or hidden, and replace an existing archive export.", "Import old missed calls as read, finish approved MCP actions after disconnects, and remove sign-ins file transfer."),

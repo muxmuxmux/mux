@@ -143,6 +143,27 @@ Read-only history sync leaves both devices' existing provider connections intact
 exchange read state through their own providers, for example IMAP `\Seen` for email. The
 [Device Sync plan](plan/device-sync.md) describes the remaining connector and operation work.
 
+### Reconcile a paired account
+
+The Core method `devicesync.reconcile_account` takes `peer_id` and `account_id`. It refreshes a
+bounded page of one account's eligible read-only text history through its verified own-device
+pairing. Both devices need their own saved login for the same Matrix account, with the exact
+authenticated user ID and HTTPS homeserver API base. The request carries an opaque pairing-scoped proof without the login
+details. Unverified, unavailable and ambiguous accounts stay separate. Messages-only pairings,
+older peers and Incognito cannot perform the scoped refresh.
+
+The response reports the committed cursor and whether history is preparing, transferring, or
+caught up. Repeating the call resumes from the saved checkpoint. It uses the same projected
+accounts, conversations, messages and tombstones as ordinary Device Sync. The scoped checkpoint
+is committed with the applied rows. Ordinary sync keeps its independent peer cursor and ignores
+older changes for the account until it reaches the scoped checkpoint. A changed stream generation
+or an older source cursor pauses the refresh and preserves the copy. A downgrade to an app without
+scoped checkpoints can briefly display older peer history as the whole-peer stream catches up.
+Returning to a compatible app resumes from the ordinary cursor if it advanced without a matching
+scoped checkpoint, so the remaining changes can be replayed safely.
+The refresh creates no live notifications, provider operations, or jobs, and carries no processing
+ownership. The [Device Sync plan](plan/device-sync.md) describes the account handoff gate.
+
 ## Direct Mux chats
 
 Direct Mux chats share the messages and files addressed to the selected recipient. A messages-only

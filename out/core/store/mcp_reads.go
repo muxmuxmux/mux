@@ -9,6 +9,8 @@ import (
 // ConversationPage is a keyset page request over conversations, newest activity first, for the
 // MCP chat tools (mcp-server.md "Tool catalog"). Story feeds are never listed.
 type ConversationPage struct {
+	// AccountID restricts the query to the exact local account when set.
+	AccountID string
 	// Query matches the title case-insensitively; empty matches all.
 	Query string
 	// Archived filters on the archive state when set.
@@ -26,6 +28,10 @@ type ConversationPage struct {
 func (s *Store) ConversationsKeyset(ctx context.Context, q ConversationPage) ([]*Conversation, error) {
 	where := []string{`c.kind <> 'story_feed'`}
 	var args []any
+	if q.AccountID != "" {
+		where = append(where, `c.account_id = ?`)
+		args = append(args, q.AccountID)
+	}
 	if q.Query != "" {
 		where = append(where, `c.title LIKE ? ESCAPE '\'`)
 		args = append(args, "%"+likeEscape(q.Query)+"%")
@@ -50,7 +56,7 @@ func (s *Store) ConversationsKeyset(ctx context.Context, q ConversationPage) ([]
 		q.Limit = 50
 	}
 	args = append(args, q.Limit)
-	rows, err := s.DB.QueryContext(ctx, conversationSelect+` WHERE `+strings.Join(where, " AND ")+
+	rows, err := s.queryer().QueryContext(ctx, conversationSelect+` WHERE `+strings.Join(where, " AND ")+
 		` ORDER BY c.last_activity_ts DESC, c.id DESC LIMIT ?`, args...)
 	if err != nil {
 		return nil, err

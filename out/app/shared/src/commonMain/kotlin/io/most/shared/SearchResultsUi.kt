@@ -3,6 +3,7 @@ package io.most.shared
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -31,8 +33,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -127,6 +131,39 @@ internal fun SearchFilterRow(
 internal suspend fun Api.conversationToOpen(id: Long): Conversation? =
     try { conversation(id) } catch (e: Exception) { e.rethrowCancellation(); null }
 
+@Composable
+internal fun SearchAudienceBar(
+    selection: SearchAudienceSelection?,
+    onMode: (NewChatMode) -> Unit,
+    onRemove: (ChatPick) -> Unit,
+    onCancel: () -> Unit,
+    onContinue: () -> Unit,
+) {
+    Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (mode in listOf(NewChatMode.Group, NewChatMode.Blast)) {
+            FilterChip(selected = selection?.mode == mode, onClick = { onMode(mode) }, label = { Text(mode.label) })
+        }
+    }
+    if (selection == null) return
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("${selection.picks.size} selected", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+        TextButton(onClick = onCancel) { Text("Cancel") }
+        Button(onClick = onContinue, enabled = selection.canContinue) { Text("Continue") }
+    }
+    if (selection.picks.isNotEmpty()) {
+        LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(selection.picks, key = ChatPick::threadId) { pick ->
+                InputChip(selected = true, onClick = { onRemove(pick) },
+                    label = { Text(pick.title, Modifier.widthIn(max = 160.dp), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    trailingIcon = { Icon(Glyphs.Close, "Remove ${pick.title}", Modifier.size(16.dp)) })
+            }
+        }
+        chatSelectionProblem(selection.mode, selection.picks)?.let { problem ->
+            Text(problem, Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
 /**
  * Hub search results use source sections, or lay out a selected content type on its own.
  */
@@ -152,6 +189,8 @@ internal fun UnifiedSearchResults(
     onOpenConversation: (Conversation) -> Unit,
     onOpenChannel: (Long, String) -> Unit,
     modifier: Modifier = Modifier,
+    audience: SearchAudienceSelection? = null,
+    onSelectRecipient: ((ChatPick) -> Unit)? = null,
 ) {
     val (res, live) = rememberPeopleSearch(api, query, "hub", profileId, listOfNotNull(type), rail)
     val scope = rememberCoroutineScope()
@@ -164,7 +203,7 @@ internal fun UnifiedSearchResults(
         }
         return
     }
-    val liveHits = if (res != null) live.results.values.flatMap { it.results } else emptyList()
+    val liveHits = if (res != null && audience == null) live.results.values.flatMap { it.results } else emptyList()
     val browsingContacts = query.isBlank() && type == null && rail.canBrowseContacts()
     var moreContacts by remember(res?.searchId) { mutableStateOf<List<RankedResult>>(emptyList()) }
     var nextOffset by remember(res?.searchId) { mutableIntStateOf(res?.nextOffset ?: 0) }
@@ -172,10 +211,11 @@ internal fun UnifiedSearchResults(
     var retryPage by remember(res?.searchId) { mutableIntStateOf(0) }
     val results = if (moreContacts.isEmpty()) res?.results.orEmpty()
         else (res?.results.orEmpty() + moreContacts).distinctBy { it.person?.id }
-    val rows = blendSearchRows(results, liveHits, type)
-    val networkStatuses = if (res != null && type == null) live.results.values.filter { it.state != "done" }.sortedBy { it.accountId }
+    val rows = blendSearchRows(if (audience == null) results else results.filter { it.searchChatPick() != null }, liveHits, type)
+    val selectedIds = audience?.picks.orEmpty().mapTo(HashSet(), ChatPick::threadId)
+    val networkStatuses = if (res != null && type == null && audience == null) live.results.values.filter { it.state != "done" }.sortedBy { it.accountId }
         else emptyList()
-    val networkPending = res != null && type == null && live.pending.isNotEmpty()
+    val networkPending = res != null && type == null && audience == null && live.pending.isNotEmpty()
     if (res?.partial != true && res?.failed != true && destinations.isEmpty() && rows.isEmpty() && !networkPending && networkStatuses.isEmpty()) {
         SearchEmpty(query, type, modifier.dismissSearchOnSwipe(dismissSwipe, onSwipeDismiss).moveWithSearchSwipe(dismissSwipe), browsingContacts)
         return
@@ -206,8 +246,14 @@ internal fun UnifiedSearchResults(
                 when (row) {
                     is SearchRow.MediaStrip -> MediaStrip(api, row.results.mapNotNull { it.message?.item })
                     is SearchRow.Live -> LiveHitRow(api, row.hit, onOpenPerson)
-                    is SearchRow.Local -> LocalRow(api, row.result, onOpenThread,
-                        onOpenContactChat, onOpenProfile, onOpenChannel, openItem, savedContactMenu)
+                    is SearchRow.Local -> if (audience == null) {
+                        LocalRow(api, row.result, onOpenThread, onOpenContactChat, onOpenProfile, onOpenChannel,
+                            openItem, savedContactMenu, onSelectRecipient)
+                    } else row.result.searchChatPick()?.let { pick ->
+                        PersonSearchRow(api, pick.title, pick.avatar, pick.networks,
+                            onClick = { onSelectRecipient?.invoke(pick) }, selected = pick.threadId in selectedIds,
+                            description = if (pick.group) "Group chat" else null)
+                    }
                 }
             }
             if (section == SearchSection.Network) {
@@ -267,11 +313,13 @@ private fun LocalRow(
     onOpenContactChat: (Long) -> Unit, onOpenProfile: (Long) -> Unit, onOpenChannel: (Long, String) -> Unit,
     openItem: (Item) -> Unit,
     savedContactMenu: @Composable (PeopleRow, Thread?, () -> Unit) -> Unit,
+    onSelectRecipient: ((ChatPick) -> Unit)?,
 ) {
     val person = r.person
     val chat = r.chat
     val item = r.message?.item
     val tracking = r.tracking
+    val select = onSelectRecipient?.let { onSelect -> r.searchChatPick()?.let { pick -> { onSelect(pick) } } }
     when {
         tracking != null -> TrackingResult(tracking, onOpen = { openItem(Item(id = 0, conversationId = tracking.conversationId)) })
         person != null -> {
@@ -288,9 +336,10 @@ private fun LocalRow(
                 { dismiss -> savedContactMenu(person, if (saved) r.contactActionThread else null, dismiss) }
             } else null
             PeopleResultRow(api, person.copy(known = r.reason.ifBlank { person.known }), open, onOpenChannel,
-                openDirectly = true, menuItems = menu)
+                openDirectly = true, menuItems = menu, onLongPressSelect = select)
         }
-        chat != null -> Row(Modifier.fillMaxWidth().clickable { onOpenThread(chat) }.padding(horizontal = 16.dp, vertical = 10.dp),
+        chat != null -> Row(Modifier.fillMaxWidth().combinedClickable(onClick = { onOpenThread(chat) }, onLongClick = select,
+            onLongClickLabel = if (select != null) "Select for Group or Blast" else null).padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically) {
             val networks = badgeNetworks(chat)
             ThreadPicture(chat, chat.title, api, size = 40, networks = networks)
@@ -459,16 +508,18 @@ private fun SearchNote(text: String, modifier: Modifier = Modifier) {
 
 /** Before anything is typed: what search finds. */
 @Composable
-fun SearchStart(modifier: Modifier = Modifier) {
+fun SearchStart(modifier: Modifier = Modifier, selectingRecipients: Boolean = false) {
     Column(modifier.fillMaxSize().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Top) {
         Spacer(Modifier.height(32.dp))
         Box(Modifier.size(56.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
             Icon(Glyphs.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(26.dp))
         }
         Spacer(Modifier.height(16.dp))
-        Text("Search people, chats and messages", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+        Text(if (selectingRecipients) "Search for people or groups" else "Search people, chats and messages",
+            style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
         Spacer(Modifier.height(6.dp))
-        Text("Names, handles, cities and employers, words in messages and voice notes. Pick a type to browse photos, files, links and more.",
+        Text(if (selectingRecipients) "Tap a result to add it to the selection." else
+            "Names, handles, cities and employers, words in messages and voice notes. Pick a type to browse photos, files, links and more.",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
     }
 }

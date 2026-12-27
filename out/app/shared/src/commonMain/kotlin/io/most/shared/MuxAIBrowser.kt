@@ -15,6 +15,13 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.put
 
+internal suspend fun Api.stopPublicBrowser(profile: String, turn: String) {
+    client.call("muxai.browser_public_stop", buildJsonObject {
+        put("profile_id", profile)
+        put("turn_id", turn)
+    })
+}
+
 @Composable
 internal fun BindMuxAIBrowser(api: Api, profiles: ProfileState, workspace: BrowserWorkspace, screenVisible: () -> Boolean) {
     val visible by rememberUpdatedState(screenVisible)
@@ -66,9 +73,24 @@ internal fun BindMuxAIBrowser(api: Api, profiles: ProfileState, workspace: Brows
         }
         api.client.events.collect { event ->
             val turnId = (event["turn_id"] as? JsonPrimitive)?.content ?: return@collect
-            if (event.type() == "muxai.turn") {
+            val endedMatterTurn = event.type() == "followups.turn.stage" && event["profile_id"] == JsonPrimitive(profile) &&
+                when ((event["state"] as? JsonPrimitive)?.content) {
+                    "completed", "cancelled", "failed", "capped" -> true
+                    else -> false
+                }
+            if (event.type() == "muxai.turn" || endedMatterTurn) {
                 finishedTurn = turnId
                 workspace.finishTurn(turnId)
+                return@collect
+            }
+            if (event.type() == "muxai.browser_public_page") {
+                if (current() && profiles.active == profile && profiles.switches == switches &&
+                    event["profile_id"] == JsonPrimitive(profile) && turnId != finishedTurn) {
+                    event["page"]?.let { data ->
+                        runCatching { MostJson.decodeFromJsonElement(BrowserPublicPage.serializer(), data) }.getOrNull()
+                            ?.let { workspace.showPublicPage(turnId, it) }
+                    }
+                }
                 return@collect
             }
             if (event.type() != "muxai.browser_request" || event["profile_id"] != JsonPrimitive(profile)) return@collect

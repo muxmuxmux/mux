@@ -224,6 +224,9 @@ func (c *Core) requestMuxAIBrowser(ctx context.Context, call *tb.Call) (*tb.Resu
 		!c.muxAINavigationAvailable(ctx, in.Profile) {
 		return nil, denied
 	}
+	if publicBrowserCommand(in.Action) {
+		return c.requestPublicBrowser(ctx, call, in.muxAIBrowserCommand)
+	}
 	s.mu.Lock()
 	run := s.running
 	if run == nil || run.turnID != call.SessionID || run.browserEpoch != s.browser.epoch ||

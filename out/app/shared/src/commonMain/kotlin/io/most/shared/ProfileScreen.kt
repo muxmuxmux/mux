@@ -760,7 +760,7 @@ private fun ProfileHeader(
                 }
             }
             val options = remember(p.identities) { callOptions(p.identities) }
-            val dial = rememberDialer()
+            val dial = rememberContactCaller()
             if (options.any { it.link.isNotBlank() || (it.dial.isNotBlank() && dial != null) }) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     // CallButton draws a plain icon; the tonal circle matches Message.

@@ -44,6 +44,19 @@ object PhoneAppHook {
     var placeCall: ((number: String, pickSim: Boolean) -> Unit)? = null
 }
 
+/** An explicit Phone call in a contact or its conversation (phone.md "Calling and messaging a number"). */
+@Composable
+internal fun rememberContactCaller(): ((String) -> Unit)? {
+    val place = PhoneAppHook.placeCall
+    val dial = rememberDialer()
+    if (place == null) return dial
+    return { number ->
+        // Only a recognizable saved number uses direct calling. Other formats go to the dialer.
+        val exact = profileDialNumber(number)
+        if (exact != null) place(exact, false) else dial?.invoke(number)
+    }
+}
+
 /** Which SIM a call uses (phone.md "Placing a call"). */
 sealed interface SimChoice {
     /** Let Android choose: an emergency number, one SIM, or none listed. */

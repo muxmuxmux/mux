@@ -72,25 +72,27 @@ internal fun NewConversationScreen(
     onOpenProfile: (Long) -> Unit,
     onOpenBlast: (Long) -> Unit,
     initialMode: NewChatMode? = null,
+    initialAudience: List<ChatPick> = emptyList(),
 ) {
     val profileId = LocalProfiles.current?.scopeId ?: EverythingProfileId
+    val reviewingSearch = initialAudience.isNotEmpty() && (initialMode == NewChatMode.Group || initialMode == NewChatMode.Blast)
     var picks by rememberSaveable(profileId, stateSaver = jsonSaver(ListSerializer(ChatPick.serializer()))) {
-        mutableStateOf(emptyList<ChatPick>())
+        mutableStateOf(if (reviewingSearch) initialAudience else emptyList())
     }
     var addedPhones by rememberSaveable(profileId, stateSaver = jsonSaver(MapSerializer(String.serializer(), ChatPick.serializer()))) {
         mutableStateOf(emptyMap<String, ChatPick>())
     }
     var manualMode by rememberSaveable { mutableStateOf(initialMode?.name) }
-    var setupMode by rememberSaveable(profileId) { mutableStateOf<String?>(null) }
+    var setupMode by rememberSaveable(profileId) { mutableStateOf(initialMode?.name?.takeIf { reviewingSearch }) }
     var query by rememberSaveable { mutableStateOf("") }
     var groupName by rememberSaveable { mutableStateOf("") }
     var blastName by rememberSaveable { mutableStateOf("") }
     var showInfo by remember { mutableStateOf(false) }
     val searchKey = chatPickerQueryKey(query)
     val listState = rememberLazyListState()
-    val pickerResults = rememberChatPickerResults(api, searchKey, profileId)
+    val pickerResults = if (reviewingSearch) null else rememberChatPickerResults(api, searchKey, profileId)
     var pendingTopQuery by rememberSaveable { mutableStateOf<String?>(null) }
-    val settledQuery = searchKey.takeIf { pickerResults.settled }
+    val settledQuery = searchKey.takeIf { pickerResults?.settled == true }
     LaunchedEffect(pendingTopQuery, settledQuery) {
         if (shouldAnchorChatPicker(pendingTopQuery, settledQuery)) {
             listState.requestScrollToItem(0)
@@ -104,10 +106,11 @@ internal fun NewConversationScreen(
     var checkAgain by remember { mutableStateOf(0) }
     val audience = picks.map { it.threadId }
     val hasSelection = picks.isNotEmpty()
-    val canTryGroup = hasSelection && chatSelectionProblem(NewChatMode.Group, picks) == null
+    val canTryGroup = hasSelection && chatSelectionProblem(NewChatMode.Group, picks) == null &&
+        (!reviewingSearch || setupMode == NewChatMode.Group.name)
     var groupOptions by remember(api, audience, profileId, availableAccounts, checkAgain) { mutableStateOf<NewGroupOptions?>(null) }
     var groupError by remember(api, audience, profileId, availableAccounts, checkAgain) { mutableStateOf<String?>(null) }
-    LaunchedEffect(api, audience, profileId, availableAccounts, checkAgain) {
+    LaunchedEffect(api, audience, profileId, availableAccounts, checkAgain, canTryGroup) {
         if (!canTryGroup) return@LaunchedEffect
         try {
             groupOptions = api.newGroupOptions(picks, profileId)
@@ -126,7 +129,7 @@ internal fun NewConversationScreen(
     LaunchedEffect(manual, mode) {
         if (manual != null && manual != mode) manualMode = null
     }
-    val checkBlast = hasSelection && (mode == NewChatMode.Blast || setupMode == NewChatMode.Blast.name) &&
+    val checkBlast = hasSelection && (setupMode == NewChatMode.Blast.name || !reviewingSearch && mode == NewChatMode.Blast) &&
         chatSelectionProblem(NewChatMode.Blast, picks) == null
     LaunchedEffect(api, audience, profileId, availableAccounts, checkAgain, checkBlast) {
         if (!checkBlast || blastOptions != null) return@LaunchedEffect
@@ -140,7 +143,7 @@ internal fun NewConversationScreen(
     }
     var actionError by remember(audience, mode, profileId) { mutableStateOf<String?>(null) }
     val retry: () -> Unit = { checkAgain++ }
-    val backFromSetup = { setupMode = null }
+    val backFromSetup = { if (reviewingSearch) onBack() else setupMode = null }
 
     fun addPhone(pick: ChatPick) {
         if (progress != null || pick.phone.isBlank()) return
@@ -206,7 +209,7 @@ internal fun NewConversationScreen(
         mode = mode,
         enabledModes = enabledModes,
         query = query,
-        results = pickerResults,
+        results = checkNotNull(pickerResults),
         listState = listState,
         problem = problem,
         routeError = routeError,
@@ -391,11 +394,7 @@ private fun ChatPicker(
         if (emailPick != null) add(emailPick)
         for (person in people.orEmpty()) add(person.chatPick())
         if (phonePick != null) add(phonePick)
-        for (group in matchingGroups) {
-            val id = group.groupId.takeIf { it > 0 } ?: group.conversationId
-            if (id > 0) add(ChatPick(id, group.title.ifBlank { "Unnamed group" }, group = true,
-                avatar = group.avatar, networks = group.networks, mergedGroup = group.groupId > 0))
-        }
+        matchingGroups.mapNotNullTo(this) { it.groupChatPick() }
     }
     val selected = picks.mapTo(HashSet()) { it.threadId }
     val rows = visibleChatPicks(picks, matches)

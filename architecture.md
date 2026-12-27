@@ -1,8 +1,8 @@
 # Architecture
 
 `mux` is one Go core, linked as a library into a thin UI on each platform. The core holds every
-connection, the local store and all logic. The UI only renders what the core returns and forwards
-user actions.
+connection, the local store and all logic. The UI renders what the core returns and forwards user actions. The bundled app hosts and the
+opt-in headless host use the same Go Core and versioned JSON contract.
 
 ```
 ┌──────────────── UI (Compose MP: Android / macOS) ────────────────┐
@@ -148,6 +148,24 @@ Every native source implements four operations:
 - `sync` fetches new and changed data since the last sync.
 - `send` delivers an outgoing item, for sources that can send.
 - an event callback reports incoming changes to the core as they happen.
+
+## Headless read-only transport
+
+`mostd` can serve the Core's inbox projection through a private HTTPS application endpoint. It
+reads one standalone, current-schema Store snapshot and binds a profile and chat account in that
+snapshot to a named test device credential. The listener accepts a literal loopback address.
+The bundled Android and Mac hosts keep their local call and event paths. They report the same
+application protocol version over their existing `CoreClient` connection.
+
+The shared Android and desktop HTTPS client implements `CoreClient` for the headless read-only
+protocol. It uses the platform trust store and verifies the HTTPS server name. It does not run a
+background connection. The first transport serves a bounded chat list and a protocol handshake.
+The [Core API](core-api.md#application-server-v1) describes the commands, credential file and
+wire format.
+
+Use a dedicated test snapshot with fictional data. The snapshot serves reads without starting a
+Core worker process. Account moves, fallback authority, provider credentials, push, event delivery
+and reconnection remain separate stages.
 
 ## Platform helpers
 

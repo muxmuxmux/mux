@@ -143,7 +143,7 @@ type AnalyzerQueueState struct {
 
 func (s *Store) AnalyzerQueue(ctx context.Context, profile string) (AnalyzerQueueState, error) {
 	var q AnalyzerQueueState
-	next, err := analyzerNextWindow(ctx, s.queryer(), profile, false)
+	next, err := analyzerNextWindow(ctx, s.queryer(), profile, false, false)
 	if err != nil || next == 0 {
 		return q, err
 	}

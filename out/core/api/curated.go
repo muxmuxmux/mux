@@ -598,6 +598,7 @@ const timerSlack = 5 * time.Second
 // when the wake policy allows a poll pass (battery.md "Polls").
 func (c *Core) runDue(reason string) []string {
 	var ran []string
+	c.offerAnalyzerOpportunity()
 	// A nearby grace that ran out while the CPU slept ends now.
 	c.nearbyCheck()
 	allowed := c.pollsAllowed()
@@ -645,7 +646,6 @@ func (c *Core) runDue(reason string) []string {
 	c.fireCalendar()
 	c.fireMuxAIFollowups()
 	c.fireGraph(allowed)
-	c.offerAnalyzerOpportunity()
 	return ran
 }
 

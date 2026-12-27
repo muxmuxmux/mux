@@ -141,8 +141,16 @@ func (c *Core) invalidateMuxAINavigation() {
 	s.mu.Lock()
 	s.navigation = nil
 	s.browser.reset()
+	var cancel context.CancelFunc
 	if s.running != nil {
 		s.running.navigation = muxAINavigationKey{}
+		if s.running.publicBrowser != nil {
+			s.running.publicBrowser = nil
+			cancel = s.running.cancel
+		}
 	}
 	s.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
 }

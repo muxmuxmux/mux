@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -69,10 +71,13 @@ internal val BrowserGlyph = glyph("browser") {
 @Composable
 internal fun BrowserScreen(
     workspace: BrowserWorkspace, active: Boolean, onBack: () -> Unit, onShare: () -> Unit,
+    onStopPublic: (String) -> Unit = {},
+    onTakeOverPublic: (BrowserTab) -> Unit = {},
     pageContent: @Composable (BrowserEngine, Modifier) -> Unit = { engine, modifier -> BrowserEngineView(engine, modifier) },
 ) {
     val tab = workspace.selected
     val page = tab?.page
+    val publicPage = tab?.engine as? BrowserPublicSnapshot
     val launcher = LocalHubMuxAIDock.current.takeIf { active }
     val canShare = active && !IncognitoState.on
     val sharingReady = workspace.sharingReady
@@ -87,12 +92,16 @@ internal fun BrowserScreen(
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             BrowserIconButton(Glyphs.Back, "Back to Mux", onBack, active)
-            if (workspace.supported) {
+            if (workspace.supported || workspace.tabs.isNotEmpty()) {
                 Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                     for (entry in workspace.tabs) key(entry.id) {
-                        BrowserTabPill(entry.label, selected = tab == entry, shared = workspace.isShared(entry), enabled = active,
-                            onSelect = { workspace.select(entry) }, onClose = { workspace.closeTab(entry) })
+                        val label = if (entry == workspace.publicTab) "Mux AI · ${entry.label}" else entry.label
+                        BrowserTabPill(label, selected = tab == entry, shared = workspace.isShared(entry), enabled = active,
+                            onSelect = { workspace.select(entry) }, onClose = {
+                                if (workspace.publicTab == entry) workspace.publicTurn?.let(onStopPublic)
+                                workspace.closeTab(entry)
+                            })
                     }
                 }
                 BrowserIconButton(Glyphs.Add, "New browser tab", { workspace.addTab() }, active && workspace.canAddTab)
@@ -121,32 +130,43 @@ internal fun BrowserScreen(
                 BrowserIconButton(MenuGlyphs.Forward, "Next browser page", tab.engine::forward, active && page.canForward)
                 OutlinedTextField(address, { address = it }, Modifier.weight(1f).fillMaxHeight()
                     .onFocusChanged { addressFocused = it.isFocused },
-                    enabled = active, singleLine = true, shape = CircleShape,
+                    enabled = active, readOnly = publicPage != null, singleLine = true, shape = CircleShape,
                     label = { Text("Web address") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
                     keyboardActions = KeyboardActions(onGo = { go() }))
-                TextButton(onClick = ::go, enabled = active) { Text("Go") }
+                if (publicPage == null) TextButton(onClick = ::go, enabled = active) { Text("Go") }
             }
             Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 val shared = workspace.isShared(tab)
                 val waiting = if (workspace.sharing && !sharingReady) "Sharing…" else null
                 val status = launchError ?: page.error ?: waiting ?: workspace.status
-                    ?: if (shared) "Shared with Mux AI" else browserOrigin(page.url).orEmpty()
+                    ?: when {
+                        publicPage != null -> if (workspace.publicTurn == null) "Public page read by Mux AI" else "Mux AI is using Browser"
+                        shared -> "Shared with Mux AI"
+                        else -> browserOrigin(page.url).orEmpty()
+                    }
                 Text(status, Modifier.weight(1f).padding(start = 6.dp).semantics { liveRegion = LiveRegionMode.Polite },
                     style = MaterialTheme.typography.labelMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 val shareEnabled = canShare && page.url.isNotEmpty() && !page.loading && page.error == null
-                if (workspace.sharing) {
-                    if (!shared) BrowserIconButton(MenuGlyphs.Share, "Share this tab with Mux AI", ::share, shareEnabled)
-                    TextButton(onClick = workspace::stopSharing, enabled = active) { Text("Stop sharing") }
-                } else {
-                    TextButton(onClick = ::share, enabled = shareEnabled) { Text("Share with Mux AI") }
+                if (publicPage == null) {
+                    if (workspace.sharing) {
+                        if (!shared) BrowserIconButton(MenuGlyphs.Share, "Share this tab with Mux AI", ::share, shareEnabled)
+                        TextButton(onClick = workspace::stopSharing, enabled = active) { Text("Stop sharing") }
+                    } else {
+                        TextButton(onClick = ::share, enabled = shareEnabled) { Text("Share with Mux AI") }
+                    }
                 }
                 BrowserIconButton(Glyphs.OpenExternal, "Open in browser", {
                     if (workspace.selected === tab) {
                         browserAddress(tab.page.url)?.let { launchError = links.open(it, LinkOpenHow.BrowserApp, inAppBrowser = false) }
                     }
                 }, active && browserAddress(page.url) != null)
-                BrowserIconButton(
+                if (publicPage != null) {
+                    if (workspace.publicTurn != null) {
+                        TextButton(onClick = { workspace.publicTurn?.let(onStopPublic) }, enabled = active) { Text("Stop") }
+                    }
+                    TextButton(onClick = { onTakeOverPublic(tab) }, enabled = active && workspace.supported) { Text("Take over") }
+                } else BrowserIconButton(
                     if (page.loading) Glyphs.Close else MenuGlyphs.Refresh,
                     if (page.loading) "Stop loading" else "Reload",
                     if (page.loading) tab.engine::stop else tab.engine::reload,
@@ -162,6 +182,18 @@ internal fun BrowserScreen(
             launcher?.browserContentTop = it.boundsInWindow().top
         }) {
             when {
+                publicPage != null && active -> key(tab?.id, page?.generation) {
+                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (publicPage.activity.value.isNotEmpty()) {
+                            for (action in publicPage.activity.value) Text(action, style = MaterialTheme.typography.labelMedium)
+                            HorizontalDivider()
+                        }
+                        SelectionContainer {
+                            Text(publicPage.content.value, style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
+                }
                 tab != null && active -> key(tab.id) { pageContent(tab.engine, Modifier.fillMaxSize()) }
                 !workspace.supported -> Text("An isolated browser isn’t available on this device.", Modifier.padding(16.dp))
                 tab == null && workspace.status != null -> Text(workspace.status.orEmpty(), Modifier.padding(16.dp))
@@ -195,18 +227,21 @@ internal fun BrowserWorkspaceHost(
     workspace: BrowserWorkspace,
     browserVisible: Boolean,
     onOpen: (BrowserTab) -> Unit,
+    onStopPublic: (String) -> Unit = {},
     content: @Composable (Modifier) -> Unit,
 ) {
     Column(Modifier.fillMaxSize()) {
         content(Modifier.weight(1f))
-        if (!browserVisible && !IncognitoState.on) SharedBrowserBar(workspace, onOpen)
+        if (!browserVisible && !IncognitoState.on) SharedBrowserBar(workspace, onOpen, onStopPublic)
     }
 }
 
 @Composable
-private fun SharedBrowserBar(workspace: BrowserWorkspace, onOpen: (BrowserTab) -> Unit) {
-    val tab = workspace.sharedTab ?: return
+private fun SharedBrowserBar(workspace: BrowserWorkspace, onOpen: (BrowserTab) -> Unit, onStopPublic: (String) -> Unit) {
+    val publicTurn = workspace.publicTurn != null
+    val tab = (if (publicTurn) workspace.publicTab else workspace.sharedTab) ?: return
     val label = when {
+        publicTurn -> "Mux AI is using Browser"
         !workspace.sharingReady -> "Sharing Browser…"
         workspace.workingTurn != null -> "Mux AI is using Browser"
         else -> "Browser shared with Mux AI"
@@ -223,7 +258,9 @@ private fun SharedBrowserBar(workspace: BrowserWorkspace, onOpen: (BrowserTab) -
                     Text(tab.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            TextButton(onClick = workspace::stopSharing) { Text("Stop sharing") }
+            if (publicTurn) {
+                TextButton(onClick = { workspace.publicTurn?.let(onStopPublic) }) { Text("Stop") }
+            } else TextButton(onClick = workspace::stopSharing) { Text("Stop sharing") }
         }
     }
 }

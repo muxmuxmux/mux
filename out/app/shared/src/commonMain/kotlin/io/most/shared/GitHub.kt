@@ -241,7 +241,10 @@ fun rememberGitHubThread(api: Api, conv: Conversation?): GitHubThread? {
 
 /** The "⋯" menu of a GitHub thread: Done, Unsubscribe, Refresh and Open in browser (github.md "Actions"). */
 @Composable
-fun GitHubThreadMenu(api: Api, conv: Conversation?, thread: GitHubThread?, onLeave: () -> Unit, onError: (String?) -> Unit) {
+fun GitHubThreadMenu(
+    api: Api, conv: Conversation?, thread: GitHubThread?, onLeave: () -> Unit, onError: (String?) -> Unit,
+    extra: @Composable ((dismiss: () -> Unit) -> Unit) = {},
+) {
     if (conv?.network != "github") return
     var open by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -262,6 +265,7 @@ fun GitHubThreadMenu(api: Api, conv: Conversation?, thread: GitHubThread?, onLea
             DropdownMenuItem(leadingIcon = menuIcon(Glyphs.BellOff), text = { Text("Unsubscribe") }, onClick = { run("unsubscribe", leave = true) })
             DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Refresh), text = { Text("Refresh") }, onClick = { run("refresh", leave = false) })
             ThreadPinMenuItem(api, scope, conversationId = conv.id, dismiss = { open = false })
+            extra { open = false }
             thread?.htmlUrl?.takeIf { it.isNotBlank() }?.let { url ->
                 DropdownMenuItem(leadingIcon = menuIcon(Glyphs.OpenExternal), text = { Text("Open in browser") }, onClick = { open = false; Links.tap(url) })
             }

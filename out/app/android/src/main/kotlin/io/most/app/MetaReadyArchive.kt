@@ -137,6 +137,7 @@ internal object MetaReadyPickup {
         var awaitingConfirmation = false
         var confirmationKind: String? = null
         var appFileToken: String? = null
+        var browserReadGate: ProviderArchiveReadGate? = null
         val gestureRecovery = MetaFileGestureRecovery()
         var fileSelection: FileSelection? = null
         var rejectedSelection: FileSelection? = null
@@ -333,6 +334,12 @@ internal object MetaReadyPickup {
     }
 
     private suspend fun readSignal(entry: Pending, signal: ArchiveDownloadSignal,
+        onStatus: (String) -> Unit): MetaReadyResult? {
+        val gate = entry.browserReadGate ?: return readArchiveSignal(entry, signal, onStatus)
+        return gate.browserRead { readArchiveSignal(entry, signal, onStatus) }
+    }
+
+    private suspend fun readArchiveSignal(entry: Pending, signal: ArchiveDownloadSignal,
         onStatus: (String) -> Unit): MetaReadyResult? {
         if (currentMetaSession(entry.guide)?.profile != entry.profile) return MetaReadyResult.Failure("sign_in")
         val current = entry.collection
@@ -634,10 +641,11 @@ internal object MetaReadyPickup {
         web: WebView, owner: String, guide: AccountExportGuide, name: String, profile: String,
         page: PageSnapshot, ready: MetaReadyEvidence, downloads: Channel<ArchiveDownloadSignal>,
         manual: Boolean, onStatus: (String) -> Unit, reimport: Boolean = false, reimportCollectionKey: String? = null,
-        appFileToken: String? = null, canAcquire: (() -> Boolean)? = null,
+        appFileToken: String? = null, canAcquire: (() -> Boolean)? = null, browserReadGate: ProviderArchiveReadGate? = null,
     ): MetaReadyResult {
         val entry = Pending(owner, guide, name, profile, ready, page, web, downloads, { false }, reimport, reimportCollectionKey)
         entry.appFileToken = appFileToken
+        entry.browserReadGate = browserReadGate
         if (guide != AccountExportGuide.LinkedIn && !reimport && appFileToken != null && canAcquire != null) {
             entry.acquisition = MetaMultipartAcquisition()
             entry.canAcquire = canAcquire
@@ -802,7 +810,7 @@ internal object MetaReadyPickup {
                             if (entry.manualPart != null) {
                                 entry.manualPart = null
                                 handoffDeadline = SystemClock.elapsedRealtime() + 120_000L
-                            } else if (entry.selectedPart == null && !entry.manualOnly) {
+                            } else if (entry.selectedPart == null && !entry.manualOnly && entry.browserReadGate?.canAdvance?.invoke() != false) {
                                 val next = entry.uncertainPart?.takeUnless { it in current.completed }
                                     ?: nextMissing ?: files.parts.first { it.index !in current.completed }.index
                                 if (files.parts.single { it.index == next }.control.disabled) {

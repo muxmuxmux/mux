@@ -42,8 +42,8 @@ Use Android's defaults to change assistants. The shortcut never listens for a wa
 
 While Talk mode is on, the whole composer is one large button, with the chat's timeline above it
 as usual. It shows the state ("Hold to talk", "Listening…", "Sending…", "Speaking…"), the live
-level bars and the elapsed time while it listens, and the live transcript under them. A small row
-holds the Talk button (to leave), a link to **Talk settings**, and **Stop speaking** while
+level bars and the elapsed time while it listens, and the live transcript under them. The header
+shows **Exit Talk** and an overflow menu with **Talk settings**. **Stop speaking** appears while
 something is read aloud.
 
 - **Hold to talk** (the default): pressing starts recording and the live transcript; releasing
@@ -53,10 +53,12 @@ something is read aloud.
 - Sliding the finger off the button before releasing cancels: nothing is sent and the recording
   and its transcript are discarded.
 - Pressing while something is being read aloud stops the reading first.
-- A recording started from the Mux AI **Talk** button sends only when you tap the Talk
-  area. **Cancel recording**, leaving Talk, and closing the panel discard that recording.
-  Afterward, the usual Hold or Tap to talk preference applies. Talk mode sends only after
-  your release or send tap.
+- **Restart listening** discards the current recording and live transcript, then starts a new
+  recording. Tap the Talk area to send that new take. A recording started from the Mux AI
+  **Talk** button also sends only when you tap the Talk area.
+- **Cancel recording**, leaving Talk and closing the panel discard a take started by a tap or
+  restart. Afterward, the usual Hold or Tap to talk preference applies. Talk mode sends only
+  after your release or send tap.
 
 ### What a press sends
 
@@ -96,12 +98,14 @@ sending again.
 The speech model takes a few seconds to load into memory the first time (longer for the small
 model), so mux loads it ahead of the first press:
 
-- Loading starts in the background when Talk mode opens, when the mux chat opens, and when the
-  user presses the microphone in any composer (recording starts at once while it loads). When
-  the active installed model changes while Talk mode is open, the selected model loads too. Having
-  the microphone on screen loads nothing, because the model is large. With multiple models
-  installed, preloading waits for the saved selection to avoid loading a second model unnecessarily.
-  With a mux voice chosen, opening Talk mode also loads that voice.
+- Talk starts warming the installed speech model and reading its saved settings when the user
+  requests Talk. For the Android assistant, warmup runs while the assistant prepares the provider,
+  microphone permission and recording. The selected installed mux voice can warm separately while
+  speech loads. Loading also starts when the mux chat opens or the user presses the microphone.
+  Other composers do no warmup just by showing the microphone.
+- When the active installed model changes while Talk mode is open, the selected model loads.
+  With multiple installed models, preloading uses the saved selection. Warmup itself downloads
+  no models and starts no recording.
 - While it loads, the talk area says "Loading speech… hold to talk" (or "tap to talk"). Pressing
   works at once: the recording starts and shows "Listening… · Loading speech model" while the
   model loads, then displays the transcript as it becomes available. A released recording shows

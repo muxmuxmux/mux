@@ -185,7 +185,7 @@ internal fun ContactFieldRows(view: ContactDetailsView, section: ProfileSection,
     val rows = view.fields.filter { detailSection(it.kind) == section }
     if (rows.isEmpty()) return
     val maps = rememberMapsOpener()
-    val dial = rememberDialer()
+    val dial = rememberContactCaller()
     val clipboard = LocalClipboardManager.current
     val today = calendarDay(MinuteClock.now, localZoneId())
     var mapsNote by remember { mutableStateOf<String?>(null) }
@@ -200,7 +200,7 @@ internal fun ContactFieldRows(view: ContactDetailsView, section: ProfileSection,
                     val place = routes.map?.exactAddress(row.value).takeIf { row.kind == "postal" }
                     val actionable = number != null && dial != null || row.kind in setOf("email", "postal", "city", "website", "profile_url") || date != null
                     val actions: (@Composable RowScope.() -> Unit)? = if (actionable) { {
-                        if (number != null && dial != null) ProfileValueAction(Glyphs.Phone, "Dial ${row.value}") { dial(number) }
+                        if (number != null && dial != null) ProfileValueAction(Glyphs.Phone, "Call ${row.value}") { dial(number) }
                         if (row.kind == "email") ProfileValueAction(Glyphs.Mail, "Compose to ${row.value}") { routes.email(row.value) }
                         if (row.kind == "postal" || row.kind == "city") {
                             if (place != null && routes.map != null) ProfileValueAction(Glyphs.Pin, "Show ${row.value} on mux Map") {
