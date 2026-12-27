@@ -247,36 +247,51 @@ func TestLargeAttachmentHasTimeToArrive(t *testing.T) {
 	}
 
 	chat := &chatFixture{}
-	a := testHistory("desktop").openWithChat(t, chat.options())
-	b := testHistory("phone").openWithChat(t, (&chatFixture{}).options())
-	invite, err := a.InviteFor("Fixture desktop", testAddress, PurposeMessages)
+	cert, seed, err := newIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = b.Pair(t.Context(), "Fixture phone", invite.Invite, testAddress); err != nil {
-		t.Fatal(err)
-	}
-	await(t, func() bool { return b.Status().Peers[0].Connected && a.Status().Peers[0].Connected })
-	b.mu.Lock()
-	sender := b.identity.Leaf
-	b.mu.Unlock()
-	body, err := json.Marshal(attachmentMessage(bytes.Repeat([]byte{7}, 3<<20)))
+	senderDER, _, err := newIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
-	var w *deadlineRecorder
-	// The one slot for direct messages can still be in use by the pairing's own checks.
-	await(t, func() bool {
-		r := httptest.NewRequest(http.MethodPost, messagePath, bytes.NewReader(body))
-		r.TLS = &tls.ConnectionState{PeerCertificates: []*x509.Certificate{sender}}
-		w = &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
-		a.serveChat(w, r)
-		return w.Code == http.StatusOK
+	sender, err := parsePeerCertificate(senderDER)
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved, err := json.Marshal(savedState{
+		Version: scopedStateVersion, Cert: cert, Seed: seed, Port: 7779,
+		Peers: []peerRecord{{ID: fingerprint(sender), Name: "Fixture phone", Address: "192.168.1.40:7780", Purpose: PurposeMessages}},
 	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Restore the paired receiver without starting its listener or background checks.
+	receiver := &Node[string]{
+		ctx: t.Context(), opts: Options[string]{Chat: chat.options()},
+		peers: make(map[string]*peerState), queued: make(map[string]bool),
+		wake: make(chan struct{}, 1), chatSlots: make(chan struct{}, 1),
+	}
+	if err = receiver.load(saved); err != nil {
+		t.Fatal(err)
+	}
+	message := attachmentMessage(bytes.Repeat([]byte{7}, 3<<20))
+	body, err := json.Marshal(message)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest(http.MethodPost, messagePath, bytes.NewReader(body))
+	r.TLS = &tls.ConnectionState{PeerCertificates: []*x509.Certificate{sender}}
+	w := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+	receiver.serveChat(w, r)
+	if w.Code != http.StatusOK {
+		t.Fatalf("attachment response: %d, %s", w.Code, w.Body.String())
+	}
 	if least := 25 * time.Second; time.Until(w.read) < least || !w.write.After(w.read) {
 		t.Fatalf("a request of %d bytes may arrive for %v and be answered for %v", len(body), time.Until(w.read), time.Until(w.write))
 	}
-	if len(chat.received) != 1 {
-		t.Fatal("the attachment was not stored")
+	stored := chat.received[message.ID].Attachment
+	if chat.attempts != 1 || len(chat.received) != 1 || stored == nil || !bytes.Equal(stored.Data, message.Attachment.Data) {
+		t.Fatalf("attachment was not stored exactly once: %d receive calls, %d stored messages", chat.attempts, len(chat.received))
 	}
 }
