@@ -345,11 +345,12 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 			Network   string `json:"network"`
 			FlowID    string `json:"flow_id"`
 			AccountID string `json:"account_id"`
+			ProfileID string `json:"profile_id"`
 		}](params)
 		if err != nil {
 			return nil, err
 		}
-		return c.loginStartForAccount(p.Network, p.FlowID, p.AccountID)
+		return c.loginStartInProfile(p.Network, p.FlowID, p.AccountID, p.ProfileID)
 
 	case "login.submit":
 		p, err := parse[struct {

@@ -18,6 +18,7 @@ import (
 
 	"most/core/localmx"
 	"most/core/networks"
+	"most/core/store"
 )
 
 // loginTimeout drops a login nobody finished.
@@ -132,8 +133,12 @@ func (c *Core) loginStart(networkID, flowID string) (*LoginStepResponse, error) 
 }
 
 func (c *Core) loginStartForAccount(networkID, flowID, accountID string) (*LoginStepResponse, error) {
+	return c.loginStartInProfile(networkID, flowID, accountID, "")
+}
+
+func (c *Core) loginStartInProfile(networkID, flowID, accountID, profileID string) (*LoginStepResponse, error) {
 	var reconnect *messengerBrowserReconnect
-	if accountID != "" {
+	if accountID != "" && networkID != store.AppleFindMyNetwork {
 		if networkID != "messenger" || (flowID != "facebook" && flowID != "messenger") {
 			return nil, errors.New("choose a Messenger browser sign-in to reconnect this account")
 		}
@@ -153,6 +158,14 @@ func (c *Core) loginStartForAccount(networkID, flowID, accountID string) (*Login
 	if proc, ok, err := c.nativeLogin(networkID, flowID); ok {
 		if err != nil {
 			return nil, err
+		}
+		if finder, ok := proc.(*appleFinderLogin); ok {
+			if accountID != "" {
+				if err := c.validateAppleFinderReconnect(c.ctx, accountID, profileID); err != nil {
+					return nil, err
+				}
+			}
+			finder.profileID, finder.reconnectID = profileID, accountID
 		}
 		return c.startLoginSession(networkID, proc, c.ctx, true, nil)
 	}
@@ -440,6 +453,9 @@ func (c *Core) afterStep(s *loginSession, step *bridgev2.LoginStep, err error) (
 	}
 	if step.Type == bridgev2.LoginStepTypeComplete {
 		resp.Done = true
+		if proc, ok := s.proc.(interface{ FinderAccountID() string }); s.native && ok {
+			resp.AccountID = proc.FinderAccountID()
+		}
 		if step.CompleteParams != nil && !s.native {
 			name := ""
 			if step.CompleteParams.UserLogin != nil {

@@ -366,7 +366,19 @@ func (c *Core) removeAccount(id string) error {
 	case acc.Network == arrivals.Network:
 		// Nothing runs in the core; the app releases its folder grant (nearby-share.md).
 	case finderAccount(acc):
-		// Only local observations are stored. There is no provider session to close.
+		if connectedFinder(acc) {
+			connection := c.finderConnection(id)
+			connection.mu.Lock()
+			defer connection.mu.Unlock()
+			if connection.session != nil {
+				_ = connection.session.Close()
+				connection.session = nil
+			}
+			connection.roster.Store(nil)
+			if err := c.secrets.Delete(finderSecretKey(id)); err != nil {
+				return err
+			}
+		}
 	case acc.Network == kdeconnect.Network:
 		c.kdeconnectRemoveAccount()
 	case acc.Network == srctracking.Network:

@@ -28,6 +28,7 @@ type FinderStatus struct {
 
 type FinderObservation struct {
 	FinderStatus
+	Source   string          `json:"source,omitempty"`
 	Location *FinderPosition `json:"location,omitempty"`
 	History  []FinderStatus  `json:"history,omitempty"`
 }
@@ -91,6 +92,16 @@ func (s *Store) SetFinderDeviceRoute(ctx context.Context, accountID, deviceID, r
 // SaveFinderDevice commits the observation, identity and channel together. No synthetic message
 // or identity key is created. An existing manual link supplies the channel's person.
 func (s *Store) SaveFinderDevice(ctx context.Context, device FinderDevice, create bool) (*FinderDevice, error) {
+	return s.saveFinderDevice(ctx, device, create, false)
+}
+
+// ObserveFinderDevice refreshes an exact device from its verified provider identity.
+func (s *Store) ObserveFinderDevice(ctx context.Context, device FinderDevice) (*FinderDevice, error) {
+	device.Source = "provider"
+	return s.saveFinderDevice(ctx, device, false, true)
+}
+
+func (s *Store) saveFinderDevice(ctx context.Context, device FinderDevice, create, provider bool) (*FinderDevice, error) {
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
@@ -98,8 +109,9 @@ func (s *Store) SaveFinderDevice(ctx context.Context, device FinderDevice, creat
 	defer func() { _ = tx.Rollback() }()
 	var exists bool
 	if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM most_account
-		WHERE id = ? AND network = ? AND kind = ? AND COALESCE(bridge_id, '') = '')`,
-		device.AccountID, device.Provider, FinderAccountKind).Scan(&exists); err != nil {
+		WHERE id = ? AND network = ? AND kind = ? AND COALESCE(bridge_id, '') = ''
+		AND (COALESCE(login_id, '') <> '') = ?)`,
+		device.AccountID, device.Provider, FinderAccountKind, provider).Scan(&exists); err != nil {
 		return nil, err
 	}
 	if !exists {
@@ -112,13 +124,16 @@ func (s *Store) SaveFinderDevice(ctx context.Context, device FinderDevice, creat
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
-	if create != errors.Is(err, sql.ErrNoRows) {
+	if !provider && create != errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrFinderDeviceMissing
 	}
 	if previous != "" {
 		var old FinderObservation
 		if err = json.Unmarshal([]byte(previous), &old); err != nil {
 			return nil, err
+		}
+		if (old.Source == "provider") != provider {
+			return nil, ErrFinderDeviceMissing
 		}
 		device.History = old.History
 		if old.Status != device.Status || old.LastSeenAt != device.LastSeenAt {

@@ -233,7 +233,10 @@ fun AccountSettingsScreen(
 
             val finder = FinderProvider.fromNetwork(acc.network)
             if (finder != null) {
-                FinderAccountDevices(api, acc, finder, LocalProfiles.current?.active ?: GlobalProfileId, onRemoved = onBack)
+                FinderAccountDevices(api, acc, finder, LocalProfiles.current?.active ?: GlobalProfileId, onRemoved = onBack,
+                    onSignIn = net?.takeIf { it.id == acc.network }?.flows?.firstOrNull()?.let { flow ->
+                        { onOpen(Screen.Login(acc.network, flow.id, flow.name, acc.id)) }
+                    })
                 return@Column
             }
 

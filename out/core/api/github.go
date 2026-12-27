@@ -204,6 +204,7 @@ func (c *Core) setAppVisible(on bool) {
 	entered := on && !c.github.foreground
 	c.github.foreground = on
 	c.github.mu.Unlock()
+	c.setFinderVisible(on)
 	if !on {
 		c.invalidateMuxAINavigation()
 	}

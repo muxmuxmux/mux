@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"most/core/people"
 	"most/core/store"
 )
@@ -18,6 +20,32 @@ func finderCall[T any](t *testing.T, c *Core, method string, params any) T {
 	return result
 }
 
+func legacyFinderAccount(t *testing.T, c *Core, network, name, profile string) store.Account {
+	t.Helper()
+	account := store.Account{ID: network + ":" + uuid.NewString(), Network: network,
+		Kind: store.FinderAccountKind, State: "LOCAL", RemoteName: name}
+	if err := c.Store.UpsertAccount(c.ctx, &account); err != nil {
+		t.Fatal(err)
+	}
+	if profile != "" {
+		if err := c.Store.SetAccountMember(c.ctx, profile, account.ID, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return account
+}
+
+func legacyFinderDevice(t *testing.T, c *Core, account store.Account, name, status string, location *store.FinderPosition) finderDeviceView {
+	t.Helper()
+	device, err := c.Store.SaveFinderDevice(c.ctx, store.FinderDevice{AccountID: account.ID, Provider: account.Network,
+		DeviceID: uuid.NewString(), Name: name, FinderObservation: store.FinderObservation{
+			FinderStatus: store.FinderStatus{Status: status, RecordedAt: c.now().UnixMilli()}, Location: location}}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return *viewFinderDevice(device)
+}
+
 func TestFinderDevicesKeepExactAccountsAndPersonLinks(t *testing.T) {
 	c, _ := newBareCore(t)
 	ctx := c.ctx
@@ -25,22 +53,19 @@ func TestFinderDevicesKeepExactAccountsAndPersonLinks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	google := finderCall[store.Account](t, c, "finder.accounts.create", map[string]any{
-		"provider": store.GoogleFindHubNetwork, "name": "Devices", "profile_id": profile.ID,
-	})
-	apple := finderCall[store.Account](t, c, "finder.accounts.create", map[string]any{
-		"provider": store.AppleFindMyNetwork, "name": "Devices",
-	})
+	google := legacyFinderAccount(t, c, store.GoogleFindHubNetwork, "Devices", profile.ID)
+	apple := legacyFinderAccount(t, c, store.AppleFindMyNetwork, "Devices", "")
 	if google.ID == apple.ID || google.State != "LOCAL" || apple.State != "LOCAL" {
 		t.Fatalf("saved Find accounts are not distinct and local: %+v %+v", google, apple)
 	}
-	first := finderCall[finderDeviceView](t, c, "finder.devices.save", map[string]any{
-		"account_id": google.ID, "profile_id": profile.ID, "name": "Alice Example",
-		"status": "offline", "location": map[string]float64{"lat": 0, "lng": 1},
-	})
-	second := finderCall[finderDeviceView](t, c, "finder.devices.save", map[string]any{
-		"account_id": apple.ID, "name": "Alice Example",
-	})
+	if callErr(c, "finder.accounts.create", map[string]any{"name": "Placeholder", "provider": store.AppleFindMyNetwork}) == "" {
+		t.Fatal("placeholder Find account creation was accepted")
+	}
+	if callErr(c, "finder.devices.save", map[string]any{"account_id": apple.ID, "name": "New placeholder"}) == "" {
+		t.Fatal("placeholder Find device creation was accepted")
+	}
+	first := legacyFinderDevice(t, c, google, "Alice Example", "offline", &store.FinderPosition{Lat: 0, Lng: 1})
+	second := legacyFinderDevice(t, c, apple, "Alice Example", "unknown", nil)
 	if first.IdentityID == second.IdentityID || first.PersonID == second.PersonID ||
 		first.Location == nil || first.LastSeenAt != 0 || first.RecordedAt <= 0 || first.Source != "manual" {
 		t.Fatalf("incorrect saved devices: %+v %+v", first.FinderDevice, second.FinderDevice)
@@ -70,7 +95,7 @@ func TestFinderDevicesKeepExactAccountsAndPersonLinks(t *testing.T) {
 		t.Fatal("device edit succeeded on another account")
 	}
 	if got := callErr(c, "finder.devices.save", map[string]any{
-		"account_id": apple.ID, "name": "Broken coordinates", "location": map[string]float64{"lat": 1},
+		"account_id": apple.ID, "device_id": second.DeviceID, "name": "Broken coordinates", "location": map[string]float64{"lat": 1},
 	}); got == "" {
 		t.Fatal("incomplete coordinates were accepted")
 	}
@@ -150,11 +175,9 @@ func TestFinderDevicesKeepExactAccountsAndPersonLinks(t *testing.T) {
 
 func TestFinderStatusHistoryIsBoundedAndSkipsIdenticalStatus(t *testing.T) {
 	c, _ := newBareCore(t)
-	account := finderCall[store.Account](t, c, "finder.accounts.create", map[string]any{
-		"provider": store.GoogleFindHubNetwork, "name": "Test",
-	})
+	account := legacyFinderAccount(t, c, store.GoogleFindHubNetwork, "Test", "")
 	p := map[string]any{"account_id": account.ID, "name": "Fixture", "status": "offline"}
-	first := finderCall[finderDeviceView](t, c, "finder.devices.save", p)
+	first := legacyFinderDevice(t, c, account, "Fixture", "offline", nil)
 	p["device_id"] = first.DeviceID
 	for i := range 22 {
 		p["status"] = []string{"online", "offline"}[i%2]

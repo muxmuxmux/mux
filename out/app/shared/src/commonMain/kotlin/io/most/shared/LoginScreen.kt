@@ -66,10 +66,12 @@ fun LoginScreen(api: Api, network: String, flowId: String, flowName: String, onD
     var busy by remember { mutableStateOf(true) }
     var ended by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val currentProfile = LocalProfiles.current?.active.orEmpty()
+    val finderProfile = remember(network, flowId) { currentProfile.takeIf { network.isFinderNetwork() }.orEmpty() }
 
     LaunchedEffect(network, flowId, reconnectAccountId) {
         try {
-            current = api.loginStart(network, flowId, reconnectAccountId)
+            current = api.loginStart(network, flowId, reconnectAccountId, finderProfile)
         } catch (e: Exception) {
             e.rethrowCancellation()
             problem = LoginProblem.of(e); ended = true
@@ -161,7 +163,7 @@ fun LoginScreen(api: Api, network: String, flowId: String, flowName: String, onD
             try {
                 if (cookieLoginEnded) {
                     runCatching { api.loginCancel(loginId) }
-                    val fresh = api.loginStart(network, flowId, reconnectAccountId)
+                    val fresh = api.loginStart(network, flowId, reconnectAccountId, finderProfile)
                     current = fresh
                     cookieLoginEnded = false
                     id = fresh.loginId
@@ -210,7 +212,7 @@ fun LoginScreen(api: Api, network: String, flowId: String, flowName: String, onD
                 problem = null
                 cookieFailure = null
                 cookieLoginEnded = false
-                current = api.loginStart(network, flowId, reconnectAccountId)
+                current = api.loginStart(network, flowId, reconnectAccountId, finderProfile)
             } catch (e: Exception) {
                 e.rethrowCancellation()
                 problem = LoginProblem.of(e)
@@ -249,8 +251,10 @@ fun LoginScreen(api: Api, network: String, flowId: String, flowName: String, onD
                 ended -> OutlinedButton(onClick = onDone) { Text("Back") }
                 busy && resp == null -> CircularProgressIndicator()
                 resp?.done == true -> {
-                    Text("Logged in.", style = MaterialTheme.typography.titleMedium)
-                    Text("Your chats will appear in the hub as they sync. The first sync can take a few minutes.")
+                    Text(if (network.isFinderNetwork()) "Find account connected" else "Logged in.",
+                        style = MaterialTheme.typography.titleMedium)
+                    Text(if (network.isFinderNetwork()) "Your devices will appear as they refresh."
+                        else "Your chats will appear in the hub as they sync. The first sync can take a few minutes.")
                     Spacer(Modifier.height(12.dp))
                     Button(onClick = onDone) { Text("Done") }
                     if (fileImportNetwork(network) != null && resp.accountId.isNotBlank()) {

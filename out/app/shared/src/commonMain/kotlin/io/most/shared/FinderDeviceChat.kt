@@ -28,11 +28,13 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -104,6 +106,9 @@ internal fun FinderDeviceChat(
     var failed by remember(api, conversation.id, profileId) { mutableStateOf(false) }
     var retry by remember(api, conversation.id, profileId) { mutableStateOf(0) }
     var openError by remember(api, conversation.id, profileId) { mutableStateOf<String?>(null) }
+    var playingSound by remember(api, conversation.id, profileId) { mutableStateOf(false) }
+    var soundMessage by remember(api, conversation.id, profileId) { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
     val openDashboard = rememberOpenFinderDashboard(provider)
 
     LaunchedEffect(api, conversation.id, conversation.accountId, profileId, active, retry) {
@@ -162,7 +167,8 @@ internal fun FinderDeviceChat(
                     item {
                         Card(Modifier.padding(top = 12.dp).widthIn(max = 640.dp).fillMaxWidth()) {
                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("Saved status", style = MaterialTheme.typography.labelLarge)
+                                Text(if (snapshot.source == "provider") "Device status" else "Saved status",
+                                    style = MaterialTheme.typography.labelLarge)
                                 Text(finderReportedStatus(snapshot.status), style = MaterialTheme.typography.titleLarge)
                                 Text(listOf(provider.label, accountName).filter { it.isNotBlank() }.distinct().joinToString(" · "),
                                     style = MaterialTheme.typography.bodySmall)
@@ -171,8 +177,30 @@ internal fun FinderDeviceChat(
                                     Icon(Glyphs.OpenExternal, null, Modifier.size(18.dp))
                                     Text("Open in ${provider.label}", Modifier.padding(start = 8.dp))
                                 }
-                                Text("Select this device there to use Play Sound if available.",
-                                    style = MaterialTheme.typography.bodySmall)
+                                if (snapshot.source == "provider" && snapshot.canPlaySound) {
+                                    Button(enabled = active && !playingSound, onClick = {
+                                        playingSound = true
+                                        soundMessage = null
+                                        openError = null
+                                        scope.launch {
+                                            try {
+                                                val result = api.client.request<Map<String, Boolean>>("finder.devices.play_sound",
+                                                    buildJsonObject {
+                                                        put("conversation_id", snapshot.conversationId)
+                                                        profileId?.let { put("profile_id", it) }
+                                                    })
+                                                if (result["accepted"] == true) soundMessage = "${provider.label} accepted the request."
+                                            } catch (failure: Exception) {
+                                                failure.rethrowCancellation()
+                                                openError = failure.message ?: "Couldn’t confirm Play Sound."
+                                            } finally { playingSound = false }
+                                        }
+                                    }) { Text(if (playingSound) "Requesting sound…" else "Play Sound") }
+                                } else {
+                                    Text("Select this device in ${provider.label} to use Play Sound if available.",
+                                        style = MaterialTheme.typography.bodySmall)
+                                }
+                                soundMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                                 openError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     if (onOpenAccount != null) {

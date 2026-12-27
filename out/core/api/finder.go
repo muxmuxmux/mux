@@ -32,12 +32,15 @@ func finderAccount(a *store.Account) bool {
 
 type finderDeviceView struct {
 	*store.FinderDevice
-	Source      string `json:"source"`
-	ProviderURL string `json:"provider_url"`
+	ProviderURL  string `json:"provider_url"`
+	CanPlaySound bool   `json:"can_play_sound,omitempty"`
 }
 
 func viewFinderDevice(device *store.FinderDevice) *finderDeviceView {
-	return &finderDeviceView{FinderDevice: device, Source: "manual", ProviderURL: finderProviders[device.Provider].url}
+	if device.Source == "" {
+		device.Source = "manual"
+	}
+	return &finderDeviceView{FinderDevice: device, ProviderURL: finderProviders[device.Provider].url}
 }
 
 type finderScope struct {
@@ -62,15 +65,7 @@ type finderSaveParams struct {
 func (c *Core) handleFinder(ctx context.Context, method string, raw json.RawMessage) (any, error) {
 	switch method {
 	case "finder.accounts.create":
-		p, err := parse[struct {
-			Provider  string `json:"provider"`
-			Name      string `json:"name"`
-			ProfileID string `json:"profile_id"`
-		}](raw)
-		if err != nil {
-			return nil, err
-		}
-		return c.createFinderAccount(ctx, p.Provider, p.Name, p.ProfileID)
+		return nil, errors.New("Sign in to a supported Find provider from Accounts.")
 	case "finder.devices.save":
 		p, err := parse[finderSaveParams](raw)
 		if err != nil {
@@ -91,12 +86,18 @@ func (c *Core) handleFinder(ctx context.Context, method string, raw json.RawMess
 		case "finder.accounts.list":
 			return listFinderAccounts(ctx, reader, p.ProfileID)
 		case "finder.devices.thread":
-			return finderDeviceThread(ctx, reader, p)
+			device, err := finderDeviceThread(ctx, reader, p)
+			if device != nil && device.Source == "provider" {
+				device.CanPlaySound = c.finderCanPlaySound(device.AccountID, device.DeviceID)
+			}
+			return device, err
 		default:
 			return listFinderDevices(ctx, reader, p)
 		}
 	case "finder.routes.list", "finder.routes.set", "finder.routes.open", "finder.routes.ping":
 		return c.handleFinderRoutes(ctx, method, raw)
+	case "finder.accounts.refresh", "finder.devices.play_sound":
+		return c.handleConnectedFinder(ctx, method, raw)
 	default:
 		return nil, errors.New("unknown Find devices operation")
 	}
@@ -108,37 +109,6 @@ func finderName(raw string) (string, error) {
 		return "", errors.New("enter a name between 1 and 128 characters")
 	}
 	return name, nil
-}
-
-func (c *Core) createFinderAccount(ctx context.Context, provider, label, profileID string) (*store.Account, error) {
-	if _, ok := finderProviders[provider]; !ok {
-		return nil, errors.New("choose Google Find Hub or Apple Find My")
-	}
-	name, err := finderName(label)
-	if err != nil {
-		return nil, err
-	}
-	custom := profileID != "" && profileID != store.EverythingProfile && profileID != store.GlobalProfile
-	if custom {
-		if profile, err := c.Store.GetProfile(ctx, profileID); err != nil {
-			return nil, err
-		} else if profile == nil {
-			return nil, errors.New("the profile is unavailable")
-		}
-	}
-	account := &store.Account{ID: provider + ":" + uuid.NewString(), Kind: store.FinderAccountKind,
-		Network: provider, RemoteName: name, State: "LOCAL"}
-	if err = c.Store.UpsertAccount(ctx, account); err != nil {
-		return nil, err
-	}
-	if custom {
-		if err = c.Store.SetAccountMember(ctx, profileID, account.ID, true); err != nil {
-			return nil, errors.Join(err, c.Store.DeleteAccountData(ctx, account.ID))
-		}
-	}
-	c.publishAccount(account.ID)
-	c.publish(map[string]any{"type": "finder.devices.changed", "account_id": account.ID})
-	return c.Store.GetAccount(ctx, account.ID)
 }
 
 func listFinderAccounts(ctx context.Context, s *store.Store, profile string) ([]*store.Account, error) {
@@ -249,17 +219,17 @@ func (c *Core) saveFinderDevice(ctx context.Context, p finderSaveParams) (*finde
 		}
 		observation.Location = &store.FinderPosition{Lat: *position.Lat, Lng: *position.Lng}
 	}
-	create := p.DeviceID == ""
-	if create {
-		p.DeviceID = uuid.NewString()
-	} else if id, err := uuid.Parse(p.DeviceID); err != nil || id.String() != p.DeviceID {
+	if p.DeviceID == "" {
+		return nil, errors.New("New Find devices come from a signed-in provider.")
+	}
+	if id, err := uuid.Parse(p.DeviceID); err != nil || id.String() != p.DeviceID {
 		return nil, store.ErrFinderDeviceMissing
 	}
 	account, err := c.Store.GetAccount(ctx, p.AccountID)
 	if err != nil {
 		return nil, err
 	}
-	if !finderAccount(account) {
+	if !finderAccount(account) || account.LoginID != "" {
 		return nil, store.ErrFinderDeviceMissing
 	}
 	accounts, all, err := c.Store.ProfileAccounts(ctx, p.ProfileID)
@@ -270,7 +240,7 @@ func (c *Core) saveFinderDevice(ctx context.Context, p finderSaveParams) (*finde
 		return nil, store.ErrFinderDeviceMissing
 	}
 	device, err := c.Store.SaveFinderDevice(ctx, store.FinderDevice{AccountID: account.ID, Provider: account.Network,
-		DeviceID: p.DeviceID, Name: name, FinderObservation: observation}, create)
+		DeviceID: p.DeviceID, Name: name, FinderObservation: observation}, false)
 	if err != nil {
 		return nil, err
 	}
