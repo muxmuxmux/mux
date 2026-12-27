@@ -1,0 +1,27 @@
+{
+  "description": "Search active Follow-ups by keyword and optional activity time range (Unix milliseconds). Returns only IDs, titles and summaries.",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "profile_id": {
+        "type": "string"
+      },
+      "query": {
+        "type": "string",
+        "maxLength": 256
+      },
+      "from_ts": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "to_ts": {
+        "type": "integer",
+        "minimum": 0
+      }
+    },
+    "required": [
+      "profile_id"
+    ],
+    "additionalProperties": false
+  }
+}

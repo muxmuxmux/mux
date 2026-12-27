@@ -1,0 +1,37 @@
+{
+  "description": "Carries out one provider action on a message: a reaction, an edit of the user's own message, or deleting the user's own message for everyone, where the network supports it. If the user's approval settings ask for it, the call waits for their decision and returns the outcome; declined or unanswered means nothing was done.",
+  "parameters": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      {{>includes/tool-parameters/profile.mustache}},
+      {{>includes/tool-parameters/chat.mustache}},
+      "message_id": {
+        "type": "string"
+      },
+      "action": {
+        "type": "string",
+        "enum": [
+          "react",
+          "edit",
+          "delete"
+        ]
+      },
+      "emoji": {
+        "type": "string"
+      },
+      "replacement_body": {
+        "type": "string"
+      },
+      "request_id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "profile_id",
+      "chat_id",
+      "message_id",
+      "action"
+    ]
+  }
+}
