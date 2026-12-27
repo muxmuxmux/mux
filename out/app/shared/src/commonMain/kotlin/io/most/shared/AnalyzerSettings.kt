@@ -46,7 +46,7 @@ internal data class AnalyzerStatus(
         reason == "runtime_unavailable" -> "The selected provider is unavailable"
         reason == "host_conditions_unknown" -> "Waiting for device readiness"
         reason == "host_ineligible" -> "Waiting for suitable device conditions"
-        reason == "eligible" && callsToday >= callLimit -> "Daily call limit reached"
+        reason == "eligible" && callLimit > 0 && callsToday >= callLimit -> "Daily call limit reached"
         reason == "eligible" && waitingReason.isEmpty() -> "Ready for incoming items"
         else -> incomingWaitingLabel(waitingReason.ifBlank { reason })
     }
@@ -58,6 +58,8 @@ private fun incomingWaitingLabel(reason: String): String = when (reason) {
     "provider_unselected" -> "Choose a provider and model in Mux AI settings"
     "provider_approval_required" -> "Approve the selected Mux AI provider to resume"
     "provider_read_blocked" -> "Mux AI read access is blocked"
+    "background_off" -> "Background AI is off"
+    "provider_tools_unavailable" -> "The selected provider does not support incoming tools"
     "incognito" -> "Paused in Incognito"
     "host_conditions_unknown" -> "Waiting for device readiness"
     "host_ineligible" -> "Waiting for suitable device conditions"
@@ -73,6 +75,8 @@ private fun incomingWaitingLabel(reason: String): String = when (reason) {
     "started" -> "Processing requested"
     "debouncing" -> "Waiting for the next batch window"
     "daily_budget" -> "Daily call limit reached"
+    "provider_daily_tokens" -> "The provider's daily background token budget is used"
+    "provider_backoff" -> "Waiting to retry the selected provider"
     "eligible", "ready" -> "Waiting for the next eligible opportunity"
     else -> "Waiting for background processing status"
 }
@@ -196,7 +200,8 @@ private fun AnalyzerReadback(api: Api, profile: String) {
         }) { Text("Run now") }
         runStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         if (current.runtimeAvailable || current.callsToday > 0) {
-            SettingsRow("Background calls today", "${current.callsToday} of ${current.callLimit}")
+            val dailyUsage = if (current.callLimit > 0) "${current.callsToday} of ${current.callLimit}" else current.callsToday.toString()
+            SettingsRow("Background calls today", dailyUsage)
         }
     } else if (statusError) {
         SettingsRow("Couldn't load background processing status", onClick = { reload.trySend(Unit) }, value = "Retry")

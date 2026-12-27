@@ -186,6 +186,18 @@ func TestMuxAIMatterWriteNeedsTheLiveExactComposer(t *testing.T) {
 		{label: "different Matter", text: "Close this one.", status: "done", target: true, otherTarget: true, wantOutside: true},
 		{label: "ordinary chat", text: "Close it.", status: "done", wantReview: true},
 		{label: "read only", text: "Close this one.", status: "done", target: true, readOnly: true, wantBlocked: true},
+		{label: "read question", text: "What's the current status of this Matter?", status: "done", target: true, wantOutside: true},
+		{label: "read question with local Allow", text: "What does this Matter mean?", status: "done", target: true,
+			policy: toolbroker.DecisionAllow, wantOutside: true},
+		{label: "quoted edit", text: `"Close this one."`, status: "done", target: true, wantOutside: true},
+		{label: "reported edit", text: "The message said, close this one.", status: "done", target: true, wantOutside: true},
+		{label: "unrelated assertion", text: "The lamp still flickers.", status: "done", target: true, wantOutside: true},
+		{label: "different lifecycle", text: "Dismiss this one.", status: "done", target: true, wantOutside: true},
+		{label: "extra inferred title", text: "Close this one.", status: "done", target: true, wantOutside: true,
+			extra: `,"title":"Lamp fixed"`},
+		{label: "unrelated value echoed on wrong field", text: "Call this Lamp fixed and we're done.", status: "done", target: true, wantOutside: true,
+			extra: `,"title":"Lamp fixed","next_action":"Lamp fixed"`},
+		{label: "polite direct request", text: "Could you mark this as done?", status: "done", target: true},
 		{label: "local actions disabled", text: "Close this one.", status: "done", target: true,
 			policy: toolbroker.DecisionNever, wantBlocked: true},
 		{label: "direct natural mixed edit", text: "The lamp works now, call this Lamp fixed and we're done.",
@@ -260,6 +272,82 @@ func TestMuxAIMatterWriteNeedsTheLiveExactComposer(t *testing.T) {
 			if after.Status != want || after.Title != title || (after.ClosedTS != 0) != (want == "dismissed" || want == "done") {
 				t.Fatalf("unexpected Matter state: %+v", after)
 			}
+			if (tc.wantBlocked || tc.wantReview || tc.wantOutside) && after.Revision != before.Revision {
+				t.Fatal("a refused edit changed the Matter revision")
+			}
 		})
+	}
+}
+
+func TestMuxAIMatterDirectCreateAndNamedRevision(t *testing.T) {
+	c, _ := newBareCore(t)
+	c.registerMuxAIFollowupTools()
+	b := c.muxAIBroker()
+	profile := store.GlobalProfile
+	intents := []toolbroker.Scope{toolbroker.ScopeMatterWrite}
+	invoke := func(id, text, tool string, policy toolbroker.Decision, fields map[string]any) *toolbroker.Result {
+		t.Helper()
+		p, err := b.Open(toolbroker.Session{Source: toolbroker.SourceMuxAI, ID: id,
+			Grant: toolbroker.Grant{Profiles: []string{profile}, AllAccounts: true, Scopes: intents}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer b.Close(p)
+		if err := b.SetIntent(p, intents); err != nil {
+			t.Fatal(err)
+		}
+		if err := b.SetPolicy(p, toolbroker.Policy{toolbroker.GroupLocal: policy}); err != nil {
+			t.Fatal(err)
+		}
+		c.setMuxAITurnText(id, text)
+		defer c.clearMuxAITurnText(id)
+		fields["profile_id"] = profile
+		args, err := json.Marshal(fields)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b.Propose(c.ctx, p, tool, args)
+	}
+	create := func(title string) map[string]any { return map[string]any{"title": title} }
+	created := invoke("direct-create", "Can you create a Matter called Repair the lamp?", "mux.create_matter", toolbroker.DecisionAsk, create("Repair the lamp"))
+	if created.Error != nil || created.Proposal != nil || len(created.ReceiptSources) != 1 {
+		t.Fatalf("direct create did not return a committed receipt: %+v", created)
+	}
+	var row struct{ ID, Revision int64 }
+	if err := json.Unmarshal(created.Data, &row); err != nil || row.ID <= 0 || row.Revision <= 0 {
+		t.Fatalf("direct create did not return the saved Matter and revision: %s, %v", created.Data, err)
+	}
+	for _, tc := range []struct{ id, text, title string }{
+		{"quoted", `"Create a Matter called Repair the lamp"`, "Repair the lamp"},
+		{"different", "Create a Matter called Repair the lamp.", "Different project"},
+		{"question", "Should I create a Matter called Repair the lamp?", "Repair the lamp"},
+	} {
+		got := invoke(tc.id, tc.text, "mux.create_matter", toolbroker.DecisionAsk, create(tc.title))
+		if got.Error != nil || got.Proposal == nil || len(got.ReceiptSources) != 0 {
+			t.Fatalf("%s granted direct creation: %+v", tc.id, got)
+		}
+	}
+	blocked := invoke("blocked", "Create a Matter called Repair the lamp.", "mux.create_matter", toolbroker.DecisionNever, create("Repair the lamp"))
+	if blocked.Error == nil || blocked.Proposal != nil || len(blocked.ReceiptSources) != 0 {
+		t.Fatalf("Never did not block direct creation: %+v", blocked)
+	}
+	update := func(revision int64) map[string]any {
+		return map[string]any{"id": row.ID, "expected_revision": revision, "status": "done"}
+	}
+	wrong := invoke("other-id", fmt.Sprintf("Complete Matter #%d.", row.ID+1), "mux.update_matter", toolbroker.DecisionAsk, update(row.Revision))
+	if wrong.Error != nil || wrong.Proposal == nil || len(wrong.ReceiptSources) != 0 {
+		t.Fatalf("different Matter ID granted a direct edit: %+v", wrong)
+	}
+	completed := invoke("complete", fmt.Sprintf("Please complete Matter #%d.", row.ID), "mux.update_matter", toolbroker.DecisionAsk, update(row.Revision))
+	if completed.Error != nil || completed.Proposal != nil || len(completed.ReceiptSources) != 1 {
+		t.Fatalf("exact edit did not return a committed receipt: %+v", completed)
+	}
+	after, err := c.Store.InboxFollowup(c.ctx, profile, row.ID)
+	if err != nil || after.Status != "done" || after.Revision <= row.Revision || after.Title != "Repair the lamp" {
+		t.Fatalf("unexpected saved Matter: %+v, %v", after, err)
+	}
+	stale := invoke("stale", fmt.Sprintf("Complete Matter #%d.", row.ID), "mux.update_matter", toolbroker.DecisionAsk, update(row.Revision))
+	if stale.Error == nil || stale.Error.Class != toolbroker.ErrStaleReview || stale.Proposal != nil {
+		t.Fatalf("stale exact edit was not rejected: %+v", stale)
 	}
 }

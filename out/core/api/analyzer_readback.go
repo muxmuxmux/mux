@@ -247,11 +247,18 @@ func analyzerCancellationReason(err error) (string, bool) {
 }
 
 func (c *Core) offerAnalyzerOpportunity() {
-	if c.ctx.Err() != nil || c.analyzerHostReason() != "eligible" {
+	if c.ctx.Err() != nil || c.analyzerWorking.Load() != nil || c.analyzerHostReason() != "eligible" {
 		return
 	}
 	profile, err := c.activeAnalyzerProfile(c.ctx, "")
 	if err == nil {
+		if c.cfg.analyzerEngine == nil {
+			now := c.now().In(c.location())
+			due, _, err := c.incomingWindow(c.ctx, profile, now, false)
+			if err != nil || due == 0 || due > now.UnixMilli() {
+				return
+			}
+		}
 		c.startAnalyzerOpportunity(profile, false)
 	}
 }
@@ -311,16 +318,12 @@ func (c *Core) runAnalyzerNow(ctx context.Context, profile string) (string, erro
 		return "disabled", nil
 	}
 	now := c.now().In(c.location())
-	calls, err := c.reads.AnalyzerCalls(ctx, profile, now.Format(time.DateOnly))
+	due, blocked, err := c.analyzerWindow(ctx, profile, now, true)
 	if err != nil {
 		return "", err
 	}
-	if calls >= 8 {
-		return "daily_budget", nil
-	}
-	due, err := c.reads.AnalyzerManualWindow(ctx, profile)
-	if err != nil {
-		return "", err
+	if blocked != "" {
+		return blocked, nil
 	}
 	switch {
 	case c.analyzerWorking.Load() != nil:
@@ -407,6 +410,7 @@ func (c *Core) analyzerStatus(ctx context.Context, profile string) (analyzerStat
 	view.Enabled, view.Generation = scope.Enabled, scope.Generation
 	view.Reason = c.analyzerHostReason()
 	view.RuntimeAvailable = c.backgroundAnalyzerEngine() != nil
+	now := c.now().In(c.location())
 	if c.cfg.analyzerEngine == nil {
 		route, err := readAnalyzerProviderRoute(ctx, c.reads)
 		if err != nil {
@@ -422,15 +426,29 @@ func (c *Core) analyzerStatus(ctx context.Context, profile string) (analyzerStat
 		if !c.receiptPolicy().Incognito {
 			view.ProviderApproval = route.confirmation(profile, scope.Generation)
 		}
+		mode := c.muxAIBackground(ctx)
+		view.CallLimit = 0
+		if mode.Budgeted() {
+			view.CallLimit = mode.Limits.DailyRuns
+		}
+		_, blocked, calls, err := c.incomingBlock(ctx, profile, route, now)
+		if err != nil {
+			return view, err
+		}
+		view.CallsToday = calls
+		if view.Reason == "eligible" && blocked != "" {
+			view.Reason = blocked
+		}
+	} else {
+		view.CallsToday, err = c.reads.LegacyAnalyzerCalls(ctx, profile, now.Format(time.DateOnly))
+		if err != nil {
+			return view, err
+		}
 	}
 	if c.receiptPolicy().Incognito {
 		view.Reason = "incognito"
 	} else if !scope.Enabled {
 		view.Reason = "disabled"
-	}
-	view.CallsToday, err = c.reads.AnalyzerCalls(ctx, profile, c.now().In(c.location()).Format(time.DateOnly))
-	if err != nil {
-		return view, err
 	}
 	return view, nil
 }
@@ -682,13 +700,22 @@ func (c *Core) nextAnalyzerLoopDue() int64 {
 		return 0
 	}
 	now := c.now().In(c.location())
+	if c.cfg.analyzerEngine == nil {
+		due, _, err := c.incomingWindow(ctx, profile, now, false)
+		if err != nil {
+			return 0
+		}
+		// A due batch may have become eligible during a burst, a host transition, or while
+		// the prior worker released its lease. The timer must still service overdue work.
+		return due
+	}
 	due, err := c.reads.AnalyzerNextWindow(ctx, profile)
 	if err != nil || due <= now.UnixMilli() {
 		// A ready batch already had an opportunity. Do not spin if the last
 		// attempt failed before a model call. Existing host callbacks retry it.
 		return 0
 	}
-	if calls, err := c.reads.AnalyzerCalls(ctx, profile, now.Format(time.DateOnly)); err != nil || calls >= 8 {
+	if calls, err := c.reads.LegacyAnalyzerCalls(ctx, profile, now.Format(time.DateOnly)); err != nil || calls >= 8 {
 		return 0
 	}
 	return due

@@ -16,7 +16,11 @@ var errMuxFollowupReadPolicy = errors.New("Allow Mux AI to read Matters in its p
 
 var muxAIInteractiveInstructions = prompts.MustRender("muxai/interactive/request.mustache", map[string]any{"newline": "\n", "calendar_creation_guidance": true})
 
-var muxAITargetedInstructions = prompts.MustRender("muxai/interactive/request.mustache", map[string]any{"newline": "\n", "targeted": true, "calendar_creation_guidance": true})
+var muxAITargetedInstructions = prompts.MustRender("muxai/interactive/request.mustache", map[string]any{
+	"newline": "\n", "targeted": true, "calendar_creation_guidance": true, "matter_browser_guidance": true,
+})
+
+var muxAIMatterBrowserInstructions = prompts.MustRender("muxai/interactive/includes/matter-public-browser.mustache", nil)
 
 var muxAIFollowupInspection = prompts.MustRender("muxai/interactive/includes/followup-inspection.mustache", map[string]any{"newline": "\n", "targeted": true})
 
@@ -25,13 +29,7 @@ func (c *Core) bindFollowupContext(turn *muxai.Turn) {
 	target, targeted := turn.Session.(*followupTurnSession)
 	if targeted {
 		turn.Instructions = muxAITargetedInstructions
-		turn.ValidateScope = func(ctx context.Context) error {
-			if !c.muxFollowupContextAllowed() {
-				return errMuxFollowupReadPolicy
-			}
-			_, err := c.getScopedFollowup(ctx, target.profile, target.id)
-			return err
-		}
+		turn.ValidateScope = target.checkAccess
 	}
 	turn.ContextItems = func(ctx context.Context) ([]muxai.Item, error) {
 		profile := turn.Principal.Profile
@@ -157,6 +155,7 @@ type followupTurnSession struct {
 	profile         string
 	id              int64
 	turnID          string
+	browserOnly     bool
 	items           []muxai.Item
 	summaryIDs      []int64
 	modelRevision   int64
@@ -165,8 +164,18 @@ type followupTurnSession struct {
 	historyLinks    map[string][]store.InboxFollowupLink
 }
 
+const matterPublicBrowserOperation = "public-browser:"
+
+func (s *followupTurnSession) checkAccess(ctx context.Context) error {
+	if !s.core.muxFollowupContextAllowed() {
+		return errMuxFollowupReadPolicy
+	}
+	_, err := s.core.getScopedFollowup(ctx, s.profile, s.id)
+	return err
+}
+
 func (s *followupTurnSession) Items(ctx context.Context) ([]muxai.Item, error) {
-	if s.turnID == "" {
+	if s.turnID == "" || s.browserOnly {
 		return append([]muxai.Item(nil), s.items...), nil
 	}
 	prior, err := s.matterPriorItems(ctx)
@@ -189,6 +198,9 @@ func (s *followupTurnSession) Append(ctx context.Context, item muxai.Item) error
 		return nil
 	}
 	entry := store.InboxFollowupEntry{Kind: string(item.Kind), Operation: s.turnID + ":" + item.ID}
+	if s.browserOnly {
+		entry.Operation = matterPublicBrowserOperation + entry.Operation
+	}
 	if item.TS == 0 {
 		item.TS = s.core.now().UnixMilli()
 	}
@@ -340,9 +352,13 @@ func (s *followupTurnSession) recordPrompt() {
 		copy(state.followupPrompts, state.followupPrompts[1:])
 		state.followupPrompts = state.followupPrompts[:retainedTurns-1]
 	}
+	template := muxAIFollowupInspection
+	if s.browserOnly {
+		template = muxAIMatterBrowserInstructions
+	}
 	state.followupPrompts = append(state.followupPrompts, followupTurnPrompt{
 		Profile: s.profile, ID: s.id, TurnID: s.turnID, SummaryIDs: s.summaryIDs,
-		Template: muxAIFollowupInspection,
+		Template: template,
 	})
 }
 

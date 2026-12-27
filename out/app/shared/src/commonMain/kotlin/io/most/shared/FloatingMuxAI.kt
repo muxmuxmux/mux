@@ -39,10 +39,23 @@ import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
 /** Voice activation applies only to the interaction that is currently opening. */
-class SystemVoiceRequest(invokedAt: TimeMark = TimeSource.Monotonic.markNow()) {
+class SystemVoiceRequest(
+    invokedAt: TimeMark = TimeSource.Monotonic.markNow(),
+    internal val sourcePage: MuxPageContext? = null,
+) {
     private val expires = invokedAt + 15.seconds
     val isFresh: Boolean get() = !expires.hasPassedNow()
     internal val remainingMs: Long get() = (-expires.elapsedNow()).inWholeMilliseconds.coerceAtLeast(0)
+
+    internal fun stillAllowsPage(profile: String): Boolean = sourcePage?.let {
+        it.profileId == profile && FloatingMuxAIPage.stillShowsSystemAssistantPage(it)
+    } ?: true
+
+    companion object {
+        /** Called by the system assistant only while Android designates Mux the top activity. */
+        fun fromVisibleMuxChat(): SystemVoiceRequest =
+            SystemVoiceRequest(sourcePage = FloatingMuxAIPage.currentChatForSystemAssistant())
+    }
 }
 
 internal class FloatingMuxAIHost(
@@ -102,7 +115,7 @@ class FloatingMuxAIState {
     internal fun openSystemTalk(profileId: String, request: SystemVoiceRequest) {
         if (!request.isFresh) return
         open()
-        if (!prepareTalk(contextFree = true)) return
+        if (!prepareTalk(contextFree = request.sourcePage == null)) return
         systemVoice = profileId to request
         resumeTalk()
     }
@@ -177,7 +190,7 @@ internal class FloatingMuxAIContent(
 
     suspend fun send(api: Api, conversationId: Long, text: String): Item? {
         check(activeTalkProfile() != null && host.revalidate?.invoke(profileId) != false && activeTalkProfile() != null) {
-            "The active Mux profile changed. Review the message and try again."
+            "The active Mux conversation or profile changed. Review the message and try again."
         }
         val page = host.page.value?.takeIf { state.mayUsePageContext && it.profileId == profileId }
         if (page != null) {
@@ -211,7 +224,7 @@ internal fun FloatingMuxAIButton(expanded: Boolean, action: () -> Unit, modifier
         containerColor = MaterialTheme.colorScheme.primaryContainer,
         contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
     ) {
-        Icon(if (expanded) Glyphs.Close else Glyphs.Chat, contentDescription = null, modifier = Modifier.size(24.dp))
+        Icon(if (expanded) Glyphs.Close else MuxNetworkMark, contentDescription = null, modifier = Modifier.size(24.dp))
     }
 }
 

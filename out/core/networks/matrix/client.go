@@ -154,6 +154,24 @@ func (c *MatrixClient) running() bool {
 
 func (c *MatrixClient) IsLoggedIn() bool { return c.cli != nil }
 
+// PairedHistoryPrincipal returns the provider identity and API base of the loaded login. It
+// does not contact the homeserver or expose its token, device ID or crypto state.
+func (c *MatrixClient) PairedHistoryPrincipal() (string, string) {
+	if c.cli == nil || c.cli.HomeserverURL == nil || c.cli.UserID == "" || c.cli.AccessToken == "" {
+		return "", ""
+	}
+	base := *c.cli.HomeserverURL
+	if base.Scheme != "https" || base.Hostname() == "" || base.User != nil || base.RawQuery != "" ||
+		base.ForceQuery || base.Fragment != "" {
+		return "", ""
+	}
+	base.Host = strings.ToLower(base.Host)
+	if base.Port() == "443" {
+		base.Host = strings.TrimSuffix(base.Host, ":443")
+	}
+	return string(c.cli.UserID), strings.TrimRight(base.String(), "/")
+}
+
 // LogoutRemote never logs the device out (matrix.md "Safety"): removing the account only stops the
 // client, and the device stays in the account's session list.
 func (c *MatrixClient) LogoutRemote(ctx context.Context) { c.Disconnect() }

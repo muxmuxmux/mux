@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
@@ -207,6 +208,117 @@ internal fun AccountImportEntry(
     }
 }
 
+/** The browser menu and Accounts both use the document picker, validation and Facebook review. */
+@Composable
+fun rememberLinkedProviderFileImport(
+    api: Api, guide: AccountExportGuide, accountId: String, accountName: String,
+    canImport: () -> Boolean, withArchiveRead: suspend (suspend () -> Unit) -> Unit,
+    onBusy: (Boolean) -> Unit, onError: (String?) -> Unit, onImported: () -> Unit,
+): () -> Unit {
+    val picker = rememberDirectoryFilePicker(
+        api, accountId, accountName, facebook = guide == AccountExportGuide.Facebook,
+        isCurrent = canImport,
+        checkAccount = {
+            if (api.accounts().none { it.id == accountId && linkedProviderExportGuide(it, guide.network) == guide }) {
+                throw CoreError("This import account is no longer linked. Reopen Imports and select the account again.")
+            }
+        },
+        withArchiveRead = withArchiveRead, onBusy = onBusy, onError = onError, onImported = { onImported() },
+    )
+    // Provider downloads can cover only a date range; keep earlier Meta imports.
+    return if (guide == AccountExportGuide.LinkedIn) picker.full else picker.monthly
+}
+
+private data class DirectoryFilePicker(val full: () -> Unit, val monthly: () -> Unit)
+
+@Composable
+private fun rememberDirectoryFilePicker(
+    api: Api, accountId: String, accountName: String, facebook: Boolean, isCurrent: () -> Boolean,
+    reviewTarget: Any? = accountId, holdReview: Boolean = true,
+    withArchiveRead: suspend (suspend () -> Unit) -> Unit = { read -> read() },
+    checkAccount: suspend () -> Unit = {}, onBusy: (Boolean) -> Unit, onError: (String?) -> Unit,
+    onImported: (FileImportStatus) -> Unit,
+): DirectoryFilePicker {
+    val scope = rememberCoroutineScope()
+    var reading by remember(api, accountId) { mutableStateOf(false) }
+    var review by remember(api, accountId, reviewTarget) { mutableStateOf<FacebookFileReview?>(null) }
+    fun startReading(): Boolean {
+        if (reading || review != null || !isCurrent()) return false
+        reading = true
+        onBusy(true)
+        onError(null)
+        return true
+    }
+    fun finishReading() {
+        reading = false
+        onBusy(holdReview && review != null)
+    }
+    suspend fun importFile(file: PickedExport, incremental: Boolean, ownerProfileDigest: String? = null) {
+        if (!startReading()) return
+        try {
+            withArchiveRead {
+                checkAccount()
+                if (!isCurrent()) return@withArchiveRead
+                val status = file.withDescriptor { importDirectoryFile(api, accountId, it, incremental, ownerProfileDigest) }
+                onImported(status)
+            }
+        } catch (e: Exception) {
+            e.rethrowCancellation()
+            onError(e.message ?: "Couldn’t read this archive.")
+        } finally {
+            finishReading()
+        }
+    }
+    suspend fun picked(file: PickedExport, incremental: Boolean) {
+        if (!facebook) {
+            importFile(file, incremental)
+            return
+        }
+        if (!startReading()) return
+        try {
+            withArchiveRead {
+                checkAccount()
+                if (!isCurrent()) return@withArchiveRead
+                val preview = file.withDescriptor { api.previewFacebookOwner(accountId, it) }
+                if (isCurrent()) review = FacebookFileReview(file, incremental, preview)
+            }
+        } finally {
+            finishReading()
+        }
+    }
+    fun dismissReview() {
+        review = null
+        onBusy(false)
+    }
+    review?.let { pending ->
+        var includeOwner by remember(pending) { mutableStateOf(false) }
+        val consent = pending.preview.chosenDigest(includeOwner)
+        AlertDialog(
+            onDismissRequest = { if (!reading) dismissReview() },
+            title = { Text("Review Facebook export") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(accountName.ifBlank { "Selected Facebook account" })
+                    if (pending.preview.people > 0) Text("${pending.preview.people} friends in this export")
+                    FacebookOwnerImportChoice(pending.preview, includeOwner) { includeOwner = it }
+                    if (pending.preview.people == 0 && !pending.preview.canInclude)
+                        Text("This export has no data available to import for this account.")
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = isCurrent() && !reading && (pending.preview.people > 0 || consent != null), onClick = {
+                    dismissReview()
+                    scope.launch(start = CoroutineStart.UNDISPATCHED) { importFile(pending.file, pending.incremental, consent) }
+                }) { Text("Import") }
+            },
+            dismissButton = { TextButton(onClick = ::dismissReview, enabled = !reading) { Text("Cancel") } },
+        )
+    }
+    val pick = rememberProviderExportPicker(onPick = { picked(it, incremental = false) }, onError = onError)
+    val pickMonthly = rememberProviderExportPicker(onPick = { picked(it, incremental = true) }, onError = onError)
+    return DirectoryFilePicker(pick, pickMonthly)
+}
+
 @Composable
 internal fun FileImportPanel(api: Api, accountId: String, network: String, onDone: () -> Unit,
     legacy: Boolean = false, accountName: String = "") {
@@ -224,7 +336,6 @@ internal fun FileImportPanel(api: Api, accountId: String, network: String, onDon
     val visibleTarget by rememberUpdatedState(target.takeIf { active })
     val facebook = network == "messenger" && !legacy
     val ownerProfile = rememberFacebookImportedOwner(api, accountId, facebook)
-    var review by remember(api, accountId, selectedProfile, active) { mutableStateOf<FacebookFileReview?>(null) }
     suspend fun load() {
         try {
             status = api.fileImportStatus(accountId)
@@ -238,60 +349,10 @@ internal fun FileImportPanel(api: Api, accountId: String, network: String, onDon
     LaunchedEffect(api, accountId) {
         api.client.refreshOnEvents({ it.importChangedFor(accountId) }) { load() }
     }
-    suspend fun importFile(file: PickedExport, incremental: Boolean, ownerProfileDigest: String? = null) {
-        if (busy || visibleTarget != target) return
-        busy = true
-        error = null
-        try {
-            status = file.withDescriptor { importDirectoryFile(api, accountId, it, incremental, ownerProfileDigest) }
-        } catch (e: Exception) {
-            e.rethrowCancellation()
-            error = e.message ?: "Couldn’t read this archive."
-        } finally {
-            busy = false
-        }
-    }
-    suspend fun picked(file: PickedExport, incremental: Boolean) {
-        if (!facebook) {
-            importFile(file, incremental)
-            return
-        }
-        if (busy || visibleTarget != target) return
-        busy = true
-        error = null
-        try {
-            val preview = file.withDescriptor { api.previewFacebookOwner(accountId, it) }
-            if (visibleTarget == target) review = FacebookFileReview(file, incremental, preview)
-        } finally {
-            busy = false
-        }
-    }
-    review?.let { pending ->
-        var includeOwner by remember(pending) { mutableStateOf(false) }
-        val consent = pending.preview.chosenDigest(includeOwner)
-        AlertDialog(
-            onDismissRequest = { if (!busy) review = null },
-            title = { Text("Review Facebook export") },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    Text(accountName.ifBlank { "Selected Facebook account" })
-                    if (pending.preview.people > 0) Text("${pending.preview.people} friends in this export")
-                    FacebookOwnerImportChoice(pending.preview, includeOwner) { includeOwner = it }
-                    if (pending.preview.people == 0 && !pending.preview.canInclude)
-                        Text("This export has no data available to import for this account.")
-                }
-            },
-            confirmButton = {
-                TextButton(enabled = active && !busy && (pending.preview.people > 0 || consent != null), onClick = {
-                    review = null
-                    scope.launch { importFile(pending.file, pending.incremental, consent) }
-                }) { Text("Import") }
-            },
-            dismissButton = { TextButton(onClick = { review = null }, enabled = !busy) { Text("Cancel") } },
-        )
-    }
-    val pick = rememberProviderExportPicker(onPick = { picked(it, incremental = false) }, onError = { error = it })
-    val pickMonthly = rememberProviderExportPicker(onPick = { picked(it, incremental = true) }, onError = { error = it })
+    val (pick, pickMonthly) = rememberDirectoryFilePicker(api, accountId, accountName, facebook,
+        isCurrent = { visibleTarget == target }, reviewTarget = target.takeIf { active }, holdReview = false,
+        onBusy = { busy = it }, onError = { error = it },
+        onImported = { status = it })
     val browser = LocalUriHandler.current
     val watching = if (legacy) false else exportFolderConfigured(accountId)
     val canSetUp = !legacy && guide != null

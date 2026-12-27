@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"path/filepath"
@@ -42,7 +43,7 @@ func TestIncomingReplyCommitsWithExactBatchAndExpires(t *testing.T) {
 	if err != nil || batch.ID == 0 {
 		t.Fatalf("reserve: %v, %v", batch.ID, err)
 	}
-	if ok, err := s.ChargeAnalyzerSourceCall(ctx, batch, now, batch.Refs); err != nil || !ok {
+	if ok, err := s.ChargeIncomingSourceCall(ctx, batch, now, batch.Refs, func(context.Context, *sql.Tx) error { return nil }); err != nil || !ok {
 		t.Fatalf("charge: %v, %v", ok, err)
 	}
 	position, err := s.IncomingReplyPosition(ctx, convID, item.ID)

@@ -55,7 +55,7 @@ internal fun decodeMetaArchivePartsObservation(
 internal data class MetaArchivePartGesture(val page: MetaArchivePartsPage, val partIndex: Int, val href: String? = null)
 
 private fun String.partLine() = replace(Regex("[\\s\\u00a0]+"), " ").trim()
-private val partSize = Regex("(?:0|[1-9][0-9]*)(?:[.,][0-9]+)? (?:B|KB|MB|GB|TB|KiB|MiB|GiB|TiB)")
+private val partSize = Regex("(?:Less than )?(?:0|[1-9][0-9]*)(?:[.,][0-9]+)? (?:B|KB|MB|GB|TB|KiB|MiB|GiB|TiB)")
 
 /** Requires a complete numbered list. Browser/session ancestry and authenticated profile are separate checks. */
 internal fun verifiedMetaArchiveParts(
@@ -119,7 +119,7 @@ function scan(name,prefix){
    var text=(p.innerText||'').split(/\r?\n/).map(line).filter(Boolean);
    if(text.length!==4||text[0]!==name||text[3]!=='Download')continue;
    var number=/^File ([1-9][0-9]*) of ([1-9][0-9]*)$/.exec(text[1]);
-   if(!number||!/^(?:0|[1-9][0-9]*)(?:[.,][0-9]+)? (?:B|KB|MB|GB|TB|KiB|MiB|GiB|TiB)$/.test(text[2]))continue;
+   if(!number||!/^(?:Less than )?(?:0|[1-9][0-9]*)(?:[.,][0-9]+)? (?:B|KB|MB|GB|TB|KiB|MiB|GiB|TiB)$/.test(text[2]))continue;
    var own=Array.from(p.querySelectorAll('button,a[href],[role=button],[role=link]')).filter(function(e){return visible(e)&&label(e)==='Download';});
    if(own.length!==1||own[0]!==button)continue;
    found={row:p,index:Number(number[1]),total:Number(number[2]),size_label:text[2],control:{i:buttons.indexOf(button),role:role(button),label:'Download',checked:null,disabled:disabled(button)}};

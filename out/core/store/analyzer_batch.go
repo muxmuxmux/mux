@@ -11,6 +11,7 @@ import (
 
 const AnalyzerBatchLimit = 20
 const IncomingBatchInputLimit = 6
+const IncomingBudgetScope = "incoming"
 const analyzerArrivalCursorScope = "analyzer.arrival_cursor"
 
 type AnalyzerChat struct {
@@ -181,30 +182,36 @@ func analyzerTxStore(s *Store, tx *sql.Tx) *Store {
 const (
 	analyzerFastWait = int64(5 * time.Second / time.Millisecond)
 	analyzerQuietGap = int64(8 * time.Hour / time.Millisecond)
+	incomingQuietGap = int64(750 * time.Millisecond / time.Millisecond)
+	incomingMaxWait  = int64(2 * time.Second / time.Millisecond)
 )
 
 // AnalyzerNextWindow reports the next ordinary batch window, or zero when there is no work.
 func (s *Store) AnalyzerNextWindow(ctx context.Context, profile string) (int64, error) {
-	return analyzerNextWindow(ctx, s.queryer(), profile, false)
+	return analyzerNextWindow(ctx, s.queryer(), profile, false, false)
 }
 
 // AnalyzerManualWindow skips automatic timing while preserving the last reservation.
 func (s *Store) AnalyzerManualWindow(ctx context.Context, profile string) (int64, error) {
-	return analyzerNextWindow(ctx, s.queryer(), profile, true)
+	return analyzerNextWindow(ctx, s.queryer(), profile, true, false)
+}
+
+func (s *Store) IncomingNextWindow(ctx context.Context, profile string, manual bool) (int64, error) {
+	return analyzerNextWindow(ctx, s.queryer(), profile, manual, true)
 }
 
 // analyzerNextWindow is shared by the reservation and Activity readback.
-func analyzerNextWindow(ctx context.Context, q readQueryer, profile string, manual bool) (int64, error) {
+func analyzerNextWindow(ctx context.Context, q readQueryer, profile string, manual, incoming bool) (int64, error) {
 	var first, last sql.NullInt64
 	var fastUntil, backoffUntil, reservedUntil, sharedReadyAt int64
 	err := q.QueryRowContext(ctx, `SELECT
 		(SELECT min(first_ts) FROM most_analyzer_ref AS ref WHERE profile_id=scope.profile_id AND pending=1`+analyzerRunnableArrivals+`),
 		(SELECT max(last_ts) FROM most_analyzer_ref AS ref WHERE profile_id=scope.profile_id AND pending=1`+analyzerRunnableArrivals+`),
 		fast_until,backoff_until,
-		COALESCE((SELECT max(hold_until,started_ts+30000) FROM most_analyzer_run
+		COALESCE((SELECT max(hold_until,started_ts+?) FROM most_analyzer_run
 			WHERE profile_id=scope.profile_id ORDER BY id DESC LIMIT 1),0),
 		COALESCE((SELECT min(`+analyzerArrivalReadyAt+`) FROM most_analyzer_ref AS ref WHERE profile_id=scope.profile_id AND pending=1`+analyzerRunnableArrivals+`),0)
-		FROM most_analyzer_scope AS scope WHERE profile_id=? AND enabled=1`, profile).
+		FROM most_analyzer_scope AS scope WHERE profile_id=? AND enabled=1`, analyzerReservationSpacing(incoming), profile).
 		Scan(&first, &last, &fastUntil, &backoffUntil, &reservedUntil, &sharedReadyAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, nil
@@ -215,11 +222,21 @@ func analyzerNextWindow(ctx context.Context, q readQueryer, profile string, manu
 	if manual {
 		return max(first.Int64, reservedUntil, sharedReadyAt), nil
 	}
+	if incoming {
+		return max(min(last.Int64+incomingQuietGap, first.Int64+incomingMaxWait), reservedUntil, sharedReadyAt), nil
+	}
 	arrivalWindow := min(last.Int64+30000, first.Int64+120000)
 	if fastUntil != 0 {
 		arrivalWindow = fastUntil
 	}
 	return max(arrivalWindow, backoffUntil, reservedUntil, sharedReadyAt), nil
+}
+
+func analyzerReservationSpacing(incoming bool) int64 {
+	if incoming {
+		return incomingMaxWait
+	}
+	return 30_000
 }
 
 // ReserveAnalyzerBatch claims an eligible ordinary batch before examining its sources.
@@ -247,7 +264,7 @@ func (s *Store) reserveAnalyzerArrival(ctx context.Context, profile string, now 
 		return b, err
 	}
 	defer tx.Rollback()
-	next, err := analyzerNextWindow(ctx, tx, profile, manual)
+	next, err := analyzerNextWindow(ctx, tx, profile, manual, incoming)
 	if err != nil || next == 0 || now.UnixMilli() < next {
 		return b, err
 	}
@@ -257,10 +274,11 @@ func (s *Store) reserveAnalyzerArrival(ctx context.Context, profile string, now 
 		return b, err
 	}
 	b.Generation = scope.Generation
-	day := now.Format(time.DateOnly)
-	calls, err := reader.AnalyzerCalls(ctx, profile, day)
-	if err != nil || calls >= 8 {
-		return b, err
+	if !incoming {
+		calls, err := reader.LegacyAnalyzerCalls(ctx, profile, now.Format(time.DateOnly))
+		if err != nil || calls >= 8 {
+			return b, err
+		}
 	}
 	var cursor analyzerArrivalCursor
 	if maxInputs != 0 {
@@ -272,9 +290,9 @@ func (s *Store) reserveAnalyzerArrival(ctx context.Context, profile string, now 
 	rows, err := tx.QueryContext(ctx, `SELECT item_id,conversation_id,fingerprint
 		FROM most_analyzer_ref AS ref JOIN most_analyzer_scope AS scope ON scope.profile_id=ref.profile_id
 		WHERE ref.profile_id=? AND pending=1`+analyzerRunnableArrivals+` AND `+analyzerArrivalReadyAt+`<=?
-		ORDER BY CASE WHEN scope.fast_until>0 AND ref.first_ts>=scope.fast_until-? THEN 0 ELSE 1 END,
+		ORDER BY CASE WHEN NOT ? AND scope.fast_until>0 AND ref.first_ts>=scope.fast_until-? THEN 0 ELSE 1 END,
 		(ref.first_ts,ref.item_id)<=(?,?), ref.first_ts,ref.item_id LIMIT ?`,
-		profile, now.UnixMilli(), analyzerFastWait, cursor.FirstTS, cursor.ItemID, AnalyzerBatchLimit)
+		profile, now.UnixMilli(), incoming, analyzerFastWait, cursor.FirstTS, cursor.ItemID, AnalyzerBatchLimit)
 	if err != nil {
 		return b, err
 	}
@@ -330,7 +348,7 @@ func (s *Store) ReserveAnalyzerTriggerSourceBatch(ctx context.Context, profile s
 	if err != nil || now.UnixMilli() < waitUntil {
 		return b, err
 	}
-	calls, err := reader.AnalyzerCalls(ctx, profile, now.Format(time.DateOnly))
+	calls, err := reader.LegacyAnalyzerCalls(ctx, profile, now.Format(time.DateOnly))
 	if err != nil || calls >= 8 {
 		return b, err
 	}
@@ -366,6 +384,26 @@ func (s *Store) ChargeAnalyzerCall(ctx context.Context, b AnalyzerBatch, now tim
 
 // ChargeAnalyzerSourceCall claims only the exact inputs that will reach the model.
 func (s *Store) ChargeAnalyzerSourceCall(ctx context.Context, b AnalyzerBatch, now time.Time, refs []AnalyzerRef) (bool, error) {
+	return s.chargeAnalyzerSourceCall(ctx, b, now, refs, nil)
+}
+
+// ChargeIncomingSourceCall commits the incoming budget, source consumption and ownership
+// receipts in one transaction before the first provider request can leave the device.
+func (s *Store) ChargeIncomingSourceCall(ctx context.Context, b AnalyzerBatch, now time.Time, refs []AnalyzerRef,
+	reserve func(context.Context, *sql.Tx) error,
+) (bool, error) {
+	if !b.incoming || reserve == nil {
+		return false, nil
+	}
+	return s.chargeAnalyzerSourceCall(ctx, b, now, refs, reserve)
+}
+
+func (s *Store) chargeAnalyzerSourceCall(ctx context.Context, b AnalyzerBatch, now time.Time, refs []AnalyzerRef,
+	reserve func(context.Context, *sql.Tx) error,
+) (bool, error) {
+	if b.incoming && reserve == nil {
+		return false, nil
+	}
 	if b.maxInputs != 0 && (len(refs) == 0 || len(refs) > b.maxInputs) {
 		return false, nil
 	}
@@ -396,9 +434,15 @@ func (s *Store) ChargeAnalyzerSourceCall(ctx context.Context, b AnalyzerBatch, n
 	if err != nil {
 		return false, err
 	}
-	result, err := tx.ExecContext(ctx, `UPDATE most_analyzer_run SET charged=1 WHERE id=? AND profile_id=? AND hold_until>? AND charged=0
-		AND day=? AND (SELECT count(*) FROM most_analyzer_run WHERE profile_id=? AND day=? AND charged=1)<8`,
-		b.ID, b.Profile, now.UnixMilli(), now.Format(time.DateOnly), b.Profile, now.Format(time.DateOnly))
+	day := now.Format(time.DateOnly)
+	if !b.incoming {
+		calls, err := analyzerTxStore(s, tx).LegacyAnalyzerCalls(ctx, b.Profile, day)
+		if err != nil || calls >= 8 {
+			return false, err
+		}
+	}
+	result, err := tx.ExecContext(ctx, `UPDATE most_analyzer_run SET charged=1 WHERE id=? AND profile_id=? AND hold_until>? AND charged=0 AND day=?`,
+		b.ID, b.Profile, now.UnixMilli(), day)
 	if err != nil {
 		return false, err
 	}
@@ -443,7 +487,7 @@ func (s *Store) ChargeAnalyzerSourceCall(ctx context.Context, b AnalyzerBatch, n
 	} else if err != nil {
 		return false, err
 	}
-	if !b.targeted {
+	if !b.targeted && !b.incoming {
 		// A new quiet-gap arrival can open a fresh fast window after an older batch was reserved.
 		if _, err := tx.ExecContext(ctx, `UPDATE most_analyzer_scope SET
 			backoff_delay=max(120000,min(backoff_delay*2,3600000)),
@@ -456,6 +500,11 @@ func (s *Store) ChargeAnalyzerSourceCall(ctx context.Context, b AnalyzerBatch, n
 		return false, nil
 	} else if err != nil {
 		return false, err
+	}
+	if reserve != nil {
+		if err := reserve(ctx, tx); err != nil {
+			return false, err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return false, err

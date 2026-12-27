@@ -39,8 +39,19 @@ func main() {
 	nets := flag.String("networks", "", "comma-separated networks to run (default: all linked)")
 	logLevel := flag.String("log", "info", "log level")
 	quietEvents := flag.Bool("quiet-events", false, "do not print events")
+	var appOptions appServerOptions
+	appOptions.bind(flag.CommandLine)
 	flag.Parse()
 
+	if appOptions.requested() {
+		var explicitData bool
+		flag.Visit(func(f *flag.Flag) { explicitData = explicitData || f.Name == "data" })
+		if err := serveApp(*dataDir, appOptions, explicitData); err != nil {
+			fmt.Fprintln(os.Stderr, "app server:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	cfg := api.Config{DataDir: *dataDir, LogLevel: *logLevel, LogStderr: true, DeviceName: "mux development"}
 	if *nets != "" {
 		cfg.Networks = strings.Split(*nets, ",")

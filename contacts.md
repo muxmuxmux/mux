@@ -24,7 +24,8 @@ original available in its source information. Mux edits and custom fields can be
 they follow their anchor identity through merges and splits. A correction leaves the provider
 record, identity keys and message routes intact.
 
-A phone icon fills the device dialer. Email opens a draft to that exact visible address in the
+Tapping a phone icon calls that exact saved number on Android. The device dialer fills in the number
+when direct calling is unavailable. Email opens a draft to that exact visible address in the
 person's conversation, using the active profile's email routes. An address can open in the device
 map app, and a verified saved coordinate can also open in the mux Map. Link icons copy or open the
 exact URL. A full date opens that day in the mux Calendar. A date without a year opens the next

@@ -53,6 +53,16 @@ func TestMuxMatterPromptBytes(t *testing.T) {
 	}
 }
 
+func TestMuxMatterBrowserGuidanceIsExplicit(t *testing.T) {
+	const path = "muxai/interactive/request.mustache"
+	const guidance = "When a missing public fact materially affects this Matter"
+	legacy := MustRender(path, map[string]any{"newline": "\n", "targeted": true})
+	current := MustRender(path, map[string]any{"newline": "\n", "targeted": true, "matter_browser_guidance": true})
+	if strings.Contains(legacy, guidance) || strings.Count(current, guidance) != 1 {
+		t.Fatal("Matter Browser guidance must require the explicit host flag")
+	}
+}
+
 func TestMuxIncomingPromptUsesSharedInstructionsAndTreatsSourcesAsEvidence(t *testing.T) {
 	incoming := MustRender("muxai/background-incoming/request.mustache", nil)
 	interactive := MustRender("muxai/interactive/request.mustache", map[string]any{"newline": "\n"})

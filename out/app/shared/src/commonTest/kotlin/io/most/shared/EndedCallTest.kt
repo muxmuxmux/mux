@@ -19,6 +19,19 @@ class EndedCallTest {
     }
 
     @Test
+    fun keepingAnEndedCallOpenSurvivesTheTimerAndLaterCallbacks() {
+        val shown = InCallUi().retainEndedCall(InCallUi(primary = caller), 400)
+        val unpinned = assertNotNull(shown.ended)
+        val kept = shown.keepEndedCallOpen(unpinned)
+        val pinned = assertNotNull(kept.ended)
+        assertEquals(kept, InCallUi().retainEndedCall(kept, 3_400))
+        assertEquals(kept, kept.clearEndedCall(unpinned))
+        assertNull(kept.clearEndedCall(pinned).ended)
+        val successor = InCallUi(primary = caller.copy(id = "second"))
+        assertEquals(successor, successor.retainEndedCall(kept, 3_401).keepEndedCallOpen(unpinned))
+    }
+
+    @Test
     fun noCallAndSuccessorCallDoNotShowTheEndedScreen() {
         assertNull(InCallUi().retainEndedCall(InCallUi(), 500).ended)
         val ended = InCallUi().retainEndedCall(InCallUi(primary = caller), 500)

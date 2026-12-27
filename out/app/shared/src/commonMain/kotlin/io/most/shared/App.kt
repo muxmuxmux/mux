@@ -187,6 +187,9 @@ sealed interface Screen {
     data class Connect(val sharePersonId: Long? = null) : Screen
 }
 
+@Serializable
+internal data class SearchAudienceReview(val profileId: String, val mode: NewChatMode, val picks: List<ChatPick>) : Screen
+
 /** The app root: a back stack of screens over the hub (views.md "Opening screens"). */
 @Composable
 fun App(
@@ -250,14 +253,16 @@ fun App(
     val nextBrowserLink = browserLinks.firstOrNull()
     val browserFactory = if (openedBrowser || browserVisible() || nextBrowserLink != null) rememberBrowserEngineFactory() else null
     androidx.compose.runtime.SideEffect { if (browserVisible()) openedBrowser = true }
-    val browser = remember(browserFactory, profiles.active, profiles.switches, IncognitoState.revision) {
+    val browser = remember(api, profiles.active, profiles.switches, IncognitoState.revision) {
         BrowserWorkspace(browserFactory)
     }
+    androidx.compose.runtime.SideEffect { browser.engineFactory = browserFactory }
     androidx.compose.runtime.DisposableEffect(browser) { onDispose { browser.close() } }
-    androidx.compose.runtime.LaunchedEffect(browser, nextBrowserLink) {
+    androidx.compose.runtime.LaunchedEffect(browser, browserFactory, nextBrowserLink) {
         val request = nextBrowserLink ?: return@LaunchedEffect
         if (browserLinks.firstOrNull() != request) return@LaunchedEffect
         browserLinks.removeAt(0)
+        browser.engineFactory = browserFactory
         if (browser.openLink(request.url)) {
             openedBrowser = true
             if (!browserVisible()) push(Screen.Browser)
@@ -271,6 +276,33 @@ fun App(
     // profile, else their profile, so a person known only from Google Photos never lands on an
     // empty chat (views.md).
     val navScope = androidx.compose.runtime.rememberCoroutineScope()
+    fun stopPublicBrowser(turn: String) {
+        val profile = profiles.active
+        navScope.launch {
+            try {
+                api.stopPublicBrowser(profile, turn)
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+            }
+        }
+    }
+    fun takeOverPublicBrowser(tab: BrowserTab) {
+        val turn = browser.publicTurn
+        val source = tab.page.url
+        val profile = profiles.active
+        val switches = profiles.switches
+        val privacy = IncognitoState.revision
+        navScope.launch {
+            try {
+                if (turn != null) api.stopPublicBrowser(profile, turn)
+                if (profiles.active == profile && profiles.switches == switches && IncognitoState.revision == privacy) {
+                    browser.takeOverPublicTab(tab, source, turn)
+                }
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+            }
+        }
+    }
     val homeChromes = remember(api, profiles.active) { mutableMapOf<String, HubChrome>() }
     androidx.compose.runtime.LaunchedEffect(api) { api.hubThreadUpdates.observe(api.client.events, AppForeground.visible) }
     fun openPerson(id: Long, replaceTop: Boolean = false, workspaceSource: Long? = null) {
@@ -468,6 +500,10 @@ fun App(
                     onLabels = { push(Screen.Labels) },
                     onEditPerson = { push(Screen.EditPerson(it)) },
                     onNewConversation = { push(Screen.NewConversation) },
+                    onReviewSearchAudience = {
+                        val review = SearchAudienceReview(it.scope.profileId, it.mode, it.picks)
+                        if (stack.top.screen != review) push(review)
+                    },
                     onOpenFollowUp = { openHubConversation(Screen.FollowUpDetail(it)) },
                     onOpenChannel = { id, title -> openHubConversation(Screen.Channel(id, title)) },
                     onEditGroup = { push(Screen.EditGroup(it)) },
@@ -666,17 +702,24 @@ fun App(
                 is Screen.VoiceClone -> VoiceClonePage(api, s.personId, onBack = { pop() }, forMux = s.forMux)
                 is Screen.Activity -> ActivityScreen(api, s.personId, onBack = { pop() },
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
-                Screen.NewConversation, Screen.NewBroadcast -> androidx.compose.runtime.key(profiles.active, s) {
-                    NewConversationScreen(
-                        api, onBack = { pop() },
-                        onOpenConversation = { id, title -> replace(Screen.Channel(id, title)) },
-                        onOpenPerson = { replace(Screen.Person(it)) },
-                        onOpenTypedEmail = { push(it) },
-                        onOpenGroup = { replace(Screen.Group(it)) },
-                        onOpenProfile = { replace(Screen.Profile(it)) },
-                        onOpenBlast = { replace(Screen.Blast(it)) },
-                        initialMode = if (s == Screen.NewBroadcast) NewChatMode.Blast else null,
-                    )
+                Screen.NewConversation, Screen.NewBroadcast, is SearchAudienceReview -> androidx.compose.runtime.key(profiles.active, s) {
+                    val audience = s as? SearchAudienceReview
+                    val eligible = audience == null || audience.profileId == (profiles.scopeId ?: EverythingProfileId) && !IncognitoState.on
+                    if (audience == null || profiles.loaded && eligible) {
+                        NewConversationScreen(
+                            api, onBack = { pop() },
+                            onOpenConversation = { id, title -> replace(Screen.Channel(id, title)) },
+                            onOpenPerson = { replace(Screen.Person(it)) },
+                            onOpenTypedEmail = { push(it) },
+                            onOpenGroup = { replace(Screen.Group(it)) },
+                            onOpenProfile = { replace(Screen.Profile(it)) },
+                            onOpenBlast = { replace(Screen.Blast(it)) },
+                            initialMode = audience?.mode ?: if (s == Screen.NewBroadcast) NewChatMode.Blast else null,
+                            initialAudience = audience?.picks.orEmpty(),
+                        )
+                    } else androidx.compose.runtime.LaunchedEffect(screenActive, profiles.loaded, eligible) {
+                        if (screenActive && profiles.loaded && !eligible) pop()
+                    }
                 }
                 is Screen.Merge -> MergeScreen(api, s.preselect, onBack = { pop() },
                     onDone = { openPerson(it, replaceTop = true) })
@@ -755,7 +798,8 @@ fun App(
                     onMerged = { openPerson(it) })
                 Screen.Browser -> BrowserScreen(browser, screenActive, onBack = {
                     if (stack.top.screen == Screen.Browser) pop() else changeHome(home.backToHome())
-                }, onShare = floatingMuxAIState::open)
+                }, onShare = floatingMuxAIState::open, onStopPublic = ::stopPublicBrowser,
+                    onTakeOverPublic = ::takeOverPublicBrowser)
                 is Screen.GraphNetwork -> androidx.compose.runtime.key(api, profiles.active) {
                     GraphNetworkScreen(api, onBack = { pop() }, onOpenProfile = { push(Screen.Profile(it)) },
                         onOpenNameGroup = { id, title, merged ->
@@ -796,7 +840,7 @@ fun App(
                 BrowserWorkspaceHost(browser, browserVisible(), onOpen = {
                     browser.select(it)
                     push(Screen.Browser)
-                }) { modifier ->
+                }, onStopPublic = ::stopPublicBrowser) { modifier ->
                     NavHost(stack, modifier = modifier, singlePane = true, desktopWorkspace = true, content = render)
                 }
                 MessageSpeechPlayback(api, messageSpeech, profiles.scopeId)

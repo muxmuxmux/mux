@@ -6,6 +6,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
+@Serializable
 internal enum class NewChatMode(val label: String) {
     Conversation("Conversation"),
     Group("Group"),
@@ -34,6 +35,24 @@ internal data class ChatPick(
 
 internal fun PersonSummary.chatPick(): ChatPick =
     ChatPick(id, displayName.ifBlank { "Unknown" }, avatar = avatar, networks = networks)
+
+internal fun Thread.groupChatPick(): ChatPick? {
+    val id = groupId.takeIf { it > 0 } ?: conversationId
+    return id.takeIf { it > 0 }?.let {
+        ChatPick(it, title.ifBlank { "Unnamed group" }, group = true, avatar = avatar,
+            networks = networks, mergedGroup = groupId > 0)
+    }
+}
+
+internal fun RankedResult.searchChatPick(): ChatPick? {
+    person?.let {
+        // An early contact result has the canonical person ID before route details load.
+        return it.takeUnless { it.id <= 0 || it.isSelf || it.identities.isNotEmpty() && it.identities.all { id -> id.network == GPhotosNetwork } }
+            ?.summary()?.chatPick()
+    }
+    return chat?.takeIf { it.kind == "group" && (it.conversationKind == "group" || it.groupId > 0) &&
+        !it.blocked && !it.archiveReadOnly }?.groupChatPick()
+}
 
 internal fun selectAddedPhone(picks: List<ChatPick>, raw: ChatPick, person: ChatPick): List<ChatPick> =
     if (picks.any { it.threadId == raw.threadId }) {

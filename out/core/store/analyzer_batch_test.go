@@ -1,12 +1,74 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"path/filepath"
 	"testing"
 	"time"
 )
+
+func TestIncomingBatchCoalescesAndKeepsOneDurableReservation(t *testing.T) {
+	ctx := t.Context()
+	s := openTest(t)
+	base := time.Date(2026, 12, 22, 8, 0, 0, 0, time.UTC)
+	insert := func(id int64, after time.Duration) {
+		t.Helper()
+		if err := s.QueueAnalyzerRef(ctx, GlobalProfile, 0, AnalyzerRef{ItemID: id, ConversationID: 7, Fingerprint: "fixture"},
+			base.Add(after).UnixMilli(), false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	window := func(want time.Duration) {
+		t.Helper()
+		got, err := s.IncomingNextWindow(ctx, GlobalProfile, false)
+		if err != nil || got != base.Add(want).UnixMilli() {
+			t.Fatalf("incoming window = %d, want %d: %v", got, base.Add(want).UnixMilli(), err)
+		}
+	}
+	insert(1, 0)
+	window(750 * time.Millisecond)
+	insert(2, 500*time.Millisecond)
+	window(1250 * time.Millisecond)
+	insert(3, 1100*time.Millisecond)
+	insert(4, 1750*time.Millisecond)
+	window(2 * time.Second)
+	if batch, err := s.ReserveIncomingBatch(ctx, GlobalProfile, base.Add(1900*time.Millisecond), false); batch.ID != 0 || err != nil {
+		t.Fatalf("started before bounded burst window: %+v, %v", batch, err)
+	}
+	first, err := s.ReserveIncomingBatch(ctx, GlobalProfile, base.Add(2*time.Second), false)
+	if err != nil || first.ID == 0 || len(first.Refs) != 4 {
+		t.Fatalf("burst wasn't coalesced as a single batch: %+v, %v", first, err)
+	}
+	booked := func(context.Context, *sql.Tx) error { return nil }
+	if charged, err := s.ChargeIncomingSourceCall(ctx, first, base.Add(2*time.Second), first.Refs, booked); !charged || err != nil {
+		t.Fatalf("first reservation not charged: %t, %v", charged, err)
+	}
+	insert(5, 2300*time.Millisecond)
+	insert(6, 2800*time.Millisecond)
+	if batch, err := s.ReserveIncomingBatch(ctx, GlobalProfile, base.Add(10*time.Second), false); batch.ID != 0 || err != nil {
+		t.Fatalf("concurrent arrival opened a second lease: %+v, %v", batch, err)
+	}
+	if err := s.ReleaseAnalyzerBatch(ctx, first); err != nil {
+		t.Fatal(err)
+	}
+	window(4 * time.Second)
+	second, err := s.ReserveIncomingBatch(ctx, GlobalProfile, base.Add(4*time.Second), false)
+	if err != nil || second.ID <= first.ID || len(second.Refs) != 2 || second.Refs[0].ItemID != 5 || second.Refs[1].ItemID != 6 {
+		t.Fatalf("arrivals while active weren't folded into the next run: %+v, %v", second, err)
+	}
+	refused := errors.New("fixture budget rejection")
+	if charged, err := s.ChargeIncomingSourceCall(ctx, second, base.Add(4*time.Second), second.Refs, func(context.Context, *sql.Tx) error { return refused }); charged || !errors.Is(err, refused) {
+		t.Fatalf("a refused budget charged its inputs: %t, %v", charged, err)
+	}
+	if charged, err := s.ChargeIncomingSourceCall(ctx, second, base.Add(4*time.Second), second.Refs, booked); !charged || err != nil {
+		t.Fatalf("budget rollback lost the waiting sources: %t, %v", charged, err)
+	}
+	if charged, err := s.ChargeIncomingSourceCall(ctx, second, base.Add(4*time.Second), second.Refs, booked); charged || err != nil {
+		t.Fatalf("the same reservation charged twice: %t, %v", charged, err)
+	}
+}
 
 func TestAnalyzerMigrationFromV66PreservesExistingEvidence(t *testing.T) {
 	ctx := t.Context()
@@ -160,7 +222,7 @@ func TestIncomingBatchConsumesExactChargedRevisionsOnUncertainTurn(t *testing.T)
 	if err != nil || batch.ID == 0 || len(batch.Refs) != len(refs) {
 		t.Fatalf("incoming batch not reserved: %+v, %v", batch, err)
 	}
-	if charged, err := s.ChargeAnalyzerSourceCall(ctx, batch, now, batch.Refs[:2]); err != nil || !charged {
+	if charged, err := s.ChargeIncomingSourceCall(ctx, batch, now, batch.Refs[:2], func(context.Context, *sql.Tx) error { return nil }); err != nil || !charged {
 		t.Fatalf("incoming batch not charged: %t, %v", charged, err)
 	}
 	// No completed reply follows this dispatch. Releasing the lease must not retry inputs

@@ -12,6 +12,67 @@ import kotlin.test.assertTrue
 /** Hub search's state (views.md "Search and filters", "Hub search"). */
 class SearchStateTest {
     @Test
+    fun searchAudienceKeepsCanonicalSelectionsThroughEditsAndClearsOnScopeChanges() {
+        val session = SearchSession()
+        val work = SearchAudienceScope("work", null)
+        val workRail = SearchAudienceScope("work", HubFilter(accountIds = listOf("signal:fixture")))
+        val personal = SearchAudienceScope("personal", null)
+        val alice = ChatPick(7, "Alice Example")
+        val bob = ChatPick(8, "Bob Example")
+        session.open()
+        session.toggleAudienceRecipient(work, alice)
+        assertFalse(session.audienceFor(work)!!.canContinue)
+        session.edit("Bob")
+        session.toggleAudienceRecipient(work, bob)
+        assertEquals(listOf(alice, bob), session.audienceFor(work)!!.picks)
+        assertEquals(NewChatMode.Group, session.audienceFor(work)!!.mode)
+        assertTrue(session.audienceFor(work)!!.canContinue)
+
+        session.toggleAudienceRecipient(work, alice.copy(networks = listOf("signal")))
+        assertEquals(listOf(bob), session.audienceFor(work)!!.picks, "A ranked row and its preview share one selection")
+        session.chooseAudienceMode(work, NewChatMode.Blast)
+        assertEquals(NewChatMode.Blast, session.audienceFor(work)!!.mode)
+        session.clear()
+        assertEquals(listOf(bob), session.audienceFor(work)!!.picks)
+
+        assertNull(session.audienceFor(workRail))
+        session.rail(RailTap.Filter)
+        assertNull(session.audienceFor(work))
+        session.toggleAudienceRecipient(workRail, alice)
+        assertNull(session.audienceFor(personal))
+        session.clearAudienceOutside(personal)
+        assertNull(session.audienceFor(workRail))
+        session.toggleAudienceRecipient(personal, alice)
+        session.chooseType("photo")
+        assertNull(session.audienceFor(personal))
+        session.chooseType(null)
+        session.toggleAudienceRecipient(personal, alice)
+        session.clearAudienceOutside(null) // selection becomes unavailable, including in Incognito
+        assertNull(session.audienceFor(personal))
+        session.toggleAudienceRecipient(personal, alice)
+        session.exit()
+        assertNull(session.audienceFor(personal))
+    }
+
+    @Test
+    fun onlyCanonicalLocalTargetsBecomeAudiencePicks() {
+        val contact = PeopleRow(21, "Alice Example", savedContactPreview = true)
+        val preview = RankedResult(kind = "person", person = contact)
+        val merged = Thread("p:21", kind = "person", personId = 21, conversationId = 5)
+        val rich = preview.copy(chat = merged, person = contact.copy(savedContactPreview = false, networks = listOf("signal")))
+        assertEquals("p:21", preview.searchChatPick()?.threadId)
+        assertEquals(preview.searchChatPick()?.threadId, rich.searchChatPick()?.threadId)
+        assertNull(preview.copy(person = contact.copy(isSelf = true)).searchChatPick())
+        assertNull(preview.copy(person = contact.copy(identities = listOf(IdentityInfo(7, GPhotosNetwork, "fixture")))).searchChatPick())
+        assertNull(RankedResult(kind = "chat", chat = merged).searchChatPick())
+        val group = Thread("c:9", kind = "group", groupId = 9, conversationId = 10)
+        val groupResult = RankedResult(kind = "chat", chat = group)
+        assertEquals("c:9", groupResult.searchChatPick()?.threadId)
+        assertNull(groupResult.copy(chat = group.copy(archiveReadOnly = true)).searchChatPick())
+        assertNull(RankedResult(kind = "message", message = SearchHit("item", 11)).searchChatPick())
+    }
+
+    @Test
     fun searchDismissalNeedsAnUpwardDragPastTheThreshold() {
         assertTrue(isUpwardSearchDrag(Offset(8f, -45f), 40f))
         assertFalse(isUpwardSearchDrag(Offset(0f, -25f), 40f))

@@ -69,6 +69,109 @@ func TestMuxAIInboxFollowupConfirmedToolReceipt(t *testing.T) {
 	}
 }
 
+func TestMuxAIMatterPublicBrowserTurnKeepsResearchOutOfLaterContext(t *testing.T) {
+	c, events := newBareCore(t)
+	profile := store.GlobalProfile
+	call(t, c, "app.visible", map[string]bool{"visible": true})
+	const detail = "Private Matter context fixture"
+	const ask = "Search the web for fictional public guidance"
+	const answer = "Public research response fixture"
+	created, err := callInboxFollowupFixture(t, c, "followups.create", map[string]any{
+		"title": "Review the guidance", "content": detail,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	matter := created.(inboxFollowupView)
+	script := &muxAIScript{replies: []func(http.ResponseWriter){
+		sseCall("fixture", "unbound", "mux__browser", fmt.Sprintf(`{"profile_id":%q,"action":"follow_web","element_ref":"web_unknown","tab_id":"","address":""}`, profile)),
+		sseText("fixture", answer),
+		sseText("fixture", "Ordinary Matter response fixture"),
+	}}
+	server := httptest.NewServer(http.HandlerFunc(script.serve))
+	defer server.Close()
+	call(t, c, "muxai.add_endpoint", map[string]string{"base_url": server.URL + "/v1", "model": "fixture", "key": "sk-test"})
+	turn := func(text string) string {
+		t.Helper()
+		var started struct {
+			ID string `json:"turn_id"`
+		}
+		if err := json.Unmarshal(call(t, c, "followups.turn", map[string]any{
+			"profile_id": profile, "id": matter.ID, "text": text,
+		}), &started); err != nil || started.ID == "" {
+			t.Fatalf("start Matter turn: %+v %v", started, err)
+		}
+		until(t, "Matter turn completion", func() bool {
+			for _, event := range events() {
+				if event["type"] == "followups.turn.stage" && event["turn_id"] == started.ID && event["state"] == "completed" {
+					return true
+				}
+			}
+			return false
+		})
+		return started.ID
+	}
+	webTurn := turn(ask)
+	for _, event := range events() {
+		if event["type"] == "muxai.browser_public_page" && event["turn_id"] == webTurn {
+			t.Fatal("an unbound model link reached Browser")
+		}
+	}
+	row, err := c.getScopedFollowup(c.ctx, profile, matter.ID)
+	if err != nil || row.Revision != matter.Revision {
+		t.Fatalf("research changed the Matter: %+v %v", row, err)
+	}
+	_, visible, err := c.Store.InboxFollowupTimeline(c.ctx, profile, row.ID, row.Revision, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved bool
+	for _, entry := range visible {
+		if entry.Kind == "assistant" && strings.HasPrefix(entry.Operation, matterPublicBrowserOperation) && entry.Text == answer {
+			saved = true
+		}
+	}
+	if !saved {
+		t.Fatal("browser answer was not displayed in the selected Matter")
+	}
+	members, err := c.reads.LoadMembership(c.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	history, err := c.matterContextHistory(c.ctx, members, &toolbroker.Call{Profile: profile}, row)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range history {
+		if entry.Text == answer || entry.Text == ask {
+			t.Fatal("public research escaped into the Matter context tool")
+		}
+	}
+	turn("Tell me about this Matter")
+	script.mu.Lock()
+	defer script.mu.Unlock()
+	if len(script.bodies) != 3 {
+		t.Fatalf("expected three model calls, got %d", len(script.bodies))
+	}
+	for _, body := range script.bodies[:2] {
+		var input struct {
+			Tools []struct {
+				Function struct{ Name string } `json:"function"`
+			} `json:"tools"`
+		}
+		if err := json.Unmarshal([]byte(body), &input); err != nil || len(input.Tools) != 1 ||
+			input.Tools[0].Function.Name != "mux__browser" || !strings.Contains(body, ask) || strings.Contains(body, detail) {
+			t.Fatalf("public turn received extra tools or private context: %+v %v", input.Tools, err)
+		}
+	}
+	if strings.Contains(script.bodies[2], ask) || strings.Contains(script.bodies[2], answer) || !strings.Contains(script.bodies[2], detail) {
+		t.Fatal("later Matter turn replayed research or lost its scoped context")
+	}
+	if !strings.Contains(script.bodies[2], "When a missing public fact materially affects this Matter") {
+		t.Fatal("current Matter chat did not receive public verification guidance")
+	}
+}
+
 func TestMuxAIInboxFollowupTurns(t *testing.T) {
 	c, events := newBareCore(t)
 	profile := store.GlobalProfile
@@ -93,6 +196,7 @@ func TestMuxAIInboxFollowupTurns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	updateRequest := fmt.Sprintf("Update this follow-up with the confirmed bulb size, set the next action to Find an E27 bulb, and link chat #%d.", linkChat)
 	script := &muxAIScript{replies: []func(http.ResponseWriter){
 		sseText("m", "I found the active entries."),
 		sseCall("m", "change", "mux__update_matter", fmt.Sprintf(
@@ -128,7 +232,7 @@ func TestMuxAIInboxFollowupTurns(t *testing.T) {
 		ID string `json:"turn_id"`
 	}
 	if err := json.Unmarshal(call(t, c, "followups.turn", map[string]any{
-		"profile_id": profile, "id": selected.ID, "text": "Update this follow-up with the confirmed bulb size.",
+		"profile_id": profile, "id": selected.ID, "text": updateRequest,
 	}), &turn); err != nil || turn.ID == "" {
 		t.Fatalf("turn = %+v, %v", turn, err)
 	}
@@ -242,7 +346,7 @@ func TestMuxAIInboxFollowupTurns(t *testing.T) {
 		!strings.Contains(bodies[1], "Selected detail fixture") || strings.Contains(bodies[1], "Unselected private fixture") ||
 		strings.Contains(bodies[2], reason) ||
 		!strings.Contains(bodies[3], "The next action was updated.") ||
-		!strings.Contains(bodies[3], "Update this follow-up with the confirmed bulb size.") ||
+		!strings.Contains(bodies[3], updateRequest) ||
 		!strings.Contains(bodies[3], "quoted_data") ||
 		strings.Contains(bodies[3], "Unselected private fixture") || strings.Contains(bodies[3], reason) {
 		t.Fatalf("unexpected scoped wire inputs (%d requests)", len(bodies))
@@ -405,7 +509,7 @@ func TestMuxAINaturalMatterReplySavesLocalEditWithoutReview(t *testing.T) {
 			return false
 		})
 	}
-	run("That class fee repeats every season. Call this Seasonal class fee, update the note, and close it now that we know.")
+	run("That class fee repeats every season. Call this Seasonal class fee, set the note to The class fee recurs each season, clear the next action, and close it now that we know.")
 	after, err := c.Store.InboxFollowup(c.ctx, profile, matter.ID)
 	if err != nil || after.Revision != matter.Revision+1 || after.Status != "done" || after.Title != title ||
 		after.Content != content || after.NextAction != "" || len(after.Links) != 0 {

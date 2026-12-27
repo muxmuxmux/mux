@@ -214,6 +214,8 @@ func (n *Node[T]) serve(w http.ResponseWriter, r *http.Request) {
 		n.serveFollowupDefault(w, r)
 	case analyzerOwnershipPath:
 		n.serveAnalyzerOwnership(w, r)
+	case accountHistoryPath:
+		n.serveAccountHistory(w, r)
 	default:
 		http.NotFound(w, r)
 	}
@@ -451,6 +453,9 @@ func (n *Node[T]) peerCallFrom(ctx context.Context, identity tls.Certificate, pe
 	}
 	if path == analyzerOwnershipPath && res.StatusCode == http.StatusNotFound {
 		return ErrAnalyzerOwnershipUnsupported
+	}
+	if path == accountHistoryPath && res.StatusCode == http.StatusNotFound {
+		return ErrAccountHistoryUnsupported
 	}
 	if res.StatusCode == http.StatusForbidden {
 		if path == pairPath {

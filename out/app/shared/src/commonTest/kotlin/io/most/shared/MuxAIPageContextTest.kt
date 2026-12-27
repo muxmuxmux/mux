@@ -42,7 +42,8 @@ class MuxAIPageContextTest {
         val supported = Conversation(8, network = "signal", kind = "group", title = "Book club")
         assertEquals(MuxAIPageContext(MuxAIPage.Chat, conversationId = 8),
             muxAIChannelPage(supported, ChatFeatures())?.context)
-        assertNull(muxAIChannelPage(supported, ChatFeatures.Unknown))
+        assertEquals(MuxAIPageContext(MuxAIPage.Chat, conversationId = supported.id),
+            muxAIChannelPage(supported, ChatFeatures.Unknown)?.context)
         assertNull(muxAIChannelPage(supported, ChatFeatures(incognito = true)))
         assertNull(muxAIChannelPage(supported.copy(network = MuxAINetwork), ChatFeatures()))
         assertEquals(MuxAIPageContext(MuxAIPage.Calendar, date = "1970-01-02", eventId = 42),
@@ -69,6 +70,19 @@ class MuxAIPageContextTest {
         val native = muxAICalendarPage(1, "Read", occurrence = expected).context
         assertEquals(MuxAICalendarOccurrence("calendar-account", "native-calendar", "native-event", 42), native.calendarOccurrence)
         assertNull(muxAICalendarPage(1, "Read", eventId = 19, occurrence = expected).context.calendarOccurrence)
+    }
+
+    @Test fun mergedContactChatKeepsOnlyItsVisibleNativeRoutes() {
+        val contact = PersonDetail(5, displayName = "Fixture")
+        val channels = listOf(
+            PersonChannel(8, network = "signal", kind = "dm"),
+            PersonChannel(9, network = "signal", kind = "dm", archiveReadOnly = true),
+            PersonChannel(10, network = MuxAINetwork, kind = "dm"),
+            PersonChannel(11, network = "signal", kind = "group"),
+        )
+        assertEquals(MuxAIPageContext(MuxAIPage.PersonChat, personId = 5, conversationIds = listOf(8L)),
+            muxAIPersonChatPage(contact, false, channels)?.context)
+        assertNull(muxAIPersonChatPage(contact, true, channels))
     }
 
     @Test

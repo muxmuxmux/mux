@@ -536,6 +536,14 @@ fun PersonScreen(
     val openInApp = rememberOpenInApp(api, p?.channels.orEmpty())
     // Pending scheduled messages of the shown channels (views.md "Pending scheduled messages").
     val shownChannels = p?.channels?.filter { nets.isEmpty() || it.network in nets }.orEmpty()
+    val privateChat = rememberMuxAIPagePrivate(api, (reply as? ReplyTarget.Existing)?.channel?.id)
+    val aiPage = muxAIPersonChatPage(p?.takeUnless { typed }, privateChat, shownChannels.filter {
+        initialAccountIds.isEmpty() || it.accountId in initialAccountIds
+    })
+    ReportMuxPageSelection(aiPage)
+    val instructionEditor = rememberConversationInstructionEditor(api,
+        aiPage?.context?.takeIf { !it.conversationIds.isNullOrEmpty() }?.personId?.let { ConversationInstructionTarget(personId = it) })
+    instructionEditor?.Dialog()
     val seenPositions = rememberChatReadPositions(api, directSources = shownChannels.asSequence()
         .filter { it.kind == "dm" && (initialAccountIds.isEmpty() || it.accountId in initialAccountIds) }
         .map { it.id }.toSet())
@@ -603,6 +611,7 @@ fun PersonScreen(
                     val openUrl = rememberUrlOpener { error = it }
                     ChatSearchButton(chatSearch)
                     ThreadMenuButton(api, threadId = p.threadId, extra = { dismiss ->
+                        instructionEditor?.MenuItem(dismiss)
                         DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Pin), text = { Text(if (p.pinned) "Unpin" else "Pin") }, onClick = {
                             dismiss(); act { if (p.pinned) api.unpin(p.threadId, profileId) else api.pin(p.threadId, profileId) }
                         })
@@ -667,8 +676,6 @@ fun PersonScreen(
                     },
                     saved = phoneContactKeys(p?.identities.orEmpty()).isNotEmpty())
             }
-            val privateChat = rememberMuxAIPagePrivate(api, (reply as? ReplyTarget.Existing)?.channel?.id)
-            val aiPage = muxAIPersonPage(p, MuxAIPage.PersonChat, privateChat)
             Box(Modifier.weight(1f).fillMaxWidth()) {
             ChatMessageTimeline(
                 state = listState, reveal = reveal,
@@ -812,7 +819,6 @@ fun PersonScreen(
                     }
                 }
             } }
-            ReportMuxPageSelection(aiPage)
             }
             error?.let {
                 Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {

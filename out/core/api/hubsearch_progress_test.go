@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"most/core/people"
 	"most/core/store"
 )
 
@@ -15,6 +16,91 @@ type hubProgressEvent struct {
 	Type     string          `json:"type"`
 	SearchID string          `json:"search_id"`
 	Results  []*RankedResult `json:"results"`
+}
+
+func TestHubContactNamePreviewWhileIdentityDetailsArePending(t *testing.T) {
+	c, _ := newBareCore(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	contact, _ := savedHubSearchFixture(t, c, "whatsapp", "Quartz Contact", "saved")
+	other, _ := savedHubSearchFixture(t, c, "telegram", "Quartz Outside", "outside")
+	hidden, _ := savedHubSearchFixture(t, c, "whatsapp", "Quartz Hidden", "hidden")
+	netPerson(t, c, "whatsapp", "Quartz Unsaved", "unsaved", "Synthetic note")
+	if err := c.Store.MarkPerson(ctx, hidden, store.MarkHidden); err != nil {
+		t.Fatal(err)
+	}
+	profile, err := c.Store.CreateProfile(ctx, "Work fixture", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Store.SetAccountMember(ctx, profile.ID, "whatsapp:1", true); err != nil {
+		t.Fatal(err)
+	}
+	alias, _, err := c.Store.EnsureIdentity(ctx, "kdeconnect", "fixture-nearby", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Store.DB.ExecContext(ctx, `INSERT INTO most_person_identity(person_id, identity_id, source) VALUES (?, ?, 'manual')`, contact, alias); err != nil {
+		t.Fatal(err)
+	}
+	reading, resume := make(chan struct{}), make(chan struct{})
+	enter := sync.OnceFunc(func() { close(reading) })
+	c.peopleReads.NearbyAlias = func(_ context.Context, id int64, _ people.Ref, _ string) (string, bool, error) {
+		if id == alias {
+			enter()
+			select {
+			case <-resume:
+			case <-ctx.Done():
+				return "", false, ctx.Err()
+			}
+		}
+		return "", false, nil
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := c.searchQuery(searchQueryParams{Scope: "hub", Query: "quartz", ProfileID: profile.ID, OmitLegacyMessages: true})
+		done <- err
+	}()
+	defer func() {
+		close(resume)
+		if err := <-done; err != nil {
+			t.Errorf("ranked contact search: %v", err)
+		}
+	}()
+	select {
+	case <-reading:
+	case <-ctx.Done():
+		t.Fatal("the ranked search did not enter the identity projection")
+	}
+	for _, fixture := range []struct {
+		profile string
+		rail    *store.HubFilter
+		want    []int64
+	}{
+		{want: []int64{contact, other}},
+		{profile: profile.ID, want: []int64{contact}},
+		{rail: &store.HubFilter{AccountIDs: []string{"whatsapp:1"}}, want: []int64{contact}},
+		{profile: profile.ID, rail: &store.HubFilter{AccountIDs: []string{"telegram:1"}}},
+	} {
+		var rows []*RankedResult
+		started := time.Now()
+		if err := json.Unmarshal(call(t, c, "search.contacts_preview", map[string]any{
+			"query": "quar", "profile_id": fixture.profile, "rail": fixture.rail,
+		}), &rows); err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("listed %d saved contacts in %s while the ranked lookup was pending", len(rows), time.Since(started))
+		ids := personIDs(rows)
+		slices.Sort(ids)
+		if !slices.Equal(ids, fixture.want) {
+			t.Fatalf("preview widened scope or lost a saved contact: got %v, want %v", ids, fixture.want)
+		}
+		for _, row := range rows {
+			if !row.Person.SavedContactPreview || len(row.Person.Identities) != 0 || row.Person.DisplayName == "" {
+				t.Fatalf("preview should contain just the saved person's local row: %+v", row.Person)
+			}
+		}
+	}
 }
 
 func TestHubSearchProgressPrecedesThreadDecoration(t *testing.T) {

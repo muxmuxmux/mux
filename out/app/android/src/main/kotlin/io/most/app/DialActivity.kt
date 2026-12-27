@@ -40,7 +40,8 @@ import io.most.shared.simLine
  * mux's dial pad (phone.md "Placing a call"): opened by ACTION_DIAL, a tel: link, Call back or Add
  * call. It places a call only when the user taps Call.
  */
-class DialActivity : ComponentActivity() {
+open class DialActivity : ComponentActivity() {
+    protected open val placeOnEntry = false
     private var number by mutableStateOf("")
     private var profileRevision by mutableStateOf(0)
     private var askSims by mutableStateOf<Pair<String, List<SimInfo>>?>(null)
@@ -48,14 +49,23 @@ class DialActivity : ComponentActivity() {
 
     private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         PhoneRole.refresh(this)
-        pending?.let { (n, pick) -> pending = null; call(n, pick) }
+        val (number, pickSim) = pending ?: return@registerForActivityResult
+        pending = null
+        if (PhoneRole.canPlace(this)) call(number, pickSim)
+        else {
+            PhoneRole.openSystemDialer(this, number)
+            afterPlacing()
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         number = savedInstanceState?.getString(KEY_NUMBER) ?: numberFrom(intent)
-        // The empty search's Call, already tapped by the user: place it (or ask for the SIM) now.
-        if (savedInstanceState == null && intent.getBooleanExtra(EXTRA_PLACE, false) && number.isNotEmpty()) {
+        pending = savedInstanceState?.let { saved ->
+            saved.getString(KEY_PENDING)?.let { it to saved.getBoolean(KEY_PENDING_PICK_SIM) }
+        }
+        // Only the private subclass receives calls already confirmed by an in-app tap.
+        if (savedInstanceState == null && placeOnEntry && number.isNotEmpty()) {
             call(number, intent.getBooleanExtra(EXTRA_PICK_SIM, false))
         }
         setContent {
@@ -115,6 +125,10 @@ class DialActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString(KEY_NUMBER, number)
+        pending?.let { (number, pickSim) ->
+            outState.putString(KEY_PENDING, number)
+            outState.putBoolean(KEY_PENDING_PICK_SIM, pickSim)
+        }
     }
 
     private fun call(n: String, pickSim: Boolean) {
@@ -142,8 +156,14 @@ class DialActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_ADD_CALL = "io.most.app.ADD_CALL"
-        const val EXTRA_PLACE = "io.most.app.PLACE_CALL"
         const val EXTRA_PICK_SIM = "io.most.app.PICK_SIM"
         private const val KEY_NUMBER = "number"
+        private const val KEY_PENDING = "pending_call"
+        private const val KEY_PENDING_PICK_SIM = "pending_call_pick_sim"
     }
+}
+
+/** Receives a deliberate Call tap from inside mux; the exported dial pad never calls on entry. */
+class PlaceCallActivity : DialActivity() {
+    override val placeOnEntry = true
 }

@@ -45,7 +45,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonPrimitive
 
-/** Floating Mux AI in the Android assistant layer. This host has its own foreground and no page. */
+/** Floating Mux AI in the Android assistant layer. This host has its own foreground and may inherit the Mux chat at invocation. */
 @Composable
 fun SystemFloatingMuxAI(
     client: CoreClient,
@@ -64,11 +64,11 @@ fun SystemFloatingMuxAI(
     var incognito by remember(api) { mutableStateOf(true) }
     var loadError by remember(api) { mutableStateOf<String?>(null) }
     var manualTalk by remember { mutableIntStateOf(0) }
-    val host = remember(api, foreground) {
+    val host = remember(api, foreground, request) {
         FloatingMuxAIHost(
-            foreground, activeProfile, MutableStateFlow(profiles), MutableStateFlow(null), { incognito },
+            foreground, activeProfile, MutableStateFlow(profiles), MutableStateFlow(request.sourcePage), { incognito },
             requestTalkPermission = { manualTalk++ },
-            revalidate = api::voiceContextStillAllows,
+            revalidate = { profile -> api.voiceContextStillAllows(profile) && request.stillAllowsPage(profile) },
         )
     }
     val state = remember(api, request) { FloatingMuxAIState().apply { open() } }
@@ -131,6 +131,8 @@ fun SystemFloatingMuxAI(
         val microphone = try {
             withTimeoutOrNull(request.remainingMs) {
                 foreground.first { it }
+                if (incognito || selected != profile || !request.isFresh) return@withTimeoutOrNull null
+                api.itemTextState.prepareTalkAudio()
                 if (api.muxAIProviders().current?.ready != true || !api.voiceContextStillAllows(profile)) return@withTimeoutOrNull null
                 val granted = requestMicrophone()
                 foreground.first { it }
@@ -140,7 +142,7 @@ fun SystemFloatingMuxAI(
             error.rethrowCancellation()
             null
         }
-        if (selected != profile || incognito || !foreground.value || !request.isFresh) return@LaunchedEffect
+        if (selected != profile || incognito || !foreground.value || !request.isFresh || !request.stillAllowsPage(profile)) return@LaunchedEffect
         if (microphone == true) state.openSystemTalk(profile, request)
         else if (microphone == false) state.finishTalkWithError("mux needs the microphone to record")
     }
@@ -150,12 +152,13 @@ fun SystemFloatingMuxAI(
         val profile = selected ?: return@LaunchedEffect
         if (!foreground.value || incognito) return@LaunchedEffect
         try {
+            api.itemTextState.prepareTalkAudio()
             if (!api.voiceContextStillAllows(profile)) return@LaunchedEffect
             val granted = requestMicrophone()
             foreground.first { it }
-            if (selected != profile || incognito || !api.voiceContextStillAllows(profile)) return@LaunchedEffect
+            if (selected != profile || incognito || !api.voiceContextStillAllows(profile) || !request.stillAllowsPage(profile)) return@LaunchedEffect
             if (!granted) state.finishTalkWithError("mux needs the microphone to record")
-            else if (state.prepareTalk(contextFree = true)) state.resumeTalk()
+            else if (state.prepareTalk(contextFree = request.sourcePage == null)) state.resumeTalk()
         } catch (error: Exception) {
             error.rethrowCancellation()
             state.finishTalkWithError("Tap Talk to start listening again.")

@@ -16,8 +16,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -71,8 +73,7 @@ internal fun TalkPanel(
     HoldAppBusy("Talk")
     val st = api.itemTextState
     LaunchedEffect(Unit) {
-        st.loadGlobal()
-        MuxVoices.refresh()
+        st.prepareTalkAudio()
     }
     LaunchedEffect(st.activeModel) {
         st.liveTranscriber.warmUp()
@@ -99,7 +100,8 @@ internal fun TalkPanel(
     }
     var synthetic by remember { mutableStateOf<String?>(null) }
     var session by remember { mutableStateOf<VoiceSession?>(null) }
-    var initialCapture by remember { mutableStateOf(false) }
+    var tapToSend by remember { mutableStateOf(false) }
+    var reportInitialCaptureFailure by remember { mutableStateOf(false) }
     var splice by remember { mutableStateOf<DraftSplice?>(null) }
     var busy by remember { mutableStateOf(false) }
     var finalizing by remember { mutableStateOf(false) }
@@ -180,16 +182,17 @@ internal fun TalkPanel(
 
     fun handleClosedCapture(capture: VoiceSession) {
         val failure = capture.error
-        val listenImmediately = initialCapture
+        val reportFailure = reportInitialCaptureFailure
         notice = failure
         session = null
-        initialCapture = false
+        tapToSend = false
+        reportInitialCaptureFailure = false
         splice = null
-        if (listenImmediately && failure != null) onInitialCaptureFailure(failure)
+        if (reportFailure && failure != null) onInitialCaptureFailure(failure)
     }
 
-    fun start(listenImmediately: Boolean = false) {
-        if (busy || session != null) return
+    fun start(tapToFinish: Boolean = false, initial: Boolean = false): VoiceSession? {
+        if (busy || session != null) return null
         // A new press gives up a failed release.
         failed?.let { it.session.close(); failed = null }
         reader?.stop()
@@ -199,28 +202,41 @@ internal fun TalkPanel(
         recordingMode = current.sends
         val format = (sendability as? VoiceSendability.Yes)?.format.takeUnless { recordingMode == TalkSends.Text }
         val s = VoiceSession(recorder, sendability, Long.MAX_VALUE, st.liveTranscriber, scope,
-            talk = true, captureFormat = format, onlyWhenIdle = listenImmediately)
-        initialCapture = listenImmediately
+            talk = true, captureFormat = format, onlyWhenIdle = tapToFinish)
+        tapToSend = tapToFinish
+        reportInitialCaptureFailure = initial
         splice = host?.let { DraftSplice(it.draft(), it.cursor()) }
         session = s
         s.start()
         if (s.phase == VoicePhase.Closed) handleClosedCapture(s)
+        return session
     }
 
     LaunchedEffect(session?.phase) {
         session?.takeIf { it.phase == VoicePhase.Closed }?.let(::handleClosedCapture)
     }
     LaunchedEffect(listenOnEntry) {
-        if (listenOnEntry && consumeListeningRequest()) start(listenImmediately = true)
+        if (listenOnEntry && consumeListeningRequest()) start(tapToFinish = true, initial = true)
     }
 
     fun cancel(reason: String?) {
         val s = session ?: return
         s.close()
         session = null
-        initialCapture = false
+        tapToSend = false
+        reportInitialCaptureFailure = false
         splice = null
         notice = reason
+    }
+
+    fun canRestart() = !busy && session?.let {
+        it.phase == VoicePhase.Recording || it.phase == VoicePhase.Stopped
+    } == true
+
+    fun restart() {
+        if (!canRestart()) return
+        cancel(null)
+        start(tapToFinish = true)
     }
 
     fun textSender(draft: DraftSplice?): suspend (String) -> String? = { text ->
@@ -280,10 +296,11 @@ internal fun TalkPanel(
         val s = session ?: return
         if (busy) return
         if (s.phase == VoicePhase.Starting) return cancel(null)
-        if (!initialCapture && current.press == TalkPress.Hold && s.elapsedMs < 500 && recorder.elapsedMs < 500 && s.captureError == null) {
+        if (!tapToSend && current.press == TalkPress.Hold && s.elapsedMs < 500 && recorder.elapsedMs < 500 && s.captureError == null) {
             return cancel("Hold to talk")
         }
-        initialCapture = false
+        tapToSend = false
+        reportInitialCaptureFailure = false
         finish(s)
     }
 
@@ -304,24 +321,36 @@ internal fun TalkPanel(
     fun toggle() { if (session == null) start() else release() }
 
     HeadsetTalkButton(settings.headset) { toggle() }
-    // The gesture detector outlives recompositions; it calls the latest handlers.
-    val onDown by rememberUpdatedState<() -> Unit>({ start() })
-    val onUp by rememberUpdatedState<() -> Unit>({ release() })
-    val onCancel by rememberUpdatedState<() -> Unit>({ if (!busy) cancel("Cancelled") })
+    // A hold owns only its original take, even if Restart replaces it before the finger lifts.
+    val onDown by rememberUpdatedState<() -> VoiceSession?>({ start() })
+    val onUp by rememberUpdatedState<(VoiceSession) -> Unit>({ if (session === it) release() })
+    val onCancel by rememberUpdatedState<(VoiceSession) -> Unit>({ if (!busy && session === it) cancel("Cancelled") })
     val onTap by rememberUpdatedState<() -> Unit>({ toggle() })
 
     val colors = MaterialTheme.colorScheme
     val active = listening != null
-    val press = if (initialCapture) TalkPress.Tap else settings.press
+    val press = if (tapToSend) TalkPress.Tap else settings.press
+    var more by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { exit() }, modifier = Modifier.size(40.dp)) {
-                Icon(Glyphs.Talk, contentDescription = "Leave Talk mode", modifier = Modifier.size(22.dp), tint = colors.primary)
+            Text("Talk mode", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            FilledTonalButton(onClick = { exit() }) { Text("Exit Talk") }
+            Box {
+                MoreIconButton(onClick = { more = true }, description = "Talk options")
+                DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
+                    DropdownMenuItem(text = { Text("Talk settings") }, onClick = {
+                        more = false
+                        onSettings()
+                    })
+                }
             }
-            Text("Talk mode", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
-            if (initialCapture && active) TextButton(onClick = { cancel("Cancelled") }) { Text("Cancel recording") }
-            if (speaking) TextButton(onClick = { reader?.stop() ?: output.stop() }) { Text("Stop speaking") }
-            TextButton(onClick = onSettings) { Text("Talk settings") }
+        }
+        if (!busy && (active || speaking)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                if (canRestart()) TextButton(onClick = ::restart) { Text("Restart listening") }
+                if (active && press == TalkPress.Tap) TextButton(onClick = { cancel("Cancelled") }) { Text("Cancel recording") }
+                if (speaking) TextButton(onClick = { reader?.stop() ?: output.stop() }) { Text("Stop speaking") }
+            }
         }
         val settling = session ?: failed?.session
         if (busy && finalizing && settling != null) {
@@ -359,12 +388,13 @@ internal fun TalkPanel(
                     awaitEachGesture {
                         val down = awaitFirstDown()
                         if (press == TalkPress.Hold) {
-                            onDown()
+                            val take = onDown()
                             val up = waitForUpOrCancellation()
+                            if (take == null) return@awaitEachGesture
                             // Lifting outside the button, or a cancelled gesture, sends nothing.
                             if (up == null || up.position.x !in 0f..size.width.toFloat() || up.position.y !in 0f..size.height.toFloat()) {
-                                onCancel()
-                            } else onUp()
+                                onCancel(take)
+                            } else onUp(take)
                         } else {
                             down.consume()
                             if (waitForUpOrCancellation() != null) onTap()

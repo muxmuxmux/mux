@@ -69,7 +69,7 @@ func (p muxAIPageReference) validate() error {
 		return invalid
 	}
 	isGroup := p.Page == "group_chat" || p.Page == "group_profile"
-	if !isGroup && (p.GroupID != 0 || len(p.ConversationIDs) != 0) {
+	if !isGroup && p.GroupID != 0 || !isGroup && p.Page != "person_chat" && len(p.ConversationIDs) != 0 {
 		return invalid
 	}
 	mapPlace := p.PlaceID != "" || p.PlaceLabel != "" || p.Latitude != nil || p.Longitude != nil
@@ -90,13 +90,6 @@ func (p muxAIPageReference) validate() error {
 			p.ConversationID != 0 || p.ItemID != 0 || p.PersonID != 0 {
 			return invalid
 		}
-		seen := map[int64]bool{}
-		for _, id := range p.ConversationIDs {
-			if id <= 0 || seen[id] {
-				return invalid
-			}
-			seen[id] = true
-		}
 	case "person_chat", "person_profile", "calendar", "map":
 		if p.ConversationID != 0 || p.ItemID != 0 || (p.PersonID != 0 && p.Page == "calendar") ||
 			(p.PersonID == 0 && (p.Page == "person_chat" || p.Page == "person_profile")) {
@@ -104,6 +97,16 @@ func (p muxAIPageReference) validate() error {
 		}
 	default:
 		return invalid
+	}
+	if len(p.ConversationIDs) > muxAIPageGroupLimit {
+		return invalid
+	}
+	seen := map[int64]bool{}
+	for _, id := range p.ConversationIDs {
+		if id <= 0 || seen[id] {
+			return invalid
+		}
+		seen[id] = true
 	}
 	if o := p.Occurrence; o != nil {
 		if p.EventID != 0 || o.Start == nil || o.AccountID == "" || o.CalendarID == "" || o.EventID == "" ||
@@ -203,6 +206,13 @@ func (c *Core) resolveMuxAIPage(ctx context.Context, profile string, page muxAIP
 			attachment.identity.person = person.Anchor
 			data["person_id"] = idStr(page.PersonID)
 			data["person_name"], _ = clip(view.Title, 240)
+			if page.Page == "person_chat" && len(page.ConversationIDs) > 0 {
+				thread, err := c.muxAIPagePersonChat(ctx, members, profile, page, data)
+				if err != nil {
+					return attachment, err
+				}
+				attachment.identity.conversation = thread
+			}
 		}
 	}
 	if page.Page == "map" {
@@ -367,6 +377,36 @@ func (c *Core) muxAIPageGroup(ctx context.Context, members *store.Membership, pr
 	return strings.Join(native, "."), nil
 }
 
+func (c *Core) muxAIPagePersonChat(ctx context.Context, members *store.Membership, profile string, page muxAIPageReference, data map[string]any) (string, error) {
+	var visible []map[string]string
+	var identities []string
+	for _, id := range page.ConversationIDs {
+		cv, err := c.reads.GetConversation(ctx, id)
+		if err != nil {
+			return "", err
+		}
+		if cv == nil || cv.ThreadKind != "person" || cv.ThreadPersonID == nil || *cv.ThreadPersonID != page.PersonID {
+			return "", errMuxAIPageUnavailable
+		}
+		identity, err := muxAIInstructionConversationIdentity(ctx, c.reads, members, profile, cv)
+		if err != nil {
+			return "", err
+		}
+		if identity == "" {
+			continue
+		}
+		title, _ := clip(cv.Title, 120)
+		visible = append(visible, map[string]string{"chat_id": idStr(id), "title": title,
+			"source_account_id": cv.AccountID, "network_id": cv.Network})
+		identities = append(identities, identity)
+	}
+	if len(visible) == 0 {
+		return "", errMuxAIPageUnavailable
+	}
+	data["visible_chats"] = visible
+	return strings.Join(identities, "."), nil
+}
+
 func (c *Core) handleMuxAIAskFromPage(ctx context.Context, raw json.RawMessage) (any, error) {
 	if len(raw) > (muxAIMapImageLimit+2)/3*4+(64<<10) {
 		return nil, errors.New("the Mux AI page attachment is too large")
@@ -461,6 +501,14 @@ func (c *Core) handleMuxAIAskFromPage(ctx context.Context, raw json.RawMessage) 
 					Trust: muxai.TrustQuotedData, Attachment: image})
 			}
 			return items, nil
+		}
+		switch page.Page {
+		case "chat", "email":
+			c.bindMuxAIConversationInstructions(turn, []int64{page.ConversationID}, muxAIConversationInstructionTarget{}, false)
+		case "group_chat", "group_profile":
+			c.bindMuxAIConversationInstructions(turn, page.ConversationIDs, muxAIConversationInstructionTarget{GroupID: page.GroupID}, false)
+		case "person_chat":
+			c.bindMuxAIConversationInstructions(turn, page.ConversationIDs, muxAIConversationInstructionTarget{PersonID: page.PersonID}, false)
 		}
 	})
 	if err != nil {

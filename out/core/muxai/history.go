@@ -67,6 +67,16 @@ type History struct {
 	BlobURI func(hash string) string
 	mu      sync.Mutex
 	now     func() time.Time
+
+	base        *History
+	browserTurn string
+}
+
+// PublicBrowserTurn writes into the same visible chat while keeping the turn's history
+// out of every other model turn. Inserts still share the original history's writer.
+func (h *History) PublicBrowserTurn(turnID string) *History {
+	return &History{Store: h.Store, Sink: h.Sink, ConvID: h.ConvID, BlobURI: h.BlobURI,
+		base: h, browserTurn: turnID}
 }
 
 // EnsureHost creates the mux assistant account row and its conversation when missing and returns the
@@ -125,7 +135,7 @@ func (h *History) Items(ctx context.Context) ([]Item, error) {
 			return nil, err
 		}
 		var p payload
-		if json.Unmarshal(raw, &p) != nil || p.MuxAI.Kind == "" {
+		if json.Unmarshal(raw, &p) != nil || p.MuxAI.Kind == "" || p.MuxAI.BrowserTurn != h.browserTurn {
 			continue
 		}
 		p.MuxAI.TS = ts
@@ -159,6 +169,10 @@ func (h *History) Append(ctx context.Context, it Item) error {
 }
 
 func (h *History) insert(ctx context.Context, it Item, notify bool) (*store.Item, error) {
+	if h.base != nil {
+		it.BrowserTurn = h.browserTurn
+		return h.base.insert(ctx, it, notify)
+	}
 	if h.ConvID == 0 {
 		return nil, errors.New("the mux assistant conversation is missing")
 	}
@@ -347,7 +361,7 @@ func (h *History) Stats(ctx context.Context) (Stats, error) {
 		}
 	}
 	for _, e := range items[start:] {
-		if (e.it.Kind == KindUser || e.it.Kind == KindAssistant) && !e.it.Hidden {
+		if (e.it.Kind == KindUser || e.it.Kind == KindAssistant) && !e.it.Hidden && e.it.BrowserTurn == "" {
 			st.MessagesAfterSummary++
 		}
 	}

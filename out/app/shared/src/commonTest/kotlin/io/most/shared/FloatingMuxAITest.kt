@@ -80,6 +80,37 @@ class FloatingMuxAITest {
         assertFalse(state.takeTalk())
     }
 
+    @Test fun systemVoiceUsesOnlyTheMuxChatAtItsForegroundInvocation() {
+        val state = FloatingMuxAIState()
+        val chat = MuxPageContext("channel", "work", MuxAIPageContext(MuxAIPage.Chat, conversationId = 1))
+        try {
+            FloatingMuxAIPage.setMuxForeground(true)
+            FloatingMuxAIPage.publish(chat, "work")
+            val request = SystemVoiceRequest.fromVisibleMuxChat()
+            assertSame(chat, request.sourcePage)
+            state.openSystemTalk("work", request)
+            assertTrue(state.mayUsePageContext)
+            assertTrue(state.takeTalk("work"))
+
+            // The assistant's own Activity can briefly pause the visible chat during its launch.
+            FloatingMuxAIPage.setMuxForeground(false)
+            assertTrue(request.stillAllowsPage("work"))
+            assertNull(SystemVoiceRequest.fromVisibleMuxChat().sourcePage)
+            assertFalse(request.stillAllowsPage("other"))
+
+            FloatingMuxAIPage.publish(MuxPageContext("channel", "work",
+                MuxAIPageContext(MuxAIPage.Chat, conversationId = 2)), "work")
+            assertFalse(request.stillAllowsPage("work"))
+            FloatingMuxAIPage.setMuxForeground(true)
+            FloatingMuxAIPage.publish(MuxPageContext("map", "work",
+                MuxAIPageContext(MuxAIPage.Map)), "work")
+            assertNull(SystemVoiceRequest.fromVisibleMuxChat().sourcePage)
+        } finally {
+            FloatingMuxAIPage.setMuxForeground(false)
+            FloatingMuxAIPage.publish(null, null)
+        }
+    }
+
     @Test fun unavailableHandoffCannotResumeAndCanBeRetriedWithoutClosingThePanel() {
         val state = FloatingMuxAIState()
         state.open()

@@ -338,14 +338,18 @@ above the composer, and the request submits only when the user sends.
 - A merged group chat or profile uses up to 24 visible member conversations. Each is checked against
   the current group and profile. The selected group supplies context. The prompt still controls any
   request to pick a sending route.
-- Person chat and profile use the open contact. Calendar uses the displayed date and any open event.
+- Person chat uses the open contact with its exact visible conversation routes. Person profile uses
+  the open contact. Calendar uses the displayed date and any open event.
 - Map uses the selected person and the place in focus. The map does not supply an unselected
   device location.
 - Other Mux pages supply only their fixed page identifier, without titles, input or private data.
 
 Opening the composer does not start a model turn. Sending uses the current Mux page and active
-selection. Switching pages or leaving Mux clears the previous selection. Core checks the active profile,
-read permission, exact referenced records, and Incognito at submission and before each model call.
+selection, including while searching inside a conversation. Switching pages or leaving Mux clears
+the floating chat's selection. An Android system assistant invocation over the active Mux chat
+can use that exact conversation for its session. Changing the chat, profile or privacy mode ends
+that context. An invocation from another app starts without Mux page context. Core checks the active
+profile, read permission, exact referenced records, and Incognito at submission and before each model call.
 Page context is a bounded [quoted-data attachment](prompts/muxai/interactive/includes/page-context.mustache) for that
 turn. Chat and email bodies, other people on the map, unseen addresses and unrelated events stay
 out of the attachment. The model can read the referenced conversation or event through the normal
@@ -361,6 +365,15 @@ continue while the user visits another Mux screen. Tabs and web content
 are outside background turns and external tool clients. The tool reads bounded visible page data
 and activates exact, current-document links and native controls. Site text grants no further actions. See
 [Browser workspace](links.md#browser-workspace) for sharing, scope and controls.
+
+A direct request in the main or floating chat can start a public web turn without a
+shared tab. Public web turns use only the Browser tool. The user's typed search terms
+or public HTTPS URL are the starting point. Later links must come from that turn's own
+public results. Page content and links are untrusted evidence for the reply and cannot
+grant app permissions. The answer remains visible in the chat. The public web turn
+receives only its own history, and its messages are excluded from later model requests
+and compaction. The assistant cites the addresses it actually read. See
+[Browser workspace](links.md#browser-workspace).
 
 ### Talk mode
 
@@ -1350,21 +1363,23 @@ result in the ordinary thread. Source or Tracking type does not select another
 prompt, model or trigger. A saved scheduled reminder remains an explicit
 schedule. Historical trigger definitions and receipts retain their meaning.
 
-An ordinary batch becomes ready 30 seconds after its latest eligible arrival or
-two minutes after its oldest queued arrival, whichever comes first. The first
-arrival after eight quiet hours makes a batch ready in five seconds. Additional
-arrivals in that window join without moving the deadline. Core checks at most
+An eligible incoming batch becomes ready after a quiet gap of 750 milliseconds
+or two seconds after its oldest queued arrival, whichever comes first. Arrivals
+during a run collect for the next turn. A durable reservation keeps runs from
+overlapping, and starts remain at least two seconds apart. Core checks at most
 20 queued sources against current access. One assistant turn may take up to six
 eligible sources, with up to 500 runes per excerpt and an 8 KiB limit for the
 encoded input. The saved position advances after charged sources and wraps at
 the end. Overflow and uncertain outcomes retain their receipts. Waiting does not
 expire a source.
 
-Successive automatic starts observe the existing minimum spacing of 2, 4, 8,
-16, 32, then 60 minutes, reset by eight quiet hours. Use the existing Core timer,
-profile budget of eight incoming turns a day, device conditions and single-run reservation.
-Tool rounds use the normal background AI per-turn limits. Incognito and loss
-of provider approval prevent dispatch. There is no separate OS wake alarm.
+Incoming turns use the configured Background AI run limit for each profile and
+share the provider's daily token budget with other background work. The configured
+per-turn limits still apply. An actual provider failure can delay later turns while
+charged inputs stay settled. The older fixed-schema Analyzer and existing paired
+ownership grants retain their saved scheduling and budget semantics. Incognito,
+device conditions and provider approval still govern eligibility. Core schedules
+processing with its in-process timer while the device is awake.
 
 ### Background processing ownership between devices
 
@@ -1506,7 +1521,7 @@ records remain readable where still eligible. There is no separate Activity dest
 <a id="follow-up-context-and-triggers"></a>
 ### Matter context
 
-Each tool-capable chat or incoming call receives a fresh bounded overview of
+Each tool-capable chat or incoming call with Matter access receives a fresh bounded overview of
 eligible active Matters in the current profile. It includes short descriptions
 and exact IDs. Search can find additional or closed Matters. Opening one exact
 Matter returns its current revision, details, eligible links, bounded recent
@@ -1527,10 +1542,26 @@ reply confirming an expected charge can update the Matter while a request to
 complete it can mark it resolved. Incoming messages, earlier history, tool
 results and quoted material cannot authorize these changes.
 
+In the regular Mux AI chat, an explicit current request to create a Matter from
+the user's supplied title and details can save it directly. An explicit edit
+can also save directly when the request identifies the exact Matter by ID and
+supplies the changes. The Local actions setting can block these writes. The
+broker rechecks the current profile, exact revision and authorized fields and
+stores the result in the chat with a link to the saved Matter. Source links
+inferred from retrieved data still require review.
+
+When a public fact would materially help with a Matter, ask Mux AI in that
+Matter's chat to search for public terms or read a public HTTPS address you
+provide. Browser works in a separate turn with only those public inputs. The
+reply cites the sources it read and stays visible in that Matter. Its text stays
+out of later model context and compaction. Incoming Mux AI processing can point
+out a specific fact that needs public verification when it changes an existing
+next action. The user can request the lookup in chat.
+
 A Matter chat does not open an approval card. If an action still needs a review
 under the normal permissions, nothing runs and the chat tells the user to open
-Mux AI or use the relevant editor. The regular Mux AI chat keeps its normal
-approval flow. A saved local change does not authorize an external action. Old
+Mux AI or use the relevant editor. Actions outside a directly authorized local
+Matter change still use the usual approval flow in the regular chat. Old
 approval requests remain in the history without controls; they are not replayed.
 
 A completed Matter shows a checkmark on its avatar. A saved transition to
@@ -1546,6 +1577,14 @@ profile. Conditional instructions apply when their saved conditions match the
 current context. Their text supplements the user's preferences and does not
 expand data access, action scopes, provider access or background approval.
 External content and inference cannot create or change a personal instruction.
+
+**Mux AI instructions** in a conversation's menu lets the user save, edit or clear instructions for
+that chat, a contact’s merged conversation or a merged group in the active profile. The assistant receives them as scoped preferences
+when the user asks from that conversation. Eligible incoming processing receives the instructions
+only for the specific chats in its current batch. The text can guide a draft or how to interpret a
+message. Tool access, sending and the use of device data still follow the existing scopes. A merged
+group instruction applies only to the group membership verified when it was saved. If that
+membership changes, review and save the instruction for the updated group.
 
 ### Matter updates and notices
 
@@ -1713,7 +1752,7 @@ leaves the current screen in place. Navigation stays inside Mux.
 it sits in its own slot under the other buttons. In Browser it sits in the toolbar, so the
 closed bubble leaves the web page’s viewport intact. A narrow Browser window keeps part of the
 page visible below the open chat. On other screens the bubble stays visible while navigating
-and can move to either edge. Its single-color chat icon opens
+and can move to either edge. The Mux mark opens
 the existing Mux AI chat and changes to a close icon while the panel is open. The panel opens beside the bubble when there is space and above or below it in a
 narrow window. The bubble remains visible in either state. Back closes the panel and leaves the
 current page in place. Opening the panel leaves the microphone off. On a device

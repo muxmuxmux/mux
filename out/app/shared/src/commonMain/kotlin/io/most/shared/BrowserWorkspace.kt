@@ -48,7 +48,8 @@ private data class BrowserSnapshot(
 
 private data class BrowserShare(val tab: BrowserTab, val origin: String)
 
-internal class BrowserWorkspace(private val factory: (() -> BrowserEngine)?) {
+internal class BrowserWorkspace(factory: (() -> BrowserEngine)?) {
+    var engineFactory by mutableStateOf(factory)
     var tabs by mutableStateOf<List<BrowserTab>>(emptyList())
         private set
     var selected by mutableStateOf<BrowserTab?>(null)
@@ -62,11 +63,16 @@ internal class BrowserWorkspace(private val factory: (() -> BrowserEngine)?) {
     private var snapshot: BrowserSnapshot? = null
     var workingTurn by mutableStateOf<String?>(null)
         private set
+    var publicTab by mutableStateOf<BrowserTab?>(null)
+        private set
+    var publicTurn by mutableStateOf<String?>(null)
+        private set
+    private var dismissedPublicTurn: String? = null
     private var nextTab = 0L
     private var nextSnapshot = 0L
 
-    val supported get() = factory != null
-    val canAddTab get() = supported && tabs.size < MaxBrowserTabs
+    val supported get() = engineFactory != null
+    val canAddTab get() = supported && tabs.count { it != publicTab } < MaxBrowserTabs
     val sharing get() = share != null
     val sharedTab get() = share?.tab
     val sharingReady get() = sharing && registeredShareRevision == sharingRevision
@@ -77,17 +83,46 @@ internal class BrowserWorkspace(private val factory: (() -> BrowserEngine)?) {
 
     fun addTab(): BrowserTab? {
         if (!canAddTab) return null
-        val engine = try {
-            factory?.invoke() ?: return null
-        } catch (e: Exception) {
-            e.rethrowCancellation()
-            status = "Couldn’t open an isolated browser tab."
-            return null
-        }
+        val engine = createEngine() ?: return null
         val tab = BrowserTab("tab${++nextTab}", engine)
         tabs = tabs + tab
         select(tab)
         return tab
+    }
+
+    private fun createEngine(): BrowserEngine? = try {
+        engineFactory?.invoke()
+    } catch (e: Exception) {
+        e.rethrowCancellation()
+        status = "Couldn’t open an isolated browser tab."
+        null
+    }
+
+    fun showPublicPage(turnId: String, page: BrowserPublicPage) {
+        if (turnId == dismissedPublicTurn || browserAddress(page.url) == null) return
+        val tab = publicTab ?: BrowserTab("tab${++nextTab}", BrowserPublicSnapshot()).also {
+            publicTab = it
+            tabs = tabs + it
+            if (selected == null) select(it)
+        }
+        val snapshot = tab.engine as BrowserPublicSnapshot
+        if (publicTurn != turnId) snapshot.clearActivity()
+        publicTurn = turnId
+        snapshot.show(page)
+    }
+
+    fun takeOverPublicTab(tab: BrowserTab, source: String, turn: String?): Boolean {
+        if (publicTab != tab || tab.page.url != source || (publicTurn != null && publicTurn != turn)) return false
+        val live = BrowserTab(tab.id, createEngine() ?: return false)
+        val index = tabs.indexOf(tab)
+        if (index < 0) return false
+        dismissedPublicTurn = turn
+        publicTab = null
+        publicTurn = null
+        tabs = tabs.toMutableList().also { it[index] = live }
+        if (selected == tab) selected = live
+        tab.engine.close()
+        return go(live, source)
     }
 
     fun select(tab: BrowserTab) {
@@ -100,6 +135,11 @@ internal class BrowserWorkspace(private val factory: (() -> BrowserEngine)?) {
         val index = tabs.indexOf(tab)
         if (index < 0) return
         if (sharedTab == tab) stopSharing()
+        if (publicTab == tab) {
+            dismissedPublicTurn = publicTurn
+            publicTurn = null
+            publicTab = null
+        }
         tabs = tabs - tab
         if (selected == tab) selected = tabs.getOrNull(index.coerceAtMost(tabs.lastIndex).coerceAtLeast(0))
         tab.engine.close()
@@ -112,7 +152,7 @@ internal class BrowserWorkspace(private val factory: (() -> BrowserEngine)?) {
     }
 
     fun go(tab: BrowserTab, text: String): Boolean {
-        if (tab !in tabs) return false
+        if (tab !in tabs || tab.engine is BrowserPublicSnapshot) return false
         val url = browserAddress(text)
         if (url == null) {
             status = "Enter an ordinary HTTPS web address."
@@ -126,6 +166,7 @@ internal class BrowserWorkspace(private val factory: (() -> BrowserEngine)?) {
 
     fun shareSelected(): Boolean {
         val tab = selected ?: return false
+        if (tab.engine is BrowserPublicSnapshot) return false
         val origin = browserOrigin(tab.page.url) ?: return false
         if (tab.page.loading || tab.page.error != null) return false
         val next = BrowserShare(tab, origin)
@@ -162,6 +203,13 @@ internal class BrowserWorkspace(private val factory: (() -> BrowserEngine)?) {
     }
 
     fun finishTurn(turnId: String) {
+        if (publicTurn == turnId) {
+            publicTurn = null
+            (publicTab?.engine as? BrowserPublicSnapshot)?.let {
+                val page = it.page.value
+                if (page.loading) it.show(BrowserPublicPage(page.url, page.title, error = "Browsing stopped."))
+            }
+        }
         if (workingTurn != turnId) return
         workingTurn = null
         snapshot = null
@@ -177,6 +225,8 @@ internal class BrowserWorkspace(private val factory: (() -> BrowserEngine)?) {
         val remaining = tabs
         tabs = emptyList()
         selected = null
+        publicTurn = null
+        publicTab = null
         remaining.forEach { it.engine.close() }
     }
 

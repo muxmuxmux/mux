@@ -21,6 +21,8 @@ class AnalyzerSettingsTest {
         assertEquals("Paused in Incognito", ready.copy(reason = "incognito").label)
         assertEquals("Waiting for suitable device conditions", ready.copy(reason = "host_ineligible").label)
         assertEquals("Daily call limit reached", ready.copy(reason = "eligible", callsToday = 8).label)
+        assertEquals("Ready for incoming items", ready.copy(reason = "eligible", callLimit = 0, callsToday = 24).label)
+        assertEquals("Waiting to retry the selected provider", ready.copy(reason = "provider_backoff").label)
         assertEquals("Approve the selected Mux AI provider to resume", ready.copy(enabled = false, reason = "provider_approval_required").label)
     }
 

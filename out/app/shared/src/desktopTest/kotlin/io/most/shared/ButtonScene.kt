@@ -33,7 +33,8 @@ internal class ButtonScene(private val owners: Set<SemanticsOwner>, private val 
     private fun nodes() = owners.asSequence().flatMap { it.rootSemanticsNode.nodes() }
 
     private fun SemanticsNode.says(text: String) =
-        config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == text }
+        config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == text } ||
+            text in config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
 
     fun shows(text: String): Boolean = nodes().any { it.says(text) }
 
@@ -47,6 +48,13 @@ internal class ButtonScene(private val owners: Set<SemanticsOwner>, private val 
     fun press(label: String) {
         assertTrue(isOn(label), "$label is off")
         assertTrue(assertNotNull(button(label).config.getOrNull(SemanticsActions.OnClick)?.action).invoke())
+    }
+
+    fun longPress(label: String) {
+        val action = nodes().firstNotNullOfOrNull { node ->
+            node.config.getOrNull(SemanticsActions.OnLongClick)?.action?.takeIf { node.nodes().any { it.says(label) } }
+        }
+        assertTrue(assertNotNull(action, "Missing long press for $label").invoke())
     }
 }
 

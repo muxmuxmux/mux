@@ -14,6 +14,7 @@ import (
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
 
+	"most/core/appserver"
 	"most/core/localmx"
 	"most/core/networks"
 	"most/core/people"
@@ -212,6 +213,10 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		}
 		return result, nil
 
+	case appserver.InfoMethod:
+		return appserver.Info{ProtocolVersion: appserver.ProtocolVersion, CoreVersion: Version,
+			Capabilities: []string{"events.live"}}, nil
+
 	case "core.info":
 		c.mu.Lock()
 		ready := c.ready
@@ -251,11 +256,17 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 	case "muxai.ask_from_page":
 		return c.handleMuxAIAskFromPage(ctx, params)
 
+	case "muxai.conversation_instructions.get", "muxai.conversation_instructions.set":
+		return c.handleMuxAIConversationInstruction(ctx, method, params)
+
 	case "muxai.take_navigation":
 		return c.takeMuxAINavigation(ctx, params)
 
 	case "muxai.browser_access":
 		return c.setMuxAIBrowserAccess(ctx, params)
+
+	case "muxai.browser_public_stop":
+		return c.stopPublicBrowser(ctx, params)
 
 	case "muxai.browser_take", "muxai.browser_complete":
 		return c.handleMuxAIBrowserReply(ctx, method, params)

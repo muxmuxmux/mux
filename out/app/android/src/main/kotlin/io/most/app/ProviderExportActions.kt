@@ -9,6 +9,12 @@ internal class ProviderBrowserCopy(guide: AccountExportGuide) {
     val wrongAccount = "Sign in on the provider page with the linked ${guide.provider} account."
 }
 
+/** Saving also covers waiting for archive files. Only a confirmed request write blocks that phase. */
+internal fun providerImportFallbackAvailable(
+    phase: ExportRunPhase, requestInProgress: Boolean, browserReading: Boolean, localReading: Boolean,
+): Boolean = !browserReading && !localReading && phase != ExportRunPhase.Running &&
+    (phase != ExportRunPhase.Saving || !requestInProgress)
+
 /** Presentation gates only. Enabled actions still require fresh account/export authorization. */
 internal enum class ProviderActionAccount { Verified, SignedOut, WrongAccount, Verifying }
 internal enum class ProviderActionPrompt { None, Password, Security }

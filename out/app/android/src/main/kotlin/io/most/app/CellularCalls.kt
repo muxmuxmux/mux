@@ -31,9 +31,13 @@ import io.most.shared.speakerToggleTarget
 import io.most.shared.CallPhase
 import io.most.shared.CallUi
 import io.most.shared.InCallUi
+import io.most.shared.EndedCallUi
+import io.most.shared.clearEndedCall
+import io.most.shared.keepEndedCallOpen
 import io.most.shared.retainEndedCall
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import java.util.concurrent.ConcurrentHashMap
 
@@ -123,7 +127,6 @@ object CellularCalls {
             primary.details.can(Call.Details.CAPABILITY_MERGE_CONFERENCE))
         val canSwap = (other != null && other.stateCompat() == Call.STATE_HOLDING) ||
             primary?.details?.can(Call.Details.CAPABILITY_SWAP_CONFERENCE) == true
-        val previous = _ui.value
         val now = SystemClock.elapsedRealtime()
         val next = InCallUi(
             primary = primary?.let(::toUi),
@@ -133,13 +136,19 @@ object CellularCalls {
             speakerReturnTo = speakerReturnTo,
             canMerge = canMerge,
             canSwap = canSwap,
-        ).retainEndedCall(previous, now)
-        _ui.value = next
-        next.ended?.takeIf { it != previous.ended }?.let { ended ->
-            main.postDelayed({
-                _ui.update { shown -> if (shown.ended == ended) shown.copy(ended = null) else shown }
-            }, ended.remainingMs(now))
+        )
+        val previous = _ui.getAndUpdate { next.retainEndedCall(it, now) }
+        _ui.value.ended?.takeIf { !it.keptOpen && it != previous.ended }?.let { ended ->
+            main.postDelayed({ dismissEndedCall(ended) }, ended.remainingMs(now))
         }
+    }
+
+    fun keepEndedCall(expected: EndedCallUi) {
+        _ui.update { it.keepEndedCallOpen(expected) }
+    }
+
+    fun dismissEndedCall(expected: EndedCallUi) {
+        _ui.update { it.clearEndedCall(expected) }
     }
 
     @Suppress("DEPRECATION")

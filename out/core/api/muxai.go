@@ -69,6 +69,7 @@ type muxAIRun struct {
 	navigationUsed bool
 	browserEpoch   uint64
 	browserIntent  muxAIBrowserIntent
+	publicBrowser  *publicBrowserTurn
 	browserClicked bool
 }
 
@@ -520,18 +521,25 @@ func (c *Core) startMuxAIWithContext(session muxai.Session, profileID, text stri
 	if localText && !c.muxAIGraniteInstalled() {
 		return "", "", errMuxAIGraniteDownloadRequired
 	}
-	_, matterThread := session.(*followupTurnSession)
+	matter, matterThread := session.(*followupTurnSession)
 	if localText && matterThread {
 		return "", "", errors.New("Granite supports plain text chat. Follow-up chat tools are unavailable with this provider")
 	}
 	history, ordinaryChat := session.(*muxai.History)
 	var browserIntent muxAIBrowserIntent
-	if ordinaryChat && !readOnly && pageID == "browser" {
-		browserIntent = parseMuxAIBrowserIntent(text)
+	var publicBrowser *publicBrowserTurn
+	if (ordinaryChat || matterThread) && !readOnly {
+		typedIntent := parseMuxAIBrowserIntent(text)
+		if ordinaryChat && pageID == "browser" {
+			browserIntent = typedIntent
+		}
+		publicBrowser = parsePublicBrowserIntent(text, typedIntent)
+		if publicBrowser != nil {
+			publicBrowser.matter = matter
+		}
 	}
-	browserTurn := len(browserIntent.actions) > 0
-	if browserTurn && localText {
-		return "", "", errors.New("Choose a Mux AI provider that supports tools to control Browser.")
+	if publicBrowser != nil && !c.muxAINavigationAvailable(c.ctx, profileID) {
+		return "", "", errors.New("Public web browsing needs Mux in the foreground and Mux AI read access.")
 	}
 	navigation := ordinaryChat && !readOnly && !localText && muxAIDirectNavigation(text) &&
 		c.muxAINavigationAvailable(c.ctx, profileID)
@@ -541,7 +549,19 @@ func (c *Core) startMuxAIWithContext(session muxai.Session, profileID, text stri
 		s.mu.Unlock()
 		return "", "", errors.New("mux is still replying; stop it or wait")
 	}
-	if browserTurn && s.browser.profile != profileID {
+	// A shared tab keeps its direct navigation behavior. An explicit public search
+	// always starts from the user's query in the public browsing mode.
+	if publicBrowser != nil && publicBrowser.action == "open_web" &&
+		browserIntent.actions["navigate"] && s.browser.profile == profileID {
+		publicBrowser = nil
+	}
+	sharedBrowser := publicBrowser == nil && len(browserIntent.actions) > 0
+	browserTurn := sharedBrowser || publicBrowser != nil
+	if browserTurn && localText {
+		s.mu.Unlock()
+		return "", "", errors.New("Choose a Mux AI provider that supports Browser tools.")
+	}
+	if sharedBrowser && s.browser.profile != profileID {
 		s.mu.Unlock()
 		return "", "", errors.New("Share the active Browser tab and wait for sharing to be ready, then send again.")
 	}
@@ -551,9 +571,13 @@ func (c *Core) startMuxAIWithContext(session muxai.Session, profileID, text stri
 	if navigation {
 		run.navigation = muxAINavigationKey{TurnID: turnID, ProfileID: profileID, ConversationID: history.ConvID}
 	}
-	if browserTurn {
+	if sharedBrowser {
 		run.browserEpoch = s.browser.epoch
 		run.browserIntent = browserIntent
+	}
+	if publicBrowser != nil {
+		publicBrowser.profile = profileID
+		run.publicBrowser = publicBrowser
 	}
 	s.navigation = nil
 	s.running = run
@@ -563,12 +587,16 @@ func (c *Core) startMuxAIWithContext(session muxai.Session, profileID, text stri
 		c.endMuxAIRun(run)
 		return "", "", err
 	}
+	if publicBrowser != nil && ordinaryChat {
+		session = history.PublicBrowserTurn(turnID)
+	}
 	user := muxai.Item{ID: "u_" + newMuxAIRandom(), Kind: muxai.KindUser, Trust: muxai.TrustUserInstruction, Text: text}
 	if readOnly {
 		user.Trust = muxai.TrustQuotedData
 	}
 	if target, ok := session.(*followupTurnSession); ok {
 		target.turnID = turnID
+		target.browserOnly = publicBrowser != nil
 	}
 	if err := session.Append(c.ctx, user); err != nil {
 		c.endMuxAIRun(run)
@@ -641,17 +669,31 @@ func (c *Core) startMuxAIWithContext(session muxai.Session, profileID, text stri
 		turn.Registries = nil
 		turn.LoadAttachment = nil
 		turn.Eligible = func(it muxai.Item) bool { return !it.Hidden && it.Attachment == nil }
-	} else {
+	} else if publicBrowser == nil {
 		c.bindFollowupContext(turn)
 	}
-	if bindContext != nil {
-		bindContext(turn)
+	if publicBrowser != nil {
+		turn.PreserveContext = true
+		turn.LoadAttachment = nil
+		if matterThread {
+			turn.Instructions = muxAIMatterBrowserInstructions
+		}
+		turn.ValidateScope = func(ctx context.Context) error {
+			if !c.muxAINavigationAvailable(ctx, profileID) {
+				return errors.New("Public web access ended.")
+			}
+			return publicBrowser.checkMatter(ctx)
+		}
+	} else {
+		if bindContext != nil {
+			bindContext(turn)
+		}
+		var inputs []instructionInput
+		if !readOnly {
+			inputs = []instructionInput{{source: "chat", text: text}}
+		}
+		c.bindPersonalInstructions(turn, inputs)
 	}
-	var inputs []instructionInput
-	if !readOnly {
-		inputs = []instructionInput{{source: "chat", text: text}}
-	}
-	c.bindPersonalInstructions(turn, inputs)
 	c.wireMuxAIHooks(turn)
 	s.mu.Lock()
 	if s.egress == nil {

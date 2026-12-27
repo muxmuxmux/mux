@@ -600,25 +600,12 @@ type TimelineEntry struct {
 // PersonConversations lists the person thread's conversations (the person's 1:1 channels), most
 // recently active first, with the time the user last sent in each.
 func (s *Store) PersonConversations(ctx context.Context, personID int64) ([]*Conversation, map[int64]int64, error) {
-	rows, err := s.DB.QueryContext(ctx, conversationSelect+` WHERE c.thread_kind = 'person' AND c.thread_person_id = ? ORDER BY c.last_activity_ts DESC, c.id DESC`, personID)
+	convs, err := s.PersonSourceConversations(ctx, personID)
 	if err != nil {
 		return nil, nil, err
 	}
-	var convs []*Conversation
-	for rows.Next() {
-		c, err := scanConversation(rows)
-		if err != nil {
-			rows.Close()
-			return nil, nil, err
-		}
-		convs = append(convs, c)
-	}
-	rows.Close()
-	if err = rows.Err(); err != nil {
-		return nil, nil, err
-	}
 	lastSent := map[int64]int64{}
-	rows, err = s.DB.QueryContext(ctx, `
+	rows, err := s.DB.QueryContext(ctx, `
 		SELECT it.conversation_id, MAX(it.ts) FROM most_item it JOIN most_conversation c ON c.id = it.conversation_id
 		WHERE c.thread_kind = 'person' AND c.thread_person_id = ? AND it.from_me = 1 AND it.relation_type = ''
 		GROUP BY it.conversation_id`, personID)
@@ -634,6 +621,11 @@ func (s *Store) PersonConversations(ctx context.Context, personID int64) ([]*Con
 		lastSent[id] = ts
 	}
 	return convs, lastSent, rows.Err()
+}
+
+// PersonSourceConversations lists the exact member chats of a person's merged conversation.
+func (s *Store) PersonSourceConversations(ctx context.Context, personID int64) ([]*Conversation, error) {
+	return s.sourceConversations(ctx, `c.thread_kind = 'person' AND c.thread_person_id = ?`, personID)
 }
 
 // PersonGroups lists the group threads one of the person's identities takes part in: group chats
@@ -726,29 +718,16 @@ func (s *Store) personActivity(ctx context.Context, scope string, scopeArgs []an
 // with the time the user last sent in each: every member of a merged group, or the one group
 // conversation when id is not merged.
 func (s *Store) GroupConversations(ctx context.Context, id int64) ([]*Conversation, map[int64]int64, error) {
-	rows, err := s.DB.QueryContext(ctx, conversationSelect+`
-		WHERE c.id = ? OR c.thread_group_id = (SELECT thread_group_id FROM most_conversation WHERE id = ?)
-		ORDER BY c.last_activity_ts DESC, c.id DESC`, id, id)
-	if err != nil {
-		return nil, nil, err
-	}
-	var convs []*Conversation
-	var ids []any
-	for rows.Next() {
-		c, err := scanConversation(rows)
-		if err != nil {
-			rows.Close()
-			return nil, nil, err
-		}
-		convs = append(convs, c)
-		ids = append(ids, c.ID)
-	}
-	rows.Close()
-	if err = rows.Err(); err != nil || len(convs) == 0 {
+	convs, err := s.GroupSourceConversations(ctx, id)
+	if err != nil || len(convs) == 0 {
 		return convs, nil, err
 	}
+	ids := make([]any, 0, len(convs))
+	for _, c := range convs {
+		ids = append(ids, c.ID)
+	}
 	lastSent := map[int64]int64{}
-	rows, err = s.DB.QueryContext(ctx, `SELECT conversation_id, MAX(ts) FROM most_item
+	rows, err := s.DB.QueryContext(ctx, `SELECT conversation_id, MAX(ts) FROM most_item
 		WHERE from_me = 1 AND relation_type = '' AND conversation_id IN (`+placeholders(len(ids))+`) GROUP BY conversation_id`, ids...)
 	if err != nil {
 		return nil, nil, err
@@ -762,6 +741,28 @@ func (s *Store) GroupConversations(ctx context.Context, id int64) ([]*Conversati
 		lastSent[id] = ts
 	}
 	return convs, lastSent, rows.Err()
+}
+
+// GroupSourceConversations lists a group's exact routes without looking up sent-message times.
+func (s *Store) GroupSourceConversations(ctx context.Context, id int64) ([]*Conversation, error) {
+	return s.sourceConversations(ctx, `c.id = ? OR c.thread_group_id = (SELECT thread_group_id FROM most_conversation WHERE id = ?)`, id, id)
+}
+
+func (s *Store) sourceConversations(ctx context.Context, where string, args ...any) ([]*Conversation, error) {
+	rows, err := s.queryer().QueryContext(ctx, conversationSelect+` WHERE `+where+` ORDER BY c.last_activity_ts DESC, c.id DESC`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var convs []*Conversation
+	for rows.Next() {
+		c, err := scanConversation(rows)
+		if err != nil {
+			return nil, err
+		}
+		convs = append(convs, c)
+	}
+	return convs, rows.Err()
 }
 
 // GroupSuggestionRooms returns every native group room, including hidden leaves of linked groups.

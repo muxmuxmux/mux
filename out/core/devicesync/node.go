@@ -70,6 +70,7 @@ type Options[T any] struct {
 	LiveText          *LiveTextOptions[T]
 	Followups         *FollowupOptions
 	AnalyzerOwnership *AnalyzerOwnershipOptions
+	AccountHistory    func(context.Context, string, string, AccountHistoryQuery) (Batch[T], error)
 	// OwnDeviceChats receives certificate pins from committed combined pairing grants.
 	// It runs under the node lock and must only update in-memory state.
 	OwnDeviceChats func([]string)

@@ -35,6 +35,19 @@ class MetaArchivePartsTest {
         assertNotNull(verify(p.copy(parts = p.parts.map { it.copy(control = it.control.copy(disabled = true)) })))
     }
 
+    @Test fun approximateProviderSizeSurvivesSnapshotAndGesture() {
+        val original = page()
+        val file = original.parts.first().copy(total = 1, sizeLabel = "Less than 1 MB")
+        val p = original.copy(parts = listOf(file))
+        assertEquals(p, verify(p))
+        val encoded = MostJson.encodeToString(MetaArchivePartsPage.serializer(), p)
+        assertEquals(p, decodeMetaArchiveParts(JsonPrimitive(encoded).toString(), facebook, "Alice Example"))
+        assertEquals(p, decodeMetaArchivePartGesture(
+            """{"page":$encoded,"part_index":1}""", facebook, "Alice Example",
+        )?.page)
+        assertFalse(p.sameCollection(p.copy(parts = listOf(file.copy(sizeLabel = "1 MB")))))
+    }
+
     @Test fun observationRetainsOnlyACompleteExactProfileManifest() {
         fun encoded(observation: MetaArchivePartsObservation) = JsonPrimitive(
             MostJson.encodeToString(MetaArchivePartsObservation.serializer(), observation),
@@ -66,7 +79,7 @@ class MetaArchivePartsTest {
         assertNull(verify(p.copy(url = "https://accountscenter.facebook.com/unrelated/")))
         assertNull(verifiedMetaArchiveParts(p, AccountExportGuide.Instagram, "Alice Example"))
         assertNull(verifiedMetaArchiveParts(p, AccountExportGuide.LinkedIn, "Alice Example"))
-        for (size in listOf("unknown", "-1 GB", "1 GB remaining", "1.2 MB Download")) {
+        for (size in listOf("unknown", "-1 GB", "1 GB remaining", "1.2 MB Download", "Less than 1 MB remaining")) {
             assertNull(verify(p.copy(parts = p.parts.map { it.copy(sizeLabel = size) })))
         }
         assertNull(verify(p.copy(parts = p.parts.map { it.copy(control = it.control.copy(label = "Download all")) })))

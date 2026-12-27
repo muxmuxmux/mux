@@ -93,7 +93,8 @@ class MuxAIBrowserOffscreenTest {
         val profile = ProfileState(api, this)
         profile.load()
         val engine = BrowserDisclosureFixture()
-        val workspace = BrowserWorkspace { engine }
+        var engines = 0
+        val workspace = BrowserWorkspace { if (engines++ == 0) engine else BrowserDisclosureFixture() }
         val state = FloatingMuxAIState()
         val owners = mutableSetOf<SemanticsOwner>()
         val platform = object : PlatformContext by PlatformContext.Empty {
@@ -142,7 +143,10 @@ class MuxAIBrowserOffscreenTest {
                                 }) { modifier ->
                                     Box(modifier) {
                                         if (visible) BrowserScreen(workspace, active = true, onBack = { visible = false },
-                                            onShare = state::open, pageContent = { _, _ -> })
+                                            onShare = state::open,
+                                            onTakeOverPublic = { tab ->
+                                                assertTrue(workspace.takeOverPublicTab(tab, tab.page.url, workspace.publicTurn))
+                                            }, pageContent = { _, _ -> })
                                         else Text("Other Mux screen")
                                     }
                                 }
@@ -186,6 +190,52 @@ class MuxAIBrowserOffscreenTest {
                     frame()
                     assertEquals(2, replies.size)
                     assertEquals(listOf(true, false), enabled)
+                    state.collapse()
+                    assertTrue(wireEvents.tryEmit(buildJsonObject {
+                        put("type", "muxai.browser_public_page")
+                        put("profile_id", GlobalProfileId)
+                        put("turn_id", "turn_public")
+                        put("page", MostJson.encodeToJsonElement(BrowserPublicPage("https://example.net", "Public source",
+                            "Page text from a public snapshot", "open_web")))
+                    }))
+                    frame()
+                    val aiTab = assertNotNull(workspace.publicTab)
+                    assertEquals(original, workspace.selected)
+                    click("Mux AI is using Browser")
+                    assertEquals(aiTab, workspace.selected)
+                    val texts = nodes().flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty().asSequence() }
+                        .map { it.text }.toSet()
+                    assertTrue("Opened and read example.net" in texts)
+                    assertTrue("Page text from a public snapshot" in texts)
+                    click("Take over")
+                    assertEquals(aiTab.id, workspace.selected?.id)
+                    assertEquals(listOf(original, workspace.selected), workspace.tabs)
+                    assertFalse(workspace.sharing)
+                    fun emitMatterPage(text: String) = wireEvents.tryEmit(buildJsonObject {
+                        put("type", "muxai.browser_public_page")
+                        put("profile_id", GlobalProfileId)
+                        put("turn_id", "turn_matter")
+                        put("page", MostJson.encodeToJsonElement(BrowserPublicPage("https://example.net", "Public source", text, "open_web")))
+                    })
+                    fun emitMatterStage(profileId: String, state: String) = wireEvents.tryEmit(buildJsonObject {
+                        put("type", "followups.turn.stage")
+                        put("profile_id", profileId)
+                        put("turn_id", "turn_matter")
+                        put("state", state)
+                    })
+                    assertTrue(emitMatterPage("Matter source"))
+                    frame()
+                    val matterPage = assertNotNull(workspace.publicTab).engine as BrowserPublicSnapshot
+                    assertTrue(emitMatterStage(GlobalProfileId, "working"))
+                    assertTrue(emitMatterStage("other", "completed"))
+                    frame()
+                    assertEquals("turn_matter", workspace.publicTurn)
+                    assertTrue(emitMatterStage(GlobalProfileId, "completed"))
+                    frame()
+                    assertEquals(null, workspace.publicTurn)
+                    assertTrue(emitMatterPage("Late source"))
+                    frame()
+                    assertEquals("Matter source", matterPage.content.value)
                     FloatingMuxAIPage.setMuxForeground(false)
                     frame()
                     assertEquals(listOf(true, false), enabled)

@@ -604,38 +604,59 @@ func (s *SQLStore) ReserveRun(ctx context.Context, day, scope, key string, daily
 	if err != nil {
 		return "", err
 	}
-	defer func() {
-		if err != nil || reason != "" {
-			_ = tx.Rollback()
-		}
-	}()
-	var runs, used int
-	if err = tx.QueryRowContext(ctx, `SELECT runs FROM most_muxai_budget WHERE day = ? AND scope = ? AND key = ?`,
-		day, scope, key).Scan(&runs); err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return "", err
+	defer tx.Rollback()
+	reason, err = ReserveRunIn(ctx, tx, RunBudgetRequest{Day: day, Scope: scope, Key: key, Account: account,
+		DailyRuns: dailyRuns, Tokens: tokens, AccountDailyTokens: accountDaily})
+	if err != nil || reason != "" {
+		return reason, err
 	}
-	if err = tx.QueryRowContext(ctx, `SELECT tokens FROM most_muxai_budget WHERE day = ? AND scope = 'account' AND key = ?`,
-		day, account).Scan(&used); err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return "", err
+	return "", tx.Commit()
+}
+
+type RunBudgetRequest struct {
+	Day, Scope, Key, Account              string
+	DailyRuns, Tokens, AccountDailyTokens int
+}
+
+type runBudgetReader interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
+func CheckRunBudget(ctx context.Context, q runBudgetReader, request RunBudgetRequest) (reason string, runs int, err error) {
+	var used int
+	if err = q.QueryRowContext(ctx, `SELECT runs FROM most_muxai_budget WHERE day = ? AND scope = ? AND key = ?`,
+		request.Day, request.Scope, request.Key).Scan(&runs); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", 0, err
 	}
-	err = nil
+	if err = q.QueryRowContext(ctx, `SELECT tokens FROM most_muxai_budget WHERE day = ? AND scope = 'account' AND key = ?`,
+		request.Day, request.Account).Scan(&used); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", 0, err
+	}
 	switch {
-	case dailyRuns > 0 && runs >= dailyRuns:
-		return scope + "_daily_runs", nil
-	case accountDaily > 0 && used+tokens > accountDaily:
-		return "account_daily_tokens", nil
+	case request.DailyRuns > 0 && runs >= request.DailyRuns:
+		return request.Scope + "_daily_runs", runs, nil
+	case request.AccountDailyTokens > 0 && used+request.Tokens > request.AccountDailyTokens:
+		return "account_daily_tokens", runs, nil
 	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO most_muxai_budget (day, scope, key, runs) VALUES (?, ?, ?, 1)
-		ON CONFLICT(day, scope, key) DO UPDATE SET runs = runs + 1`, day, scope, key); err != nil {
+	return "", runs, nil
+}
+
+// ReserveRunIn reserves the existing shared budget inside a caller-owned transaction.
+func ReserveRunIn(ctx context.Context, tx *sql.Tx, request RunBudgetRequest) (string, error) {
+	if reason, _, err := CheckRunBudget(ctx, tx, request); err != nil || reason != "" {
+		return reason, err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO most_muxai_budget (day, scope, key, runs) VALUES (?, ?, ?, 1)
+		ON CONFLICT(day, scope, key) DO UPDATE SET runs = runs + 1`, request.Day, request.Scope, request.Key); err != nil {
 		return "", err
 	}
-	if accountDaily > 0 && tokens > 0 {
-		if _, err = tx.ExecContext(ctx, `INSERT INTO most_muxai_budget (day, scope, key, tokens) VALUES (?, 'account', ?, ?)
-			ON CONFLICT(day, scope, key) DO UPDATE SET tokens = tokens + excluded.tokens`, day, account, tokens); err != nil {
+	if request.AccountDailyTokens > 0 && request.Tokens > 0 {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO most_muxai_budget (day, scope, key, tokens) VALUES (?, 'account', ?, ?)
+			ON CONFLICT(day, scope, key) DO UPDATE SET tokens = tokens + excluded.tokens`, request.Day, request.Account, request.Tokens); err != nil {
 			return "", err
 		}
 	}
-	return "", tx.Commit()
+	return "", nil
 }
 
 // SettleRun returns the unused part of a ReserveRun token reservation, or counts the tokens of a

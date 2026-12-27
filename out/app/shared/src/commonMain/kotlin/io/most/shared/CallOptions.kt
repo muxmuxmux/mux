@@ -143,12 +143,12 @@ private fun callHandle(ii: IdentityInfo, phone: String): String {
 
 /**
  * The header's Call button (views.md "Call"): one option opens straight away, several open a picker
- * sheet, none hides the button. It opens the dialer or the network's app; it never dials itself.
+ * sheet, none hides the button. A Phone choice places the selected call where supported.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CallButton(name: String, options: List<CallOption>) {
-    val dial = rememberDialer()
+    val dial = rememberContactCaller()
     var note by remember { mutableStateOf<String?>(null) }
     val openUrl = rememberUrlOpener { note = it }
     val usable = options.filter { it.link.isNotBlank() || (it.dial.isNotBlank() && dial != null) }

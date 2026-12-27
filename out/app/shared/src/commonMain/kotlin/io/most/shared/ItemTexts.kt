@@ -156,6 +156,13 @@ class ItemTextState(internal val api: Api, private val scope: CoroutineScope = M
         load.start()
     }
 
+    /** Starts local preparation independently of the provider, recorder, and permission UI. */
+    internal fun prepareTalkAudio() {
+        loadGlobal()
+        liveTranscriber.warmUp()
+        MuxVoices.refresh()
+    }
+
     fun loadConversation(conversationId: Long): Job? {
         conversationPrefLoads[conversationId]?.let { return it }
         if (conversationId == 0L || conversationPrefs.containsKey(conversationId)) return null

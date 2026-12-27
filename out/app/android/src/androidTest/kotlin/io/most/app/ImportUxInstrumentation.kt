@@ -277,6 +277,7 @@ class ImportUxInstrumentation : Instrumentation() {
     private suspend fun readyListIme(web: WebView) {
         checkpoint = "linked-long-list-before-ime"
         until { visibleAction("Import") != null }
+        assertFallbackMenu(web)
         val scroll = tag("provider-export-list")?.let { descendants(it).firstOrNull { node -> node.isScrollable } }
         require(scroll != null && scroll.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD))
         delay(250)
@@ -294,9 +295,19 @@ class ImportUxInstrumentation : Instrumentation() {
         tap(visibleAction("Import")!!)
         until { state("phase") == "AwaitDownload" && tagText("provider-export-status").contains("file 1", true) }
         require(field(requireNotNull(activity), "selectedExportKey") != null)
+        assertFallbackMenu(web)
         imeCycle(web)
         require(tagText("provider-export-status").contains("file 1", true))
         require(requestAttempts(stats()) == 0 && count(stats(), "attachment") == 0)
+    }
+
+    private suspend fun assertFallbackMenu(web: WebView) {
+        tapTag("provider-export-more")
+        until { visibleText("Import a file")?.let(::effectivelyEnabled) == true &&
+            visibleText("Open in external browser")?.let(::effectivelyEnabled) == true }
+        sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+        until { visibleText("Import a file") == null }
+        assertSameWebView(web)
     }
 
     private suspend fun importAndReimport(web: WebView) {

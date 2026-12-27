@@ -467,6 +467,11 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
         }
     }
 
+    val aiPage = if (floating == null && !channelUnavailable) muxAIChannelPage(conv, features) else null
+    ReportMuxPageSelection(aiPage)
+    val instructionEditor = rememberConversationInstructionEditor(api,
+        aiPage?.context?.conversationId?.let { ConversationInstructionTarget(conversationId = it) })
+    instructionEditor?.Dialog()
     Scaffold(topBar = {
         if (floating == null) TopAppBar(
             title = {
@@ -562,6 +567,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 if (conv?.kind != "email_thread" && conv?.network != "github") ThreadMenuButton(api, conversationId = conversationId,
                     extra = { dismiss ->
                         ThreadPinMenuItem(api, scope, conversationId = conversationId, dismiss = dismiss)
+                        instructionEditor?.MenuItem(dismiss)
                         if (conv?.isLocalSendThread() == true) {
                             DropdownMenuItem(text = { Text("Verify device") }, onClick = {
                                 dismiss()
@@ -590,10 +596,13 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                     })
                 EmailThreadMenu(api, conv, onBack, onMarkedUnread = opener::apply, extra = { dismiss ->
                     ThreadPinMenuItem(api, scope, conversationId = conversationId, dismiss = dismiss)
+                    instructionEditor?.MenuItem(dismiss)
                     UnsubscribeMenuItems(unsubscribe, dismiss)
                     OpenInAppMenuItems(openInApp, dismiss, openUrl)
                 })
-                GitHubThreadMenu(api, conv, githubThread, onLeave = onBack, onError = { error = it })
+                GitHubThreadMenu(api, conv, githubThread, onLeave = onBack, onError = { error = it }) { dismiss ->
+                    instructionEditor?.MenuItem(dismiss)
+                }
             },
         )
     }, snackbarHost = { androidx.compose.material3.SnackbarHost(pendingSends.snackbar) }) { padding ->
@@ -699,8 +708,6 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 CallRowContext(callPerson?.let { callOptions(it.identities, conv?.network.orEmpty(), chatLinks = links) }.orEmpty(), links,
                     saved = phoneContactKeys(callPerson?.identities.orEmpty()).isNotEmpty())
             }
-            val aiPage = muxAIChannelPage(conv, features)
-            ReportMuxPageSelection(aiPage)
             if (floating == null || floating.state.chatOpen) Box(
                 Modifier.weight(1f).fillMaxWidth().chatThemeBackground(features),
             ) {

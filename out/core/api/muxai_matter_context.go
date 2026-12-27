@@ -146,6 +146,9 @@ func (c *Core) matterContextHistory(ctx context.Context, members *store.Membersh
 }
 
 func (c *Core) matterHistoryEntryVisible(ctx context.Context, members *store.Membership, call *toolbroker.Call, entry store.InboxFollowupEntry) (bool, error) {
+	if strings.HasPrefix(entry.Operation, matterPublicBrowserOperation) {
+		return false, nil
+	}
 	for _, link := range entry.Links {
 		if link.Anchor == "" {
 			return false, nil

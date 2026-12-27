@@ -47,6 +47,48 @@ class BrowserWorkspaceTest {
     }
 
     @Test
+    fun publicSnapshotsWorkBeforeTheNativeBrowserOpensAndKeepTheirTab() = runTest {
+        val workspace = BrowserWorkspace(null)
+        workspace.showPublicPage("public_turn", BrowserPublicPage("https://example.org", "Public source", loading = true))
+        val tab = assertNotNull(workspace.selected)
+        assertTrue(tab.page.loading)
+        workspace.engineFactory = { FixtureBrowser("https://example.com") }
+        workspace.showPublicPage("public_turn", BrowserPublicPage("https://example.org", "Public source", "<script>is text</script>"))
+        assertEquals(tab, workspace.selected)
+        val snapshot = tab.engine as BrowserPublicSnapshot
+        assertEquals("<script>is text</script>", snapshot.content.value)
+        assertNull(snapshot.evaluate("not executable"))
+        assertFalse(workspace.shareSelected())
+        assertFalse(workspace.go(tab, "https://example.com"))
+        workspace.closeTab(tab)
+        workspace.showPublicPage("public_turn", BrowserPublicPage("https://example.com", "Late source"))
+        assertTrue(workspace.tabs.isEmpty())
+        assertNotNull(workspace.addTab())
+    }
+
+    @Test
+    fun takingOverKeepsTheTabAndRejectsLateAssistantSnapshots() {
+        val workspace = BrowserWorkspace { FixtureBrowser("https://example.com") }
+        val ordinary = assertNotNull(workspace.addTab())
+        workspace.showPublicPage("public_turn", BrowserPublicPage("https://example.org", "Source", action = "open_web", loading = true))
+        val public = assertNotNull(workspace.publicTab)
+        workspace.showPublicPage("public_turn", BrowserPublicPage("https://example.org", "Source", "Page", "open_web"))
+        val activity = (public.engine as BrowserPublicSnapshot).activity.value
+        assertEquals(listOf("Opened and read example.org"), activity)
+        assertEquals(ordinary, workspace.selected)
+        workspace.select(public)
+        assertFalse(workspace.takeOverPublicTab(public, "https://example.net", "public_turn"))
+        assertTrue(workspace.takeOverPublicTab(public, "https://example.org", "public_turn"))
+        val live = assertNotNull(workspace.selected)
+        assertEquals(public.id, live.id)
+        assertEquals("https://example.org", live.page.url)
+        assertFalse(live.engine is BrowserPublicSnapshot)
+        assertFalse(workspace.sharing)
+        workspace.showPublicPage("public_turn", BrowserPublicPage("https://example.net", "Late update"))
+        assertEquals(listOf(ordinary, live), workspace.tabs)
+    }
+
+    @Test
     fun ordinaryAddressOnly() {
         assertEquals("https://example.com/folder", browserAddress("example.com/folder"))
         assertEquals("https://example.com", browserOrigin("HTTPS://EXAMPLE.COM:443/path?q=private"))

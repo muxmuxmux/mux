@@ -94,8 +94,12 @@ func deviceSyncNetwork(network string) bool {
 // DeviceSyncExport captures a bounded snapshot of a durable stream. SQLite triggers journal
 // committed item changes even while the paired receiver is disconnected.
 func (s *Store) DeviceSyncExport(ctx context.Context, after int64, limit int) (DeviceSyncBatch, error) {
+	return s.deviceSyncExport(ctx, after, limit, "", "", after)
+}
+
+func (s *Store) deviceSyncExport(ctx context.Context, after int64, limit int, account, generation string, peerAfter int64) (DeviceSyncBatch, error) {
 	batch := DeviceSyncBatch{After: after, Cursor: after, Changes: []DeviceSyncChange{}}
-	if after < 0 || limit < 1 || limit > deviceSyncMaxChanges {
+	if after < 0 || peerAfter < 0 || peerAfter > after || limit < 1 || limit > deviceSyncMaxChanges {
 		return batch, ErrDeviceSyncCursor
 	}
 	tx, err := s.DB.BeginTx(ctx, nil)
@@ -112,7 +116,7 @@ func (s *Store) DeviceSyncExport(ctx context.Context, after int64, limit int) (D
 		AND snapshot_after>=snapshot_through`); err != nil {
 		return batch, err
 	}
-	if err := scanDeviceSyncHistory(ctx, tx, after, limit); err != nil {
+	if err := scanDeviceSyncHistory(ctx, tx, peerAfter, limit); err != nil {
 		return batch, err
 	}
 	var preparing bool
@@ -120,8 +124,23 @@ func (s *Store) DeviceSyncExport(ctx context.Context, after int64, limit int) (D
 		FROM most_device_sync_stream WHERE id=1`).Scan(&batch.Generation, &preparing); err != nil {
 		return batch, err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT sequence,account_id,conversation_native,item_native
-		FROM most_device_sync_journal WHERE sequence>? ORDER BY sequence LIMIT ?`, after, limit+1)
+	if generation != "" && generation != batch.Generation {
+		return batch, ErrDeviceSyncCursor
+	}
+	query := `SELECT sequence,account_id,conversation_native,item_native FROM most_device_sync_journal WHERE sequence>?`
+	args := []any{after}
+	if account != "" {
+		var highest int64
+		if err := tx.QueryRowContext(ctx, `SELECT coalesce(max(sequence),0) FROM most_device_sync_journal`).Scan(&highest); err != nil {
+			return batch, err
+		}
+		if after > highest {
+			return batch, ErrDeviceSyncCursor
+		}
+		query += ` AND account_id=?`
+		args = append(args, account)
+	}
+	rows, err := tx.QueryContext(ctx, query+` ORDER BY sequence LIMIT ?`, append(args, limit+1)...)
 	if err != nil {
 		return batch, err
 	}
@@ -438,11 +457,18 @@ func (s *Store) DeviceSyncApply(ctx context.Context, peerID string, batch Device
 		return ErrDeviceSyncCursor
 	}
 	if len(batch.Changes) != 0 {
+		scoped, err := readDeviceSyncAccountCheckpoints(ctx, tx, peerID, batch.Generation, cursor)
+		if err != nil {
+			return err
+		}
 		early, err := deviceSyncLiveSMSSequences(ctx, tx, peerID, cursor)
 		if err != nil {
 			return err
 		}
 		for _, change := range batch.Changes {
+			if scoped[change.Account].Cursor >= change.Sequence {
+				continue
+			}
 			if len(early) != 0 {
 				_, _, item := deviceSyncProjectionIDs(peerID, batch.Generation, change)
 				if early[item] > change.Sequence {
@@ -452,6 +478,9 @@ func (s *Store) DeviceSyncApply(ctx context.Context, peerID string, batch Device
 			if err := applyDeviceSyncChange(ctx, tx, peerID, batch.Generation, change); err != nil {
 				return err
 			}
+		}
+		if err := advanceDeviceSyncAccountCheckpoints(ctx, tx, peerID, batch.Generation, batch.Cursor, scoped); err != nil {
+			return err
 		}
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE most_device_sync_peer SET generation=?,cursor=? WHERE id=?`,

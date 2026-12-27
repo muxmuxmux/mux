@@ -294,9 +294,9 @@ class MainActivity : ComponentActivity() {
             }
             io.most.shared.PhoneAppHook.placeCall = { number, pickSim ->
                 runCatching {
-                    startActivity(android.content.Intent(this, DialActivity::class.java)
+                    startActivity(android.content.Intent(this, PlaceCallActivity::class.java)
                         .setData(android.net.Uri.fromParts("tel", number, null))
-                        .putExtra(DialActivity.EXTRA_PLACE, true).putExtra(DialActivity.EXTRA_PICK_SIM, pickSim))
+                        .putExtra(DialActivity.EXTRA_PICK_SIM, pickSim))
                 }
             }
             io.most.shared.PhoneAppHook.openDialPad = { number ->
@@ -531,7 +531,13 @@ class MainActivity : ComponentActivity() {
         AndroidAppUpdate.Input.touched()
     }
 
+    override fun onTopResumedActivityChanged(isTopResumedActivity: Boolean) {
+        super.onTopResumedActivityChanged(isTopResumedActivity)
+        SystemVoiceAssistant.muxTopActivityChanged(this, isTopResumedActivity)
+    }
+
     override fun onPause() {
+        SystemVoiceAssistant.muxTopActivityChanged(this, false)
         io.most.shared.FloatingMuxAIPage.setMuxForeground(false)
         io.most.shared.AppForeground.set(false)
         BitchatRadio.screenChanged()

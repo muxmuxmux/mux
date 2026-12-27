@@ -293,7 +293,7 @@ func chargeAnalyzerOwnedScopes(ctx context.Context, tx *sql.Tx, batch AnalyzerBa
 	}
 	day := now.UTC().Format(time.DateOnly)
 	var next int64
-	if !batch.targeted {
+	if !batch.targeted && !batch.incoming {
 		if err := tx.QueryRowContext(ctx, `SELECT backoff_until FROM most_analyzer_scope WHERE profile_id=?`, batch.Profile).Scan(&next); err != nil {
 			return err
 		}

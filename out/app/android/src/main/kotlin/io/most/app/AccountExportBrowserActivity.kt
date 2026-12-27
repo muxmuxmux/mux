@@ -40,15 +40,21 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -72,10 +78,14 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.withStarted
 import io.most.shared.AccountExportGuide
 import io.most.shared.AccountExportMode
+import io.most.shared.Api
+import io.most.shared.LinkOpenHow
 import io.most.shared.MostTheme
 import io.most.shared.MostJson
 import io.most.shared.PageSnapshot
 import io.most.shared.providerImportProblem
+import io.most.shared.rememberLinkPlatform
+import io.most.shared.rememberLinkedProviderFileImport
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -139,6 +149,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
         failLoad("The provider page did not appear.")
     }
     private var notice by mutableStateOf<String?>(null)
+    private var manualFileBusy by mutableStateOf(false)
     private var listingObservation by mutableStateOf<ProviderListingObservation?>(null)
     internal var exportList by mutableStateOf<ProviderExportListing?>(null)
         private set
@@ -180,6 +191,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
         val accountId = intent.getStringExtra(ACCOUNT_ID).orEmpty()
         android.util.Log.i("MuxProviderExport", "${guide.network} browser opened")
         val policy = exportPolicy(guide)
+        val archiveReads = ProviderArchiveReadGate { !manualFileBusy && canReadProviderPage() && hasWindowFocus() }
         val gestureToken = "mux-archive-" + UUID.randomUUID()
         val partGestureToken = "$gestureToken-parts"
         val appFileToken = "$gestureToken-app-file"
@@ -194,6 +206,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
         val pickup = if (mode != AccountExportMode.Request && guide != AccountExportGuide.LinkedIn)
             MetaReadyPickup.take(accountId, guide, this) else null
         pickup?.appFileToken = appFileToken
+        pickup?.browserReadGate = archiveReads
         resumedArchive = pickup
         var pendingConfirmation by mutableStateOf(pickup)
         if (guide != AccountExportGuide.LinkedIn) {
@@ -351,7 +364,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
                         return true
                     }
                     if (message == partGestureToken) {
-                        val file = if (accountId.isNotBlank() && canReadProviderPage() && hasWindowFocus() &&
+                        val file = if (!manualFileBusy && accountId.isNotBlank() && canReadProviderPage() && hasWindowFocus() &&
                             url == view.url && policy.acceptsSetup(url) &&
                             defaultValue != null && defaultValue.length <= 100_000)
                             MetaReadyPickup.manualPart(view, defaultValue) else null
@@ -442,7 +455,8 @@ class AccountExportBrowserActivity : ComponentActivity() {
                 val reimport = boundReimport || attempt?.let { it.valid && it.bound } == true
                     if (guide == AccountExportGuide.LinkedIn) {
                         importLinkedInReadyInBrowser(applicationContext, accountId, web, page, visibleDownloads, manual,
-                            onStatus = { showImportProgress(if (reimport) "Re-import · $it" else it) }, reimport = reimport,
+                            onStatus = { showImportProgress(if (reimport) "Re-import · $it" else it) },
+                            browserReadGate = archiveReads, reimport = reimport,
                             navigationCurrent = { navigation }, canAcquire = {
                                 canReadProviderPage() && hasWindowFocus() && accountVerified &&
                                     verifiedFingerprint == providerBrowserSessionFingerprint(guide)
@@ -468,7 +482,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
                             onStatus = { showImportProgress(if (reimport) "Re-import · $it" else it) }, reimport = reimport,
                             reimportCollectionKey = attempt?.receipt?.takeIf { it.partCount > 0 }?.key,
                             appFileToken = appFileToken,
-                            canAcquire = { canReadProviderPage() && hasWindowFocus() })
+                            canAcquire = { canReadProviderPage() && hasWindowFocus() }, browserReadGate = archiveReads)
                         if (result == MetaReadyResult.Queued) ImportOutcome.Queued else {
                             MetaMonthlyExports.finishReadySession(applicationContext, accountId, guide, ready.key.orEmpty())
                             ImportOutcome.Imported
@@ -631,7 +645,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
         }
         refreshHistory()
         fun backToExports() {
-            if (isFinishing) return
+            if (isFinishing || manualFileBusy) return
             if (pendingConfirmation != null || rowActionPending ||
                 run.phase in setOf(ExportRunPhase.Saving, ExportRunPhase.Running)) return
             // DownloadListener cannot correlate a late response with its old request.
@@ -658,7 +672,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
             if (observed == null || !canReadProviderPage() || !hasWindowFocus() ||
                 !accountVerified || fingerprint == null || verifiedFingerprint != fingerprint ||
                 completedFilesDialogOpen || pendingProviderPrompt() != ProviderActionPrompt.None ||
-                rowActionPending || historyLoading || historyIssue != null || run.requestInProgress ||
+                manualFileBusy || rowActionPending || historyLoading || historyIssue != null || run.requestInProgress ||
                 run.phase in setOf(ExportRunPhase.Saving, ExportRunPhase.Running) ||
                 exportList?.state in setOf(ProviderExportState.Unknown, ProviderExportState.Ambiguous)) return
             if ((run.uncertainHandoff || MetaReadyPickup.hasBoundPickup(web)) && selectedExportKey != entry.key) return
@@ -839,6 +853,8 @@ class AccountExportBrowserActivity : ComponentActivity() {
         }
         fun operating(): Boolean = rowActionPending || pendingConfirmation != null ||
             run.requestInProgress || run.phase in setOf(ExportRunPhase.Saving, ExportRunPhase.Running)
+        fun canUseImportOptions(): Boolean = !isFinishing && !isDestroyed &&
+            providerImportFallbackAvailable(run.phase, run.requestInProgress, archiveReads.browserReading, manualFileBusy)
         fun cancelAndClose() {
             resumedImportJob?.cancel()
             run.cancel()
@@ -848,7 +864,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
             val fingerprint = providerBrowserSessionFingerprint(guide)
             val listing = exportList ?: return
             val observation = listingObservation ?: return
-            if (operating() || listing.hasPendingRequest || !canReadProviderPage() || !hasWindowFocus() || !accountVerified ||
+            if (manualFileBusy || operating() || listing.hasPendingRequest || !canReadProviderPage() || !hasWindowFocus() || !accountVerified ||
                 fingerprint == null || verifiedFingerprint != fingerprint || !observation.settled ||
                 observation.navigation != navigation || observation.session != fingerprint ||
                 observation.state != listing.state || !listing.requestAllowed || historyLoading || historyIssue != null ||
@@ -871,6 +887,21 @@ class AccountExportBrowserActivity : ComponentActivity() {
             MostTheme {
                 Surface(Modifier.fillMaxSize()) {
                   BoxWithConstraints(Modifier.fillMaxSize()) {
+                    val messages = remember { SnackbarHostState() }
+                    val messageScope = rememberCoroutineScope()
+                    val linkPlatform = rememberLinkPlatform()
+                    val api = remember { Api(AndroidCore) }
+                    var more by remember { mutableStateOf(false) }
+                    val pickFile = rememberLinkedProviderFileImport(api, guide, accountId, accountName,
+                        canImport = { !isFinishing && !isDestroyed },
+                        withArchiveRead = archiveReads::localRead,
+                        onBusy = { manualFileBusy = it },
+                        onError = { message -> if (message != null) messageScope.launch { messages.showSnackbar(message) } },
+                        onImported = {
+                            refreshHistory()
+                            messageScope.launch { messages.showSnackbar("Archive imported.") }
+                        },
+                    )
                     val paneMaxHeight = (maxHeight * 0.40f).coerceAtMost(220.dp)
                     val paneScroll = rememberScrollState()
                     val copy = ProviderBrowserCopy(guide)
@@ -885,6 +916,31 @@ class AccountExportBrowserActivity : ComponentActivity() {
                             }
                             Text(copy.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Box {
+                                IconButton(onClick = { more = true }, modifier = Modifier.testTag("provider-export-more")) {
+                                    Icon(Glyphs.More, contentDescription = "More", modifier = Modifier.size(22.dp))
+                                }
+                                DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
+                                    val available = canUseImportOptions()
+                                    DropdownMenuItem(text = { Text("Import a file") }, enabled = available && accountId.isNotBlank(), onClick = {
+                                        more = false
+                                        if (canUseImportOptions()) runCatching { pickFile() }.onFailure {
+                                            messageScope.launch { messages.showSnackbar("Couldn’t open the Android file picker.") }
+                                        }
+                                    })
+                                    DropdownMenuItem(text = { Text("Open in external browser") }, enabled = available, onClick = {
+                                        more = false
+                                        if (canUseImportOptions()) {
+                                            // Handoff the public settings URL, which contains no WebView account or download data.
+                                            val error = runCatching { linkPlatform.open(guide.url, LinkOpenHow.BrowserApp, inAppBrowser = false) }
+                                                .getOrElse { "Couldn’t open the ${guide.provider} export page in your browser." }
+                                            error?.let { message ->
+                                                messageScope.launch { messages.showSnackbar(message) }
+                                            }
+                                        }
+                                    })
+                                }
+                            }
                         }
                         Box(Modifier.weight(1f).fillMaxWidth()) {
                             AndroidView(factory = {
@@ -908,7 +964,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
                             issue != null -> if (run.lastImportIssue != null) run.status else notice ?: providerImportProblem(issue)
                             else -> foregroundProgress ?: notice ?: run.status
                         }
-                        val busy = operating() || historyLoading || pageLoad == PageLoad.Loading
+                        val busy = manualFileBusy || operating() || historyLoading || pageLoad == PageLoad.Loading
                         val fingerprint = providerBrowserSessionFingerprint(guide)
                         val account = when {
                             accountVerified && fingerprint != null && verifiedFingerprint == fingerprint -> ProviderActionAccount.Verified
@@ -973,7 +1029,8 @@ class AccountExportBrowserActivity : ComponentActivity() {
                             tonalElevation = 3.dp, shadowElevation = 6.dp) {
                             Column {
                                 Column(Modifier.weight(1f, fill = false).verticalScroll(paneScroll)) {
-                                    guidanceLine?.let { line ->
+                                    if (manualFileBusy) ProviderBrowserBar(ProviderImportGuide.Instruction("Reading the selected archive…")) {}
+                                    else guidanceLine?.let { line ->
                                         ProviderBrowserBar(line) { action ->
                                             when (action) {
                                                 ProviderGuideAction.BackToExports -> backToExports()
@@ -1001,6 +1058,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
                             }
                         }
                     }
+                    SnackbarHost(messages, Modifier.align(Alignment.BottomCenter).safeDrawingPadding())
                   }
                 }
             }

@@ -86,9 +86,12 @@ The call history is a network like the others, named **Phone**, with the phone g
 ## Calling and messaging a number
 
 A saved number can be used for **Call** and **Message** regardless of whether it came from a
-contact card, the call log, WhatsApp, or Google Messages. The Call action opens the device dialer
-with the number filled in. When `mux` is the phone app, that is `mux`'s dial pad, and the user
-taps **Call** there. New chat offers an in-app route through a connected Google Messages
+contact card, the call log, WhatsApp, or Google Messages. On Android, an explicit **Phone** call
+choice or the phone button beside a contact's saved number places the selected call through
+Android Telecom. It follows the SIM and emergency rules below. If the necessary call permission
+is unavailable or denied, the system dialer opens with that number filled in. On other devices
+the dialer handles the number. Call back and ordinary telephone links still open the dialer
+with the number filled in. New chat offers an in-app route through a connected Google Messages
 account that can start chats by number. The connected sender must belong to the active profile.
 Google Chat is a separate service that uses email addresses, and has no phone-number route.
 
@@ -312,9 +315,10 @@ middle part scrolls, and **End** stays in place.
 
 **When the last cellular call ends.** Keep the caller visible for three seconds, even if
 the remote caller hangs up immediately after answer. Show **Call ended**, a countdown and
-**Close**. **Message** and **Contact info** remain available for a known number. Hide live
-call controls and release the proximity sensor. A new call immediately replaces the ended
-screen. Nothing is sent or opened unless the user taps its action.
+**Close**. **Keep open** stops the countdown for this call, and **Close** remains available.
+**Message** and **Contact info** remain available for a known number. Hide live call controls and
+release the proximity sensor. A new call immediately replaces the ended screen. Nothing is
+sent or opened unless the user taps its action.
 
 **Elsewhere.**
 
