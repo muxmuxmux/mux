@@ -1,0 +1,17 @@
+{
+  "description": "Propose a personal instruction change explicitly requested in the current Mux AI chat. A new instruction omits id and supplies text. Edits require the exact id and expected revision and change only provided fields. Empty source or contains clears that condition.",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "profile_id": {"type": "string"},
+      "id": {"type": "integer", "minimum": 1},
+      "expected_revision": {"type": "integer", "minimum": 1},
+      "text": {"type": "string"},
+      "enabled": {"type": "boolean"},
+      "source": {"type": "string", "enum": ["", "chat", "message", "email", "calendar"]},
+      "contains": {"type": "string", "description": "Literal phrase matched without regard to case in the same current input as the source condition."}
+    },
+    "required": ["profile_id"],
+    "additionalProperties": false
+  }
+}
