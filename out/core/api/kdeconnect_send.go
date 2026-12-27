@@ -148,14 +148,9 @@ func (c *Core) retryDirectKDESend(conv *store.Conversation, item *store.Item, fi
 
 func (c *Core) dispatchKDEShare(node *kdeconnect.Node, d kdeconnect.Device, content kdeconnect.Content, it *store.Item) {
 	finish := func(err error) {
-		var rate *kdeconnect.PingRateError
 		switch {
 		case err == nil:
 			c.setChatSendStatus(it.NativeID, "sent", "")
-		case errors.As(err, &rate):
-			c.setChatSendStatus(it.NativeID, "failed", rate.Error())
-		case errors.Is(err, kdeconnect.ErrPingLimitUnavailable):
-			c.setChatSendStatus(it.NativeID, "failed", kdeconnect.ErrPingLimitUnavailable.Error())
 		case errors.Is(err, kdeconnect.ErrShareNotSent):
 			c.setChatSendStatus(it.NativeID, "failed", err.Error())
 		default:

@@ -200,6 +200,17 @@ test('Facebook captures the displayed Friends archive and its exact Download con
     assert.deepEqual(observed.page.controls.filter(control => control.label === 'Download'), [controls[0]]);
 });
 
+test('Instagram captures the Followers and following export and its exact Download control', () => {
+    const state = fixture('Instagram');
+    readyMetaCard(state, 'Instagram', 'Followers and following');
+    const observed = readExportList(state, 'Instagram');
+    assert.equal(observed.issue, '');
+    assert.equal(observed.cards.length, 1);
+    assert.equal(observed.cards[0].section, 'Available downloads');
+    const controls = observed.page.controls.filter(control => observed.cards[0].control_indices.includes(control.i));
+    assert.deepEqual(controls.map(control => control.label), ['Download', 'Cancel']);
+});
+
 test('Meta does not classify a wrong account, unsupported category, or Instagram Friends as ready', () => {
     for (const [provider, category, name, issue] of [
         ['Facebook', 'Friends', 'Bob Fixture', 'changed_account'],

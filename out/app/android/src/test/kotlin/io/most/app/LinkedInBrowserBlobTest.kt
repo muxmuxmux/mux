@@ -1,6 +1,9 @@
 package io.most.app
 
+import java.net.URI
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -37,5 +40,15 @@ class LinkedInBrowserBlobTest {
         assertFalse(validLinkedInArchivePrefix(byteArrayOf(0x50, 0x4b, 0x03)))
         assertFalse(validLinkedInArchivePrefix("<html>".toByteArray()))
         assertFalse(validLinkedInArchivePrefix(byteArrayOf(0x50, 0x4b, 0x05, 0x06)))
+    }
+
+    @Test fun exportCallbacksKeepBlobReadsInTheVerifiedDocumentAndHttpsDownloadsOnLinkedIn() {
+        assertEquals(LinkedInArchiveTarget.BrowserBlob, linkedInArchiveTarget(callback, document, 17, 17))
+        assertNull(linkedInArchiveTarget(callback, document, 17, 18))
+        assertNull(linkedInArchiveTarget(callback.copy(navigationSource = "$document?new"), document, 17, 17))
+        val direct = "https://www.linkedin.com/dms/archive.zip"
+        assertEquals(LinkedInArchiveTarget.Https(URI(direct)),
+            linkedInArchiveTarget(callback.copy(url = direct), document, 17, 17))
+        assertNull(linkedInArchiveTarget(callback.copy(url = "https://www.linkedin.com.example.com/archive.zip"), document, 17, 17))
     }
 }

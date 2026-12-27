@@ -189,9 +189,6 @@ private sealed interface LinkedInDownloadCheck {
     data class Imported(val archiveKey: String, val partial: Boolean) : LinkedInDownloadCheck
 }
 
-private data class LinkedInDownloadResponse(val url: String, val agent: String, val issue: String? = null)
-
-
 internal suspend fun importLinkedInReadyInBrowser(
     context: Context, accountId: String, web: WebView, page: PageSnapshot,
     downloads: Channel<ArchiveDownloadSignal>, manual: Boolean, onStatus: (String) -> Unit,
@@ -228,22 +225,19 @@ internal suspend fun importLinkedInReadyInBrowser(
     } ?: throw ReadyArchiveFailure("link_timeout")
     browserReadGate.browserRead {
         download.issue?.let { throw ReadyArchiveFailure(it) }
-        val blob = download.url.startsWith("blob:")
-        if (blob && !linkedInBlobCallbackMatches(download, page.url, selectedGeneration, navigationCurrent())) {
-            providerExportLog("linkedin", rejectedLinkedInArchiveCallback(download.url))
-            throw ReadyArchiveFailure("link_origin")
-        }
-        val url = if (blob) null else requireVerifiedLinkedInDownloadUrl(download.url, page.url)
+        val target = requireLinkedInArchiveTarget(download, page.url, selectedGeneration, navigationCurrent())
         onStatus("Reading the LinkedIn archive…")
         if (ready.partial) setProviderExportPhase(accountId, "waiting")
         setProviderExportPhase(accountId, "reading", detail = "reading", key = key)
-        if (url == null) {
-            importLinkedInBrowserBlob(context, web, accountId, key, ready.partial, page.url, download, selectedGeneration,
-                navigationCurrent, bindingCurrent = { canAcquire() && currentLinkedInSession() == session })
-        } else {
-            val cookies = CookieManager.getInstance().getCookie(url.toString())
-            if (linkedInSession(cookies) != session || cookies == null) throw ReadyArchiveFailure("sign_in")
-            downloadLinkedInArchive(context, accountId, key, url, cookies, download.userAgent, ready.partial, reimport = reimport)
+        when (target) {
+            LinkedInArchiveTarget.BrowserBlob ->
+                importLinkedInBrowserBlob(context, web, accountId, key, ready.partial, page.url, download, selectedGeneration,
+                    navigationCurrent, bindingCurrent = { canAcquire() && currentLinkedInSession() == session })
+            is LinkedInArchiveTarget.Https -> {
+                val cookies = CookieManager.getInstance().getCookie(target.url.toString())
+                if (linkedInSession(cookies) != session || cookies == null) throw ReadyArchiveFailure("sign_in")
+                downloadLinkedInArchive(context, accountId, key, target.url, cookies, download.userAgent, ready.partial, reimport = reimport)
+            }
         }
         if (!ready.partial) setProviderExportPhase(accountId, "complete", key = key)
     }
@@ -257,7 +251,8 @@ private suspend fun probeLinkedInArchive(
     var pageFailed = false
     var transportFailed = false
     val archiveHandoff = LinkedInArchiveHandoff()
-    val response = Channel<LinkedInDownloadResponse>(1)
+    val response = Channel<ArchiveDownloadSignal>(1)
+    var navigation = 0
     val web = WebView(context)
     try {
         web.settings.apply {
@@ -271,6 +266,10 @@ private suspend fun probeLinkedInArchive(
         // Give the unattached WebView a desktop-sized viewport so responsive settings can render.
         web.layout(0, 0, 1280, 900)
         web.webViewClient = object : WebViewClient() {
+            override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                navigation++
+            }
+
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
                 (request.isForMainFrame && !policy.allows(request.url.toString())).also { blocked ->
                     if (blocked) {
@@ -291,7 +290,7 @@ private suspend fun probeLinkedInArchive(
 
             override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, error: WebResourceResponse) {
                 archiveHandoff.httpIssue(request.url.toString(), request.method, error.statusCode)?.let {
-                    response.trySend(LinkedInDownloadResponse("", "", it))
+                    response.trySend(ArchiveDownloadSignal("", "", it))
                     return
                 }
                 if (request.isForMainFrame) {
@@ -336,8 +335,11 @@ private suspend fun probeLinkedInArchive(
         val archiveKey = ready.archiveKey ?: return LinkedInDownloadCheck.Failure("page")
         if (linkedInArchiveImported(accountId, archiveKey)) return LinkedInDownloadCheck.Imported(archiveKey, ready.partial)
         if (currentLinkedInSession() != expectedSession) return LinkedInDownloadCheck.SignIn
+        if (web.url != page.url) return LinkedInDownloadCheck.Failure("page")
+        val selectedGeneration = navigation
         web.setDownloadListener { url, userAgent, _, _, _ ->
-            if (url != null && userAgent != null) response.trySend(LinkedInDownloadResponse(url, userAgent))
+            if (!url.isNullOrBlank() && !userAgent.isNullOrBlank())
+                response.trySend(ArchiveDownloadSignal(url, userAgent, navigationSource = web.url, navigationGeneration = navigation))
         }
         archiveHandoff.beginSelection()
         val clicked = web.evaluateLinkedIn(
@@ -349,12 +351,20 @@ private suspend fun probeLinkedInArchive(
             ?: return LinkedInDownloadCheck.Failure(archiveHandoff.missingCallbackIssue())
         download.issue?.let { return LinkedInDownloadCheck.Failure(it) }
         android.util.Log.i("MuxProviderExport", "linkedin browser reported download")
-        val url = requireVerifiedLinkedInDownloadUrl(download.url, page.url)
-        val cookies = CookieManager.getInstance().getCookie(url.toString())
-        if (cookies == null || linkedInSession(cookies) != expectedSession) return LinkedInDownloadCheck.SignIn
+        if (currentLinkedInSession() != expectedSession) return LinkedInDownloadCheck.SignIn
+        val target = requireLinkedInArchiveTarget(download, page.url, selectedGeneration, navigation)
         observeProviderArchive(accountId, archiveKey, "ready", ready.requestTime)
         onDownload(ready.partial)
-        downloadLinkedInArchive(context, accountId, archiveKey, url, cookies, download.agent, ready.partial)
+        when (target) {
+            LinkedInArchiveTarget.BrowserBlob ->
+                importLinkedInBrowserBlob(context, web, accountId, archiveKey, ready.partial, page.url, download,
+                    selectedGeneration, { navigation }, bindingCurrent = { currentLinkedInSession() == expectedSession })
+            is LinkedInArchiveTarget.Https -> {
+                val cookies = CookieManager.getInstance().getCookie(target.url.toString())
+                if (cookies == null || linkedInSession(cookies) != expectedSession) return LinkedInDownloadCheck.SignIn
+                downloadLinkedInArchive(context, accountId, archiveKey, target.url, cookies, download.userAgent, ready.partial)
+            }
+        }
         return LinkedInDownloadCheck.Imported(archiveKey, ready.partial)
     } catch (failure: ReadyArchiveFailure) {
         if (failure.issue == "sign_in") return LinkedInDownloadCheck.SignIn

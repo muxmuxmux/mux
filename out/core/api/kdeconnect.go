@@ -24,7 +24,6 @@ import (
 
 const (
 	kdeconnectConfigKey   = "kdeconnect.config"
-	kdeconnectPingRateKey = "kdeconnect.ping_rate"
 	kdeconnectIdentityKey = "kdeconnect/identity"
 	kdeconnectModeOpen    = "open"
 	kdeconnectModeAlways  = "always"
@@ -49,7 +48,6 @@ type kdeconnectRuntime struct {
 	id      *kdeconnect.Identity
 	node    *kdeconnect.Node
 	inbox   *kdeconnect.Inbox
-	pings   *kdeconnect.PingLimiter
 	// loopback is for tests: the node binds 127.0.0.1 on ephemeral ports.
 	loopback bool
 }
@@ -194,12 +192,6 @@ func (c *Core) kdeconnectStart() error {
 		return err
 	}
 	cfg := k.cfg
-	if k.pings == nil {
-		k.pings = kdeconnect.NewPingLimiter(c.now,
-			func() (string, error) { return c.Store.Meta(c.ctx, kdeconnectPingRateKey) },
-			func(value string) error { return c.Store.SetMeta(c.ctx, kdeconnectPingRateKey, value) })
-	}
-	pings := k.pings
 	accountID := kdeconnect.AccountID(id.DeviceID)
 	in := &kdeconnect.Inbox{AccountID: accountID, Store: c.Store, Sink: (*sink)(c)}
 	k.inbox = in
@@ -215,7 +207,7 @@ func (c *Core) kdeconnectStart() error {
 	}
 	node, err := kdeconnect.NewNode(kdeconnect.Options{Identity: id, Name: cfg.Name, DeviceType: "phone",
 		Events: (*kdeconnectEvents)(c), Log: *c.kdeconnectLog(),
-		Trusted: cfg.Trusted, Addresses: cfg.Addresses, Loopback: k.loopback, Foreground: c.kdeconnectVisible(), PingLimiter: pings})
+		Trusted: cfg.Trusted, Addresses: cfg.Addresses, Loopback: k.loopback, Foreground: c.kdeconnectVisible()})
 	if err == nil {
 		err = node.Start()
 	}

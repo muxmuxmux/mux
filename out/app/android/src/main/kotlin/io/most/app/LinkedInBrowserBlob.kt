@@ -41,6 +41,25 @@ internal fun linkedInBlobCallbackMatches(
     signal.navigationGeneration == selectedGeneration && signal.navigationSource == selectedPage &&
     verifiedLinkedInBrowserBlob(signal.url, selectedPage)
 
+internal sealed interface LinkedInArchiveTarget {
+    data class Https(val url: URI) : LinkedInArchiveTarget
+    data object BrowserBlob : LinkedInArchiveTarget
+}
+
+internal fun linkedInArchiveTarget(
+    signal: ArchiveDownloadSignal,
+    selectedPage: String,
+    selectedGeneration: Int?,
+    currentGeneration: Int?,
+): LinkedInArchiveTarget? {
+    if (signal.url.startsWith("blob:")) {
+        return LinkedInArchiveTarget.BrowserBlob.takeIf {
+            linkedInBlobCallbackMatches(signal, selectedPage, selectedGeneration, currentGeneration)
+        }
+    }
+    return verifiedLinkedInDownloadUrl(signal.url, selectedPage)?.let { LinkedInArchiveTarget.Https(it) }
+}
+
 /** All retained JS state belongs to one verified document and uses a single bounded chunk. */
 internal class LinkedInBlobScript(selectedPage: String, blob: String, token: String) {
     private val page = JsonPrimitive(selectedPage)
