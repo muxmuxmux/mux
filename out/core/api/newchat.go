@@ -54,6 +54,9 @@ func networkDisplayName(network string) string {
 	if n, err := networks.Get(network); err == nil {
 		return n.DisplayName
 	}
+	if finder, ok := finderProviders[network]; ok {
+		return finder.name
+	}
 	// The sources that are not bridge networks, named as the app names them (NetworkSpecs.kt).
 	switch network {
 	case "gmail":

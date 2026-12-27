@@ -267,6 +267,25 @@ archive restore.
 - Startup errors and failed phone background checks can appear above the list. Diagnostic logs
   are in **Settings → Developer → Logs**, where the network can be selected as a filter.
 
+### Device locator accounts
+
+**Add account** includes Google Find Hub and Apple Find My. Give each account a label to keep its
+devices separate. Open the locator in the system browser to see the provider's device list, sign in,
+or play a sound. The account in Mux holds details you explicitly save for a selected device. You
+can enter its name, reported status and an optional map point, and update the same entry later.
+Mux marks those details as entered manually and shows when they were saved. A saved point is a
+snapshot. The provider page is where you check the device's current location and status.
+
+On desktop Chrome, **Mux Finder capture** can copy the visible text that you select for one device
+from the provider's dashboard. To try the companion from source, open Chrome's Extensions page,
+turn on Developer mode and load the `out/app/finder-browser` folder unpacked. While signed in on
+the provider page, select one device's name and status, open the extension and review the text
+before copying. In Mux, open the corresponding account, choose **Add device** or **Edit**, and
+tap **Paste browser capture**. Review the fields before saving. You can also paste a coordinate pair
+or a Maps link with explicit coordinates into the map point field. The companion reads the active
+selection when you invoke it and uses no background connections. Mux opens the providers only
+when you choose to open them.
+
 ### Sign-in methods
 
 Adding an account never shows the methods inline. It opens a sheet listing the network's methods with

@@ -1020,6 +1020,25 @@ It also offers the actions the hub, person view and merge screens need:
   KDE certificate before unpairing. `nearby.contact_self` takes the same conversation and profile, the
   displayed identity ID, and an explicit self mark or removal. It checks trust and identity
   again before changing the self mark.
+- `finder.accounts.create` takes `provider` (`googlefindhub` or `applefindmy`), `name` and
+  optional `profile_id`. `finder.accounts.list` takes an optional profile and returns the
+  saved Find accounts in that profile. The existing `account.remove` removes a saved account.
+- `finder.devices.save` takes the exact `account_id`, optional `profile_id` and the saved
+  device's `device_id` when editing. It takes `name`, optional `status` (`online`, `offline`
+  or `unknown`), `last_seen_at` (epoch milliseconds) and `location` (`lat` and `lng`). It
+  saves a manual observation. A new device receives an opaque ID and an exact read-only channel.
+  `finder.devices.list` filters by the active profile and optional `account_id` and `person_id`.
+  `finder.devices.thread` takes a conversation ID and the active profile. Both return saved
+  observations with `recorded_at` and source `manual`. The returned `provider_url` opens the
+  first-party dashboard and does not address a device. The optional `history` array lists up to
+  20 earlier status changes, most recent first, without position history.
+- `finder.routes.list` returns `choices` visible in the active profile and the selected
+  `linked` route for the exact device conversation, with `can_open` and `can_ping`.
+  `finder.routes.set` adds or clears that link using the reviewed `route_id` (empty to clear).
+  `finder.routes.open` opens the selected Mux Messages chat. `finder.routes.ping` sends a
+  user-initiated KDE Connect Ping and returns its normal send item. Both take the exact
+  conversation, active profile and selected route and check that the corresponding grant is
+  still valid. KDE Connect also verifies the exact certificate again when sending.
 - KDE Connect (see [kdeconnect.md](kdeconnect.md)): an incoming pairing request is stored as a
   local conversation item. `kdeconnect.pair.respond` accepts a conversation and item ID, the
   exact request ID, profile and an explicit answer. It verifies that the original request is

@@ -900,7 +900,8 @@ the source. The candidates are then combined into one place per person with one 
 ### Map filters
 
 **Mine only** keeps the device location and activities verified as yours, and hides other people’s
-markers, live positions and person search results. The Photos layer remains a separate choice.
+markers, live positions, Find device observations and person search results. The Photos layer
+remains a separate choice.
 **Upcoming and recent** is the default activity view. **Past** shows older activities, with more
 available as the user loads older results. Both filters preserve the map’s position and zoom.
 See [Tracking on the Map](tracking.md#on-the-map) for ownership and the time windows.
@@ -913,7 +914,7 @@ the underlying itinerary or update. Shared map pictures omit these activities.
 
 ### Layers
 
-The Map draws up to three layers: **people** (where they live), **photos** (see
+The Map shows **people** (where they live), **photos** (see
 [google-photos.md](google-photos.md#photos-on-the-map)) and **live** locations (see
 [location-sharing.md](location-sharing.md#on-the-map)). People are the subject and photos are
 context, so the layers merge instead of piling up.
@@ -922,6 +923,11 @@ context, so the layers merge instead of piling up.
 - **Photos** is an icon toggle in the floating layer controls. Opening the Map
   from a profile's places, or from a photo's Show on map, shows Photos for that visit without
   changing the remembered choice.
+- **Devices** is an optional layer on the main Map. Turn it on to display coordinates explicitly
+  saved in Google Find Hub and Apple Find My accounts visible to the active profile. Tapping a
+  marker shows its device, provider, and time saved. Nearby markers give a choice of devices. Each
+  opens its exact device chat. Devices are off by default, excluded from shared map images, and
+  never fill in a contact's address or live location.
 - **Loading photos.** Turning Photos on or changing its person filter shows its
   progress at once: a progress ring around Photos and a thin progress line along the top of the map,
   until the first photos are drawn. A failed read retries after 1, 2 and 4 seconds for the current

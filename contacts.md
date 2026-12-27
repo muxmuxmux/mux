@@ -213,6 +213,13 @@ The chat header opens the contact profile. Its paired KDE Connect and verified L
 identity rows can mark that exact device as the user's own or remove that mark. This uses the existing self identity
 mechanism and leaves pairing, verification and sending permissions as they were.
 
+## Find devices
+
+A saved [Find device](find-devices.md) has its own account-scoped identity and can be linked
+through the existing manual contact merge and split controls. Names do not match devices.
+A link shares the contact grouping and leaves all messaging and device actions bound to their
+original account and exact device or recipient.
+
 ## Network directories and file imports
 
 Each chat account's own contact list (WhatsApp's synced address book, Telegram contacts, Google

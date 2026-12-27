@@ -203,6 +203,10 @@ func (e *Engine) suggest(ctx context.Context, snap *snapshot, g *grouping, plans
 			if id.searchOnly || (id.Ref.Network == "gphotos" && strings.HasPrefix(id.Ref.NativeID, "unnamed/")) {
 				continue
 			}
+			// A device name is a label, not a person's name.
+			if id.Ref.Network == store.GoogleFindHubNetwork || id.Ref.Network == store.AppleFindMyNetwork {
+				continue
+			}
 			if IsNearbyNetwork(id.Ref.Network) {
 				alias, trusted := nearbyNames[id.ID]
 				if !trusted || ambiguousNearbyNames[strings.Join(personNameWords(alias), " ")] {

@@ -2424,6 +2424,26 @@ exactly like a normal chat app. It opens from a network divider in a person or g
   **Send receipts now**. The action applies to the eligible Incognito conversations in view.
   While sending it reads "Sending…", and reports the result.
 
+### Find device chats
+
+A Google Find Hub or Apple Find My device opens an exact device chat from its account's device
+list, the contact profile's **Channels and identities**, or a single-device Inbox thread. When a
+device is linked to a contact, the profile keeps a separate entry for each device. The contact's
+other chats and sending routes stay independent. Use the profile's **Merge** or **Unlink** actions
+to manage the link.
+
+The device chat shows the provider and account, saved status, when the status was recorded, and
+last seen when supplied. Previous status changes appear as timeline entries. Each entry is a saved
+observation. **Account settings** opens the device account to update its saved details.
+**Show on map** opens the [Devices layer](graph.md#layers) at that device's saved coordinates.
+
+**Open in Google Find Hub** or **Open in Apple Find My** opens the provider dashboard, where the user selects
+the device and can use the provider's Play Sound action if available. **Link paired device** lets the
+user choose an existing KDE Connect or Mux messages pairing by its exact route. An available KDE
+Connect pairing adds **Ping**, which reports the send result. A Mux messages pairing adds **Open
+paired chat**, where the user can write messages. Removing a pairing or losing its capability
+disables its action. Linking a contact grants no permissions to the device's pairings.
+
 ### Channel threads
 
 On a chat with native [channel threads](chat-networks.md#channel-threads), a parent message with

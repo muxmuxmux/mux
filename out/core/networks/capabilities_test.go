@@ -103,7 +103,8 @@ func TestAppNetworkSpecsListEveryNetwork(t *testing.T) {
 	for _, m := range regexp.MustCompile(`NetworkSpec\((ArrivalsNetwork|PhoneNetwork)`).FindAllStringSubmatch(string(raw), -1) {
 		specs[map[string]string{"ArrivalsNetwork": "quickshare", "PhoneNetwork": "androidcalllog"}[m[1]]] = true
 	}
-	want := append(IDs(), "gmail", "outlook", "imap", "pop3", "github", "bitchat", "localsend", "kdeconnect", "quickshare", "androidcalllog", "androidsms", "muxai", "muxchat")
+	want := append(IDs(), "gmail", "outlook", "imap", "pop3", "github", "bitchat", "localsend", "kdeconnect",
+		"quickshare", "androidcalllog", "androidsms", "muxai", "muxchat", "googlefindhub", "applefindmy")
 	var missing []string
 	for _, id := range want {
 		if !specs[id] {
@@ -117,7 +118,8 @@ func TestAppNetworkSpecsListEveryNetwork(t *testing.T) {
 }
 
 func TestBroadcastRefusal(t *testing.T) {
-	for _, id := range []string{"discord", "x", "irc", "line", "googlechat", "bonjour", "bitchat", "localsend", "kdeconnect", "imap", "pop3", "androidsms", "muxchat"} {
+	for _, id := range []string{"discord", "x", "irc", "line", "googlechat", "bonjour", "bitchat", "localsend",
+		"kdeconnect", "imap", "pop3", "androidsms", "muxchat", "googlefindhub", "applefindmy"} {
 		if BroadcastRefusal(id) == "" {
 			t.Errorf("%s must refuse broadcasts (outbound.md \"Ban safety\")", id)
 		}

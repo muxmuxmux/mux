@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "Mux Finder capture",
+  "version": "1.0.0",
+  "description": "Copy selected device details from Google Find Hub or Apple Find Devices to Mux.",
+  "permissions": ["activeTab", "scripting"],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Capture device details for Mux"
+  }
+}

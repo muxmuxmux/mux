@@ -19,7 +19,7 @@ sealed interface Feature {
 val Feature.supported: Boolean get() = this is Feature.Yes
 
 /** What kind of source a network is, for the checklist in networks.md. */
-enum class NetworkKind { Chat, Email, Code, Nearby, Phone, Photos }
+enum class NetworkKind { Chat, Email, Code, Nearby, Phone, Photos, Locator }
 
 /**
  * One network's row. Every field is required, so adding a network means deciding every one of
@@ -218,6 +218,18 @@ val NetworkSpecs: List<NetworkSpec> = listOf(
         connectCode = Feature.No("arrivals only; mux sends nothing by Quick Share (nearby-share.md)"),
         connectScan = Feature.No("no links"),
         callApp = Feature.No("no calls"), liveLocation = NoLive, receiptNote = FollowsMode, presence = NoPresence, presenceBroadcast = NoOwnPresence),
+    NetworkSpec("googlefindhub", "Google Find Hub", NetworkKind.Locator, Color(0xFF1967D2), RailGroup.Chats,
+        connectCode = Feature.No("device inventory belongs to the signed-in Find Hub account"),
+        connectScan = Feature.No("a shared locator link does not grant device account access"),
+        callApp = Feature.No("sound is played from the Find Hub dashboard"),
+        liveLocation = Feature.No("Mux displays saved device observations"),
+        receiptNote = "Find Hub observations do not send receipts.", presence = NoPresence, presenceBroadcast = NoOwnPresence),
+    NetworkSpec("applefindmy", "Apple Find My", NetworkKind.Locator, Color(0xFF00796B), RailGroup.Chats,
+        connectCode = Feature.No("device inventory belongs to the signed-in Apple Account"),
+        connectScan = Feature.No("a shared locator link does not grant device account access"),
+        callApp = Feature.No("sound is played from the Find My dashboard"),
+        liveLocation = Feature.No("Mux displays saved device observations"),
+        receiptNote = "Find My observations do not send receipts.", presence = NoPresence, presenceBroadcast = NoOwnPresence),
     // Google Photos Takeout exports: no chats, no sign-in kept, only the photo index (google-photos.md).
     NetworkSpec("gphotos", "Google Photos", NetworkKind.Photos, Color(0xFFFBBC04), RailGroup.Chats,
         connectCode = Feature.No("names from photos, no account to connect to"),

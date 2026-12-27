@@ -207,7 +207,8 @@ func (s *Store) MoveItem(ctx context.Context, itemID, convID int64) error {
 
 // DeleteAccountData deletes an account and everything stored for it on this device: its
 // conversations (their items follow by cascade) and its source state (login-and-health.md
-// "Account settings"). Identities and persons stay; regrouping drops what no longer applies.
+// "Account settings"). Except for saved Find devices, identities and persons stay and regrouping
+// drops what no longer applies.
 func (s *Store) DeleteAccountData(ctx context.Context, accountID string) error {
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
@@ -222,6 +223,9 @@ func (s *Store) DeleteAccountData(ctx context.Context, accountID string) error {
 			WHERE scope LIKE 'calendar.workspace/%' AND key = ?`, "show/"+accountID); err != nil {
 			return err
 		}
+	}
+	if err = deleteFinderAccountIdentities(ctx, tx, accountID); err != nil {
+		return err
 	}
 	for _, q := range []string{
 		`DELETE FROM most_pref WHERE scope = 'unread_from' AND key IN

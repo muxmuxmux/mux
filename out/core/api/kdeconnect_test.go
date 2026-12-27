@@ -247,6 +247,32 @@ func TestKDEConnectThroughTheCore(t *testing.T) {
 	call(t, c, "kdeconnect.ping", map[string]any{"device_id": id.DeviceID})
 	waitUntil(t, func() bool { return lap.has(func() bool { return len(lap.pings) == 1 }) })
 
+	// A Find channel can Ping only its explicitly linked exact device.
+	finder := finderCall[store.Account](t, c, "finder.accounts.create", map[string]any{
+		"provider": store.AppleFindMyNetwork, "name": "Fixture Find",
+	})
+	findDevice := finderCall[finderDeviceView](t, c, "finder.devices.save", map[string]any{
+		"account_id": finder.ID, "name": "Laptop",
+	})
+	findRoute := map[string]any{"conversation_id": findDevice.ConversationID}
+	options := finderCall[finderRouteList](t, c, "finder.routes.list", findRoute)
+	if options.Linked != nil || len(options.Choices) != 1 || !options.Choices[0].CanPing || options.Choices[0].CanOpen {
+		t.Fatalf("Find device did not offer the exact paired Ping independently: %+v", options)
+	}
+	findRoute["route_id"] = options.Choices[0].RouteID
+	if callErr(c, "finder.routes.ping", findRoute) == "" {
+		t.Fatal("an unlinked paired device was allowed to Ping")
+	}
+	finderCall[finderRouteList](t, c, "finder.routes.set", findRoute)
+	if !lap.has(func() bool { return len(lap.pings) == 1 }) {
+		t.Fatal("linking sent a Ping")
+	}
+	findPing := finderCall[store.Item](t, c, "finder.routes.ping", findRoute)
+	if findPing.ConversationID != convID || findPing.SendStatus != "sent" || findPing.Summary != "Ping" {
+		t.Fatalf("Find Ping did not reuse the paired device's send receipt: %+v", findPing)
+	}
+	waitUntil(t, func() bool { return lap.has(func() bool { return len(lap.pings) == 2 }) })
+
 	// The app leaving the screen stops it in Only while open mode once the nearby grace ends (here
 	lap.SetName("Renamed laptop")
 	if err := lap.AnnounceTo(node.UDPAddr()); err != nil {
@@ -319,7 +345,7 @@ func TestKDEConnectThroughTheCore(t *testing.T) {
 	if recoveredPing.ID != ping.ID || recoveredPing.SendStatus != "sent" {
 		t.Fatalf("retry did not update the original ping: %+v", recoveredPing)
 	}
-	waitUntil(t, func() bool { return lap.has(func() bool { return len(lap.pings) == 2 }) })
+	waitUntil(t, func() bool { return lap.has(func() bool { return len(lap.pings) == 3 }) })
 
 	recoveredScheduled, err := c.scheduleSendNow(scheduled.ID)
 	if err != nil || recoveredScheduled.ItemID == nil || *recoveredScheduled.ItemID != *scheduled.ItemID ||
@@ -389,6 +415,11 @@ func TestKDEConnectThroughTheCore(t *testing.T) {
 	c.kdeconnect.mu.Unlock()
 	if left != 0 {
 		t.Fatal("the pairing was kept after unpairing")
+	}
+	options = finderCall[finderRouteList](t, c, "finder.routes.list", findRoute)
+	if options.Linked == nil || options.Linked.CanPing || options.Linked.Reason == "" ||
+		callErr(c, "finder.routes.ping", findRoute) == "" {
+		t.Fatalf("revoked device link could still Ping: %+v", options)
 	}
 	if id2, _, _ := c.Store.ConversationIDByNativeID(c.ctx, in.ConversationID(id.DeviceID)); id2 != convID {
 		t.Fatal("the conversation went with the pairing")

@@ -1,7 +1,7 @@
 package io.most.shared
 
 internal fun accountNetworkLabel(network: String): String =
-    if (network == ArrivalsNetwork) "Quick Share" else networkLabel(network)
+    if (network == ArrivalsNetwork) "Quick Share" else FinderProvider.fromNetwork(network)?.label ?: networkLabel(network)
 
 internal val Account.isPeerOnly: Boolean get() = peerDeviceId.isNotBlank()
 
@@ -22,7 +22,7 @@ internal fun accountsInDisplayOrder(accounts: List<Account>): List<Account> =
 
 internal enum class AccountGroup(val title: String) {
     Chats("Chats"), Email("Email"), Contacts("Contacts"), Calendar("Calendar"), Photos("Photos"),
-    Code("Code"), Nearby("Nearby"), Local("Local"), Other("Other"), PairedHistory("Paired device history"),
+    Code("Code"), Nearby("Nearby"), Local("Local"), Devices("Devices"), Other("Other"), PairedHistory("Paired device history"),
 }
 
 private fun accountGroup(account: Account): AccountGroup {
@@ -34,6 +34,7 @@ private fun accountGroup(account: Account): AccountGroup {
         "calendar" -> AccountGroup.Calendar
         "photos" -> AccountGroup.Photos
         "code" -> AccountGroup.Code
+        "finder" -> AccountGroup.Devices
         "phone", "calls", "tracking", "files" -> AccountGroup.Local
         "sms" -> AccountGroup.Chats
         else -> when (account.network) {
