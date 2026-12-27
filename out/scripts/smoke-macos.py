@@ -163,16 +163,24 @@ def verify(root):
         with connect(path, method, **params) as conn, conn.makefile("rb") as incoming:
             assert not json.loads(incoming.readline())["ok"], method
     nets = {info["id"]: info for info in call(path, "networks.list")}
-    assert set(nets) == {
+    expected_networks = {
         "telegram", "whatsapp", "signal", "discord", "line", "matrix", "xmpp", "irc",
         "gmail", "imap", "pop3", "outlook", "github", "googlechat", "messenger", "instagram",
-        "linkedin", "x", "reddit", "slack", "imessage", "muxai",
-    }, {key: info.get("start_error") for key, info in nets.items()}
+        "linkedin", "x", "reddit", "slack", "imessage", "muxai", "applefindmy",
+    }
+    assert set(nets) == expected_networks, (expected_networks - nets.keys(), nets.keys() - expected_networks)
+    start_errors = {key: info["start_error"] for key, info in nets.items() if info.get("start_error")}
+    assert not start_errors, start_errors
     assert not nets["imessage"]["flows"] and not nets["imessage"]["capabilities"]["broadcasts"]["supported"]
     assert nets["telegram"].get("needs_config") or {row["id"] for row in nets["telegram"]["flows"]} == {"phone", "qr"}
     assert {row["id"] for row in nets["whatsapp"]["flows"]} == {"phone", "qr"}
     assert {row["id"] for row in nets["signal"]["flows"]} == {"qr"}
     assert {row["id"] for row in nets["matrix"]["flows"]} == {"password", "sso"}
+    assert nets["applefindmy"]["running"] and {row["id"] for row in nets["applefindmy"]["flows"]} == {"apple_account"}
+    # Provider sign-in remains outside the synthetic host's offline boundary.
+    with connect(path, "login.start", network="applefindmy", flow_id="apple_account") as conn, conn.makefile("rb") as incoming:
+        rejected = json.loads(incoming.readline())
+        assert not rejected["ok"] and "unavailable in the Mac preview" in rejected["error"]
     assert call(path, "graph.status")["state"] == "on"
     assert call(path, "profiles.list") is not None
     for network, flow, step_type in [
