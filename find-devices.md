@@ -15,10 +15,12 @@ chat routes and their permissions intact.
 
 ## Provider access
 
-Apple Find My signs in using the Apple Account and trusted-device verification code. The local
-encrypted credential store holds the resulting session. The password and code are not retained.
-Mux reads Apple Find My Devices using the pinned open-source go-icloud SDK. Apple controls this
-sign-in and device access. If verification or a service is unavailable, open Find My directly.
+Apple Find My signs in using the Apple Account and the six-digit code from a trusted Apple device
+when Apple challenges the sign-in. The local encrypted credential store holds the resulting
+session. The password and code are not retained. Mux reads Apple Find My Devices using the pinned
+open-source go-icloud SDK. Apple controls sign-in and device access. If Apple offers only SMS,
+a security key, or legacy two-step verification, use [Apple Find My](https://www.icloud.com/find)
+in your browser to access your devices.
 Family and Find My network items outside the authorized device list are not queried.
 Signing in again from an account's settings requires that same Apple Account and preserves its existing profile memberships.
 

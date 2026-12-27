@@ -16,7 +16,7 @@ import (
 
 const AppleNetwork = "applefindmy"
 
-type Apple struct{ sdk *icloud.SDK }
+type Apple struct{ sdk icloud.Client }
 
 func NewApple() (*Apple, error) {
 	sdk, err := icloud.New(icloud.WithHTTPTransport(appleTransport{base: http.DefaultTransport}))
@@ -41,8 +41,10 @@ func (a *Apple) Authenticate(ctx context.Context, name, password string) (*Verif
 		proof, err := appleProof(result)
 		return proof, nil, err
 	}
-	if result.RequiresTwoStep {
-		return nil, nil, errors.New("This Apple Account uses two-step verification. Open Find My directly.")
+	// The SDK also sets RequiresTwoStep for modern two-factor challenges. Only the legacy
+	// challenge lacks RequiresTwoFactor.
+	if result.RequiresTwoStep && !result.RequiresTwoFactor {
+		return nil, nil, errors.New("Apple requires legacy two-step verification. Open icloud.com/find in your browser to sign in.")
 	}
 	result, err = a.sdk.GetAuthenticationChallenge(ctx, icloud.NativeAuthRequest{
 		Auth: result.State.Auth, State: result.State,
@@ -50,8 +52,12 @@ func (a *Apple) Authenticate(ctx context.Context, name, password string) (*Verif
 	if err != nil {
 		return nil, nil, appleFailure(err)
 	}
-	if !result.State.Challenge.HasTrustedDevices || result.State.Challenge.SecurityKeyChallenge != nil {
-		return nil, nil, errors.New("Get a verification code from a trusted Apple device, or open Find My directly.")
+	challenge := result.State.Challenge
+	if challenge.SecurityKeyChallenge != nil || len(challenge.SecurityKeyNames) > 0 {
+		return nil, nil, errors.New("Apple requires a security key. Open icloud.com/find in your browser to sign in with it.")
+	}
+	if !challenge.HasTrustedDevices {
+		return nil, nil, errors.New("Apple did not offer a trusted-device code. Open icloud.com/find in your browser for Apple’s other verification options.")
 	}
 	result, err = a.sdk.UseExistingTrustedDeviceCode(ctx, icloud.NativeAuthRequest{
 		Auth: result.State.Auth, State: result.State,
