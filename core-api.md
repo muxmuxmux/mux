@@ -1038,7 +1038,8 @@ It also offers the actions the hub, person view and merge screens need:
   `finder.routes.open` opens the selected Mux Messages chat. `finder.routes.ping` sends a
   user-initiated KDE Connect Ping and returns its normal send item. Both take the exact
   conversation, active profile and selected route and check that the corresponding grant is
-  still valid. KDE Connect also verifies the exact certificate again when sending.
+  still valid. KDE Connect also verifies the exact certificate again when sending. A throttled
+  Ping returns a failed send item with the wait in `send_error`.
 - KDE Connect (see [kdeconnect.md](kdeconnect.md)): an incoming pairing request is stored as a
   local conversation item. `kdeconnect.pair.respond` accepts a conversation and item ID, the
   exact request ID, profile and an explicit answer. It verifies that the original request is
@@ -1048,7 +1049,8 @@ It also offers the actions the hub, person view and merge screens need:
   mode, the device name and the addresses to announce to, forgetting the identity, and per device
   **Pair**, **Cancel**, **Unpair** and **Ping**. The core publishes a state event when pairing or
   reachability changes. The usual item-added and item-updated events carry the pairing message.
-  Sending text and files uses the usual send requests.
+  Sending text and files uses the usual send requests. Outgoing Pings share the [KDE Connect
+  rate limit](kdeconnect.md#what-the-user-sees), including legacy requests and manual retries.
 - The local network (see [xmpp.md](xmpp.md#bonjour-chat)): whether a network wants the Wi-Fi link
   and whether one runs Always (`lan.status`), and the platform handing over the Wi-Fi interface, its
   index and IPv4 addresses while it holds the multicast lock, or taking them away (`lan.link`)

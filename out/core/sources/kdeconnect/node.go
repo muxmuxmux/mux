@@ -109,10 +109,11 @@ type Options struct {
 	// Addresses are hosts the announcement also goes to, for networks that drop broadcasts.
 	Addresses []string
 	// Loopback is for tests: every socket binds 127.0.0.1 on an ephemeral port, nothing is
-	// broadcast, loopback senders are accepted, and the port ranges and rate limits are off.
+	// broadcast, loopback senders are accepted, and the discovery port ranges and rate limits are off.
 	Loopback    bool
 	PairTimeout time.Duration
 	Now         func() time.Time
+	PingLimiter *PingLimiter
 
 	// HealthInterval is how often the supervisor probes the TCP listener and retries a missing UDP
 	// socket while the app is on screen; 0 is 30 seconds (kdeconnect.md "Self-healing").
@@ -214,6 +215,9 @@ func NewNode(o Options) (*Node, error) {
 		addrs: append([]string(nil), o.Addresses...), devices: map[string]*device{}}
 	if n.now == nil {
 		n.now = time.Now
+	}
+	if n.opts.PingLimiter == nil {
+		n.opts.PingLimiter = NewPingLimiter(n.now, nil, nil)
 	}
 	if n.timeout == 0 {
 		n.timeout = defaultPairTimeout
@@ -1393,7 +1397,15 @@ func (n *Node) Ping(id, message string) error {
 
 // PingTo sends only to the original paired certificate when fingerprint is set.
 func (n *Node) PingTo(id, fingerprint, message string) error {
-	l, _, err := n.pairedLinkFor(id, TypePing, fingerprint)
+	_, device, err := n.pairedLinkFor(id, TypePing, fingerprint)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrShareNotSent, err)
+	}
+	if err = n.opts.PingLimiter.admit(device.Fingerprint); err != nil {
+		return fmt.Errorf("%w: %w", ErrShareNotSent, err)
+	}
+	// The durable admission may have waited on disk while the connection or pairing changed.
+	l, _, err := n.pairedLinkFor(id, TypePing, device.Fingerprint)
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrShareNotSent, err)
 	}

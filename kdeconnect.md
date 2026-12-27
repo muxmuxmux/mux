@@ -90,6 +90,10 @@ official app shows up twice on the computer, and that pairing both is fine.
 - Text, file shares and pings are recorded before dispatch. If the device is offline, the row
   shows **Failed** with the reason and **Retry**. Retry uses the same paired device and pinned
   certificate. An unconfirmed delivery remains visible without an automatic resend.
+- Ping permits one send attempt per paired device certificate every 10 seconds and six attempts
+  per Mux installation in any rolling minute. The limit applies to every Ping action and Retry.
+  A throttled attempt fails immediately with the time to wait. Mux never queues a Ping for the
+  end of the wait. The short local limit survives restarts. Text and file sharing continue.
 - Text and pings show **Sent** once the packet is written to the device's link. KDE Connect
   acknowledges no packet, so they never show **Delivered**.
 - A file shows **Delivered** when the device has fetched the whole payload and closed the payload
