@@ -1,0 +1,80 @@
+{
+  "description": "Propose an exact Follow-up update for review. Always supply the resulting next action, keeping its current value if still correct. Add links only by exact authorized IDs.",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "profile_id": {
+        "type": "string"
+      },
+      "id": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "expected_revision": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "title": {
+        "type": "string"
+      },
+      "summary": {
+        "type": "string"
+      },
+      "content": {
+        "type": "string"
+      },
+      "next_action": {
+        "type": "string",
+        "description": "Resulting next action. Repeat the current value if unchanged; empty only to clear it."
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "open",
+          "waiting",
+          "done",
+          "dismissed"
+        ]
+      },
+      "add_links": {
+        "type": "array",
+        "maxItems": 8,
+        "items": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "chat",
+                "message",
+                "email",
+                "person",
+                "event"
+              ]
+            },
+            "id": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "conversation_id": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "required": [
+            "kind",
+            "id"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "profile_id",
+      "id",
+      "expected_revision",
+      "next_action"
+    ],
+    "additionalProperties": false
+  }
+}

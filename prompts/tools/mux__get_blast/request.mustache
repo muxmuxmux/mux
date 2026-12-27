@@ -1,0 +1,17 @@
+{
+  "description": "Returns a saved Blast's members that are inside this client's access, with their exact routes.",
+  "parameters": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      {{>includes/tool-parameters/profile.mustache}},
+      "blast_id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "profile_id",
+      "blast_id"
+    ]
+  }
+}
