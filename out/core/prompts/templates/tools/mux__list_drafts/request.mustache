@@ -1,0 +1,21 @@
+{
+  "description": "Lists the drafts this client saved in the profile, newest first.",
+  "parameters": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      {{>includes/tool-parameters/profile.mustache}},
+      "kind": {
+        "type": "string",
+        "enum": [
+          "message",
+          "email"
+        ]
+      },
+      {{>includes/tool-parameters/pagination.mustache}}
+    },
+    "required": [
+      "profile_id"
+    ]
+  }
+}
