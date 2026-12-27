@@ -187,6 +187,9 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 	if strings.HasPrefix(method, "phonetools.") {
 		return c.phoneHost(method, params)
 	}
+	if strings.HasPrefix(method, "finder.") {
+		return c.handleFinder(ctx, method, params)
+	}
 	switch method {
 	case "archive.key.status", "archive.key.reveal", "archive.key.rotate", "archive.import_key.status", "archive.import_key.set":
 		return c.handleArchiveKey(method, params)
@@ -1002,6 +1005,9 @@ func (c *Core) sendMessage(convID int64, text, replyTo string, clearDraft bool) 
 	}
 	if conv.ArchiveReadOnly {
 		return nil, errors.New("Imported conversation is read-only")
+	}
+	if _, ok := finderProviders[conv.Network]; ok {
+		return nil, errors.New("Find device channels only show saved observations")
 	}
 	if conv.Network == "imessage" {
 		return nil, errors.New("Open Messages to send on iMessage")

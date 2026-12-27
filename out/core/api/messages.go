@@ -257,6 +257,12 @@ func (c *Core) chatFeatures(conv *store.Conversation) (*Features, error) {
 // nonBridgeFeatures fills f for a conversation that no bridge connector serves, and reports
 // whether conv is one.
 func (c *Core) nonBridgeFeatures(conv *store.Conversation, f *Features) (bool, error) {
+	if finder, ok := finderProviders[conv.Network]; ok {
+		f.NetworkName = finder.name
+		f.UnavailableReason = "Find device channels only show saved observations"
+		f.SendTyping, f.ReceiptBanner, f.FetchLinkPreviews = false, false, false
+		return true, nil
+	}
 	if conv.Network == steamNetwork {
 		f.NetworkName = "Steam"
 		f.SendTyping, f.ReceiptBanner, f.FetchLinkPreviews = false, false, false

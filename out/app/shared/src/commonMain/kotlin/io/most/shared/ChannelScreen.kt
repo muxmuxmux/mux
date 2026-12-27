@@ -72,6 +72,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     onOpenMuxProfile: () -> Unit = {},
     onOpenMuxSettings: () -> Unit = onOpenMuxProfile,
     muxLinkProfile: String? = null,
+    onOpenFinderAccount: ((String) -> Unit)? = null,
+    onOpenFinderMap: ((Long) -> Unit)? = null,
 ) {
     val floating = LocalFloatingMuxAI.current
     val profileId = floating?.profileId ?: LocalProfiles.current?.scopeId
@@ -89,6 +91,13 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     if (archived != null) {
         if (archived.isDeviceSyncHistory) DeviceSyncHistory(api, archived, profileId, onBack)
         else ArchivedChannelContent(api, archived, onBack)
+        return
+    }
+    val finderChannel = conv?.takeIf { it.id == conversationId }
+    val finderProvider = finderChannel?.network?.let { FinderProvider.fromNetwork(it) }
+    if (finderChannel != null && finderProvider != null) {
+        FinderDeviceChat(api, finderChannel, finderProvider, profileId, onBack, onOpenProfile, onOpenFinderAccount, onOpenFinderMap,
+            onOpenConversation)
         return
     }
     val draftState = rememberDraft(api, conversationId = conversationId)
@@ -303,7 +312,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                     items = emptyList()
                     return@collect
                 }
-                if (current.archiveReadOnly) return@collect
+                if (current.archiveReadOnly || current.network.isFinderNetwork()) return@collect
                 if (!reloadLatest(visibleOnly = false)) return@collect
                 if (channelUnavailable) return@collect
                 if (linked != null && !linkOpened) {

@@ -104,6 +104,8 @@ func (c *Core) accountViewIn(ctx context.Context, from *store.Store, a *store.Ac
 	switch {
 	case a.Network == macPhotosNetwork:
 		v.CanRemove = c.cfg.MacHost && a.ID == macPhotosAccount && a.Kind == "photos" && a.BridgeID == ""
+	case finderAccount(a):
+		v.CanRemove = true
 	case a.BridgeID != "":
 		v.CanRemove, v.CanReconnect = true, true
 	case isEmailNetwork(a.Network) || a.Network == store.GitHubNetwork || a.Network == srctracking.Network || a.Network == androidsms.Network || a.Network == steamNetwork || a.Network == "imessage":
@@ -363,6 +365,8 @@ func (c *Core) removeAccount(id string) error {
 		defer c.smsMu.Unlock()
 	case acc.Network == arrivals.Network:
 		// Nothing runs in the core; the app releases its folder grant (nearby-share.md).
+	case finderAccount(acc):
+		// Only local observations are stored. There is no provider session to close.
 	case acc.Network == kdeconnect.Network:
 		c.kdeconnectRemoveAccount()
 	case acc.Network == srctracking.Network:

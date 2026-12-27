@@ -149,7 +149,7 @@ sealed interface Screen {
     /** The Map; with [photos] its Photos layer is on, filtered to [photoPerson] when set (google-photos.md). */
     data class GraphMap(val query: String? = null, val photos: Boolean = false, val photoPerson: Long = 0, val photoPersonName: String = "",
         /** Picking a place for this person's location (graph.md "Where people live"). */
-        val pickFor: Long = 0, val focusPerson: Long = 0, val focusPlace: String = "") : Screen {
+        val pickFor: Long = 0, val focusPerson: Long = 0, val focusPlace: String = "", val finderConversation: Long = 0) : Screen {
         @kotlinx.serialization.Transient
         internal var preview: PersonMapFocus? = null
         @kotlinx.serialization.Transient
@@ -742,7 +742,9 @@ fun App(
                     onOpenConversation = { push(Screen.Channel(it, "")) },
                     onVerifyLocalSend = { id, profile -> push(Screen.LocalSendVerification(id, profile)) },
                     onOpenMuxProfile = { push(Screen.MuxAssistantProfile) },
-                    onOpenMuxSettings = { push(settingsRouteScreen("mux-ai")) })
+                    onOpenMuxSettings = { push(settingsRouteScreen("mux-ai")) },
+                    onOpenFinderAccount = { push(Screen.AccountSettings(it)) },
+                    onOpenFinderMap = { push(Screen.GraphMap(finderConversation = it)) })
                 Screen.MuxAssistantProfile -> MuxAssistantProfileScreen(api, onBack = { pop() },
                     onConfiguration = { push(settingsRouteScreen("mux-ai")) },
                     onVoiceClone = { navScope.launch { push(api.myVoiceDestination(forMux = true)) } },
@@ -816,7 +818,9 @@ fun App(
                         photosOn = s.photos, photoPerson = s.photoPerson, photoPersonName = s.photoPersonName, pickFor = s.pickFor,
                         focusPerson = s.focusPerson, focusPlace = s.focusPlace, preview = preview,
                         onOpenPhotos = { id, name -> push(Screen.GPhotosTimeline(id, name)) },
-                        onOpenActivitySource = { push(Screen.Channel(it.conversationId, "")) })
+                        onOpenActivitySource = { push(Screen.Channel(it.conversationId, "")) },
+                        finderConversation = s.finderConversation,
+                        onOpenDevice = { id, title -> push(Screen.Channel(id, title)) })
                 }
                 Screen.GraphSettings -> GraphSettingsScreen(api, onBack = { pop() },
                     onNotifications = { push(settingsRouteScreen("notifications")) },
@@ -877,10 +881,12 @@ fun threadScreen(
     t: Thread, networks: List<String> = emptyList(), accountIds: List<String> = emptyList(), profileId: String? = null,
 ): Screen {
     val person = t.personId
+    val finderConversation = t.singleFinderConversation()
     return when {
         // An MCP client's activity chat (mcp-server.md "Client activity chats").
         t.kind == McpClientThreadKind -> Screen.McpClient(t.id.removePrefix("mcp:"))
         t.archiveReadOnly -> Screen.Channel(t.conversationId, t.title)
+        finderConversation != null -> Screen.Channel(finderConversation, t.title)
         t.kind == "person" && person != null -> Screen.Person(person)
         t.groupId != 0L -> Screen.Group(t.groupId, networks, accountIds)
         t.conversationKind == "event" && t.conversationId > 0 -> {

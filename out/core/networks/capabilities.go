@@ -271,10 +271,12 @@ var muxChatCapabilities = Capabilities{
 }
 
 var sourceCapabilities = map[string]Capabilities{
-	"muxchat":  muxChatCapabilities,
-	"muxai":    MuxAICapabilities,
-	"steam":    SteamCapabilities,
-	"imessage": MacMessagesCapabilities,
+	"googlefindhub": finderCapabilities,
+	"applefindmy":   finderCapabilities,
+	"muxchat":       muxChatCapabilities,
+	"muxai":         MuxAICapabilities,
+	"steam":         SteamCapabilities,
+	"imessage":      MacMessagesCapabilities,
 	"androidsms": {
 		Broadcasts:          No("Phone SMS reads device history; send from the default SMS app"),
 		Requests:            No("the Android SMS provider holds sent and received messages"),
@@ -299,6 +301,31 @@ var sourceCapabilities = map[string]Capabilities{
 		AddContact:          No("the profile offers Add to phone contacts"),
 		Follow:              No("SMS has no following"),
 	},
+}
+
+var finderCapabilities = Capabilities{
+	Broadcasts:          No("Find device channels have no messaging"),
+	Requests:            No("Find devices do not have message requests"),
+	Wake:                No("Mux stores only user-entered observations"),
+	Refresh:             No("current status is available on the provider's site"),
+	Directory:           No("saved devices cannot look up people"),
+	LiveLocationReceive: No("positions are saved observations"),
+	LiveLocationSend:    No("Find device channels do not share locations"),
+	StartByEmail:        No("Find devices cannot start chats"),
+	CustomStatus:        No("devices have saved status only"),
+	Stories:             No("Find devices do not have stories"),
+	PresenceReceive:     PresenceNone("device status is a saved report"),
+	PresenceBroadcast:   No(noPresenceBroadcast),
+	IncomingCalls:       No("Find devices do not have calls"),
+	ChatCustomization:   No("Find device channels show saved observations"),
+	TypingReceive:       No("Find device channels have no messages"),
+	TypingSend:          No("Find device channels have no messages"),
+	Block:               No("account and device entries are managed on the provider's site"),
+	ReportSpam:          No("Find device channels do not receive messages"),
+	DeleteChat:          No("Find device channels have no provider chat to delete"),
+	RemoveConnection:    No("account and device entries are managed on the provider's site"),
+	AddContact:          No("device identities can be linked to a Mux contact"),
+	Follow:              No("Find devices do not have follows"),
 }
 
 // MuxAICapabilities describes the mux assistant (mux-ai.md "Network declarations"): one fixed contact, the

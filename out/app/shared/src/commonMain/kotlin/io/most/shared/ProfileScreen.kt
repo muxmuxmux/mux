@@ -66,7 +66,7 @@ import kotlinx.coroutines.launch
 data class IdentityRow(val network: String, val identities: List<IdentityInfo>) {
     val name: String get() = identities.firstNotNullOfOrNull { it.displayName.ifBlank { null } } ?: handles.firstOrNull() ?: ""
     val handles: List<String> get() = identities.flatMap { it.phones + it.emails }.distinct()
-        .ifEmpty { identities.map { it.nativeId.removePrefix("lid-") }.take(1) }
+        .ifEmpty { if (network.isFinderNetwork()) emptyList() else identities.map { it.nativeId.removePrefix("lid-") }.take(1) }
 }
 
 /** Groups a person's identities per network, joining identities on one network that share a phone. */
@@ -366,7 +366,7 @@ internal fun ProfileScreen(
                         canTranslate = p.channels.isNotEmpty() && LanguageTools.translation.available,
                         canVoiceClone = VoiceCloning.engine.available,
                         loadsRemoteImages = loadsRemoteImages, discovery = discovery,
-                        canMarkSelf = p.identities.any { !it.isNearbyDeviceIdentity() },
+                        canMarkSelf = p.identities.any { !it.isNearbyDeviceIdentity() && !it.network.isFinderNetwork() },
                         selfMarked = otherSelfMarks.size, selfFromAccounts = p.isSelf && p.identities.any { it.id !in p.selfMarked },
                         phoneContact = phoneContactState(canSavePhoneContacts, p.identities, p.isSelf),
                     ))
@@ -407,7 +407,9 @@ internal fun ProfileScreen(
                                 discovery = api.setDiscoveryPreference(p.id, a == ProfileAction.AlwaysShow)
                             }
                             // This is me (people.md "Marking yourself"): the person's identities become the user's own.
-                            ProfileAction.ThisIsMe -> act { api.markSelf(identityIds = p.identities.filterNot { it.isNearbyDeviceIdentity() }.map { it.id }) }
+                            ProfileAction.ThisIsMe -> act {
+                                api.markSelf(identityIds = p.identities.filterNot { it.isNearbyDeviceIdentity() || it.network.isFinderNetwork() }.map { it.id })
+                            }
                             // This isn't me removes the user's own marks; marks from accounts stay.
                             ProfileAction.ThisIsntMe -> act { api.unmarkSelf(otherSelfMarks) }
                             ProfileAction.FromAccounts -> {}
@@ -839,6 +841,7 @@ private fun ChannelsAndIdentities(
     act: (suspend () -> Unit) -> Unit,
 ) {
     var detaching by remember(p.id, profileId) { mutableStateOf<IdentityRow?>(null) }
+    val finderDevices = rememberFinderDevices(api, profileId, rows.any { it.network.isFinderNetwork() }, personId = p.id).devices
     fun detachable(row: IdentityRow): Boolean {
         val ids = row.identities.map { it.id }.toSet()
         return ids.isNotEmpty() && ids.size < p.identities.size && ids.all { it in p.unlinkableIdentityIds } &&
@@ -856,8 +859,12 @@ private fun ChannelsAndIdentities(
             val routes = rowRoutes(row)
             val inline = routes.singleOrNull()
             val remove: (() -> Unit)? = if (detachable(row)) ({ detaching = row }) else null
+            val finder = finderDevices.singleOrNull { device ->
+                device.provider == row.network && row.identities.singleOrNull()?.id == device.identityId
+            }
             IdentityRowItem(p, row, profileIdentityHandles(row, contactFields), onMarkMine, onCopy, remove, inline, inline?.channel == p.defaultChannel,
-                onSetDefault = inline?.let { route -> { changeDefault(route) } })
+                onSetDefault = inline?.let { route -> { changeDefault(route) } }, finder = finder,
+                onOpenDevice = finder?.let { device -> { onOpenConversation(device.conversationId, device.name) } })
             if (inline == null) {
                 for (route in routes) ProfileDefaultRouteRow(route, p.defaultChannel == route.channel, { changeDefault(route) }, remove)
             }
@@ -891,15 +898,20 @@ private fun IdentityRowItem(
     p: PersonDetail, row: IdentityRow, visibleHandles: List<String>, onMarkMine: (List<Long>) -> Unit,
     onCopy: (String) -> Unit, onRemove: (() -> Unit)?,
     route: PersonDefaultRoute?, isDefault: Boolean, onSetDefault: (() -> Unit)?,
+    finder: FinderDeviceSummary?,
+    onOpenDevice: (() -> Unit)?,
 ) {
     var menu by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(start = ProfileCardInset, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         NetworkIcon(row.network, 20)
         Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
+        val openDevice = if (onOpenDevice == null) Modifier
+            else Modifier.clickable(onClickLabel = "Open device chat", onClick = onOpenDevice).padding(vertical = 4.dp)
+        Column(Modifier.weight(1f).then(openDevice)) {
             Text(row.name, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val handles = visibleHandles.joinToString(", ").takeIf { it.isNotBlank() && it != row.name }
-            Text(listOfNotNull(networkLabel(row.network), handles).joinToString(" · "), style = MaterialTheme.typography.bodySmall,
+            val source = finder?.let { networkWithAccount(LocalAccounts.current, row.network, it.accountId) } ?: networkLabel(row.network)
+            Text(listOfNotNull(source, handles, finder?.let { finderReportedStatus(it.status) }).joinToString(" · "), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (route != null) {
                 Text("From ${defaultRouteSender(LocalAccounts.current, route)}",
@@ -914,12 +926,13 @@ private fun IdentityRowItem(
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
-        Box {
+        if (!row.network.isFinderNetwork() || onOpenDevice != null || onRemove != null) Box {
             IconButton(onClick = { menu = true }) { Icon(Glyphs.More, contentDescription = "More for ${row.name}", modifier = Modifier.size(20.dp)) }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                MenuItem("Copy", MenuGlyphs.Copy, onClick = { menu = false; onCopy(row.handles.joinToString("\n")) })
+                if (onOpenDevice != null) MenuItem("Open device chat", Glyphs.Chat, onClick = { menu = false; onOpenDevice() })
+                if (!row.network.isFinderNetwork()) MenuItem("Copy", MenuGlyphs.Copy, onClick = { menu = false; onCopy(row.handles.joinToString("\n")) })
                 // This address is mine: only this row's identities become the user's own.
-                if (!p.isSelf && row.identities.none { it.isNearbyDeviceIdentity() }) {
+                if (!p.isSelf && row.identities.none { it.isNearbyDeviceIdentity() || it.network.isFinderNetwork() }) {
                     MenuItem("This address is mine", Glyphs.Contact, onClick = { menu = false; onMarkMine(row.identities.map { it.id }) })
                 }
                 if (onSetDefault != null) MenuItem(if (isDefault) "Clear default" else "Make default", Glyphs.Contact,

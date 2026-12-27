@@ -74,6 +74,7 @@ fetches from every source itself, the way Beeper's on-device mode does.
 - [localsend.md](localsend.md): LocalSend, opt-in file and text sharing with devices on the same Wi-Fi.
 - [mux-messaging.md](mux-messaging.md): private text, photos and files between linked Mux devices.
 - [kdeconnect.md](kdeconnect.md): KDE Connect, the opt-in local-network link to the user's computers.
+- [find-devices.md](find-devices.md): Google Find Hub and Apple Find My device entries.
 - [irc.md](irc.md): IRC servers and bouncers (soju, ZNC): channels and queries, history and the
   battery cost of a live connection.
 - [login-and-health.md](login-and-health.md): login flows and per-account health.

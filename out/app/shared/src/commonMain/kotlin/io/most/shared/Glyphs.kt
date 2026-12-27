@@ -863,6 +863,8 @@ fun networkGlyph(network: String): ImageVector = when (networkIconSource(network
     "outlook" -> Glyphs.Outlook
     "bitchat" -> Glyphs.Bitchat
     "kdeconnect" -> Glyphs.KdeConnect
+    "googlefindhub" -> Glyphs.Place
+    "applefindmy" -> Glyphs.Nearby
     "irc" -> Glyphs.Irc
     "bonjour" -> Glyphs.Bonjour
     // Not brands.

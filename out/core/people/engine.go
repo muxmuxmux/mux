@@ -23,7 +23,10 @@ var contactNetworks = map[string]int{"androidcontacts": 1, "maccontacts": 2, "qr
 
 // nameOnlyNetworks hold identities that are only a name, such as a face the user named in Google
 // Photos (google-photos.md "People"): they never link by rule 3's unique full name.
-var nameOnlyNetworks = map[string]bool{"gphotos": true, store.LinkedInExportNetwork: true, store.FacebookExportNetwork: true, store.InstagramExportNetwork: true}
+var nameOnlyNetworks = map[string]bool{
+	"gphotos": true, store.LinkedInExportNetwork: true, store.FacebookExportNetwork: true,
+	store.InstagramExportNetwork: true, store.GoogleFindHubNetwork: true, store.AppleFindMyNetwork: true,
+}
 
 // IsContactNetwork reports whether network holds contact cards.
 func IsContactNetwork(network string) bool {

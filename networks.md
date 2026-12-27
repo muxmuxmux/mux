@@ -70,6 +70,9 @@ The core's capabilities, per network (`networks.list` → `capabilities`):
 
 [Steam](steam.md) uses an on-device Android transport for Friends direct messages.
 
+[Find devices](find-devices.md) has separate Google Find Hub and Apple Find My accounts.
+Device observations are saved locally and device actions open the provider's site.
+
 [The mux assistant](mux-ai.md) (`muxai`) is a network with one fixed contact and one conversation. Its rows
 in `NetworkSpecs.kt` and the core's capabilities declare every optional feature No, with the
 reasons in [mux-ai.md](mux-ai.md#network-declarations).
@@ -141,6 +144,7 @@ deliberately not supported with the reason in `NetworkSpecs`, `Capabilities` or 
 | Bonjour | Y | N | N | N | N | N | N | N |
 | Bitchat | Y | Y (verify code) | Y | – | N | N | – | – |
 | LocalSend, KDE Connect | Y | N | N | – | N | N | – | – |
+| Google Find Hub, Apple Find My | Y | N | N | N | N | N | N | N |
 | Quick Share | Y | N | N | – | N | – | – | – |
 | Gmail, Outlook | Y | N (email chip) | N (mailto) | – | – | Y | Y | Y (correspondents) |
 | IMAP, POP3 | Y | N (email chip) | N (mailto) | N (email only) | N | N (individual email only) | Y | Y (correspondents) |

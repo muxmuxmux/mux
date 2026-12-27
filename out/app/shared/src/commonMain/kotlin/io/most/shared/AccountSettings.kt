@@ -231,6 +231,12 @@ fun AccountSettingsScreen(
                 Button(onClick = { act("Label saved") { api.setAccountLabel(acc.id, label); labelDraft = null } }) { Text("Save label") }
             }
 
+            val finder = FinderProvider.fromNetwork(acc.network)
+            if (finder != null) {
+                FinderAccountDevices(api, acc, finder, LocalProfiles.current?.active ?: GlobalProfileId, onRemoved = onBack)
+                return@Column
+            }
+
             if (acc.network in ReceiveOnlyEmailNetworks) {
                 Section("Outgoing mail")
                 OutgoingMailSettings(api, acc.id)
