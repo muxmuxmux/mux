@@ -4,6 +4,7 @@ package io.most.shared
 // Dates come from the recorded package version codes at the cited revisions.
 // Archived entries have versioned build notes but no retained delivery evidence used by this catalog.
 internal val muxReleaseHistory = ReleaseHistory(listOf(
+    release("1.0.131", "2026-12-27", "Limit repeated KDE Connect Pings and show how long to wait before sending another."),
     release("1.0.130", "2026-12-26", "Save Google Find Hub and Apple Find My devices by entering their details or pasting a selected browser capture.", "See saved status in device chats and show saved positions on the map.", "Open the exact linked paired chat or send a Ping to the linked KDE Connect device."),
     release("1.0.128", "2026-12-26", "Create Matters directly in Mux AI, use instructions from the open conversation, and process incoming messages sooner.", "Warm up Talk before recording, call directly from contacts, and keep the ended-call screen open.", "Select recipients in Search to start a group chat or Blast."),
     release("1.0.127", "2026-12-26", "Recognize approximate archive sizes in Facebook and Instagram exports, and offer file import or an external browser from the guided menu.", "Ask Mux AI to search the public web or read public pages in chats and Matters.", "See matching local contacts as you type while search loads messages and other results."),

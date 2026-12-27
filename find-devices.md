@@ -26,7 +26,7 @@ it. Select a route explicitly even if the device and its paired endpoint already
 same contact. The pairing ID helps distinguish devices with the same name. Linking sends
 nothing. The action checks the active profile and current pairing.
 When the pairing is removed or its certificate changes, the saved link cannot address the
-replacement. Ping uses the usual KDE Connect sending status.
+replacement. Ping uses the usual KDE Connect sending status and [rate limit](kdeconnect.md#what-the-user-sees).
 
 Provider reads, if supported, run only while Mux is on screen, within the authenticated account's
 provider limits. They require a verified account and stable identifiers for devices. A control such
