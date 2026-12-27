@@ -14,27 +14,28 @@ import (
 // macLoginFlows describes the sign-in steps the Mac host supports. It controls Core startup,
 // Accounts discovery and direct login requests. Android keeps the connector's existing policy.
 var macLoginFlows = map[string][]string{
-	"telegram":   {"phone", "qr"},
-	"whatsapp":   {"qr", "phone"},
-	"signal":     {"qr"},
-	"discord":    {"qr", "DEBUG_USERINPUT_token"},
-	"line":       {"dev.highest.matrix.line.qr_login", "dev.highest.matrix.line.email_login"},
-	"matrix":     {"password", "sso"},
-	"xmpp":       {"password"},
-	"irc":        {"bouncer", "libera", "oftc", "server"},
-	"gmail":      {"app_password"},
-	"imap":       {incomingMailFlow},
-	"pop3":       {incomingMailFlow},
-	"outlook":    {"oauth"},
-	"github":     {"token", "device"},
-	"googlechat": {networks.GoogleChatPasteFlowID},
-	"messenger":  {"messenger", "facebook"},
-	"instagram":  {"instagram"},
-	"x":          {"cookies"},
-	"linkedin":   {"cookies", "password"},
-	"reddit":     {"browser"},
-	"slack":      {"token", "email"},
-	"muxai":      {"chatgpt", "endpoint"},
+	"telegram":    {"phone", "qr"},
+	"whatsapp":    {"qr", "phone"},
+	"signal":      {"qr"},
+	"discord":     {"qr", "DEBUG_USERINPUT_token"},
+	"line":        {"dev.highest.matrix.line.qr_login", "dev.highest.matrix.line.email_login"},
+	"matrix":      {"password", "sso"},
+	"xmpp":        {"password"},
+	"irc":         {"bouncer", "libera", "oftc", "server"},
+	"gmail":       {"app_password"},
+	"imap":        {incomingMailFlow},
+	"pop3":        {incomingMailFlow},
+	"outlook":     {"oauth"},
+	"github":      {"token", "device"},
+	"googlechat":  {networks.GoogleChatPasteFlowID},
+	"messenger":   {"messenger", "facebook"},
+	"instagram":   {"instagram"},
+	"x":           {"cookies"},
+	"linkedin":    {"cookies", "password"},
+	"reddit":      {"browser"},
+	"slack":       {"token", "email"},
+	"muxai":       {"chatgpt", "endpoint"},
+	"applefindmy": {appleFinderFlow},
 }
 
 func macBridgeNetworks() []string {
@@ -70,6 +71,9 @@ func (c *Core) networkList() []*NetworkInfo {
 		}
 	}
 	out = append(out, c.gmailNetworkInfo(), c.outlookNetworkInfo(), genericMailNetworkInfo(gmail.IMAPNetwork), genericMailNetworkInfo(gmail.POP3Network), c.githubNetworkInfo(), c.muxAINetworkInfo())
+	if c.cfg.SecretsKey != "" {
+		out = append(out, c.appleFinderNetwork())
+	}
 	if !c.cfg.MacHost {
 		return out
 	}

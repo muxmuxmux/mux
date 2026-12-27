@@ -70,8 +70,9 @@ The core's capabilities, per network (`networks.list` → `capabilities`):
 
 [Steam](steam.md) uses an on-device Android transport for Friends direct messages.
 
-[Find devices](find-devices.md) has separate Google Find Hub and Apple Find My accounts.
-Device observations are saved locally and device actions open the provider's site.
+[Find devices](find-devices.md) supports Apple Find My accounts and preserves existing devices
+saved under either Find provider. Apple Find My reads authorized devices while the app is open.
+Find accounts do not supply a messaging route.
 
 [The mux assistant](mux-ai.md) (`muxai`) is a network with one fixed contact and one conversation. Its rows
 in `NetworkSpecs.kt` and the core's capabilities declare every optional feature No, with the

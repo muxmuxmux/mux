@@ -79,8 +79,6 @@ fun AccountsScreen(
     var addingKdeConnect by remember { mutableStateOf(false) }
     var addingMuxAI by remember { mutableStateOf(false) }
     var addingPhoneSource by remember { mutableStateOf<String?>(null) }
-    var addingFinder by remember(profile) { mutableStateOf<FinderProvider?>(null) }
-    var finderAvailable by remember(api, profile) { mutableStateOf(false) }
     var importAccountId by rememberSaveable { mutableStateOf<String?>(null) }
     // Whether the core has Tracking, which is added from here rather than signed in to (tracking.md).
     var trackingSupported by remember { mutableStateOf(false) }
@@ -95,11 +93,6 @@ fun AccountsScreen(
             accountsLoaded = true
             error = null
         }, onError = { error = it.message })
-    }
-    LaunchedEffect(api, active, profile) {
-        if (active) observeAccountReads(api.client.events, eventTypes = setOf("core.ready"),
-            read = { api.finderAccounts(profile ?: GlobalProfileId) },
-            onValue = { finderAvailable = true }, onError = { finderAvailable = false })
     }
     // Auxiliary settings must not delay the account health subscription or its readback.
     LaunchedEffect(api, active) {
@@ -172,7 +165,6 @@ fun AccountsScreen(
     val systemSetup = SystemSourcesHook.sync.takeIf { platformCapabilities.macSystemSources }
     val nativeNetworks = if (systemSetup == null) emptySet() else nativeMacNetworks
     val sourceSetup = buildMap<String, () -> Unit> {
-        if (finderAvailable) for (provider in FinderProvider.entries) put(provider.network) { addingFinder = provider }
         if (BitchatHook.requestPermissions != null) put("bitchat") { addingBitchat = true }
         if (LocalSendHook.available) put("localsend") { addingLocalSend = true }
         if (KdeConnectHook.available) put("kdeconnect") { addingKdeConnect = true }
@@ -189,7 +181,7 @@ fun AccountsScreen(
     }
     val layout = remember(accounts, nativeStates) { accountsLayout(accountsWithNativeSetup(accounts, nativeStates)) }
     val choices = accountSetupChoices(accounts, netById.keys + sourceSetup.keys,
-        sourceSetup.keys.filterTo(mutableSetOf()) { FinderProvider.fromNetwork(it) == null },
+        sourceSetup.keys,
         phoneSetup + (nativeNetworks - nativeStates.keys),
         unavailable = unavailableSetup)
         .filterNot { it.network == GPhotosNetwork || it.network in nativeStates }
@@ -315,12 +307,6 @@ fun AccountsScreen(
     if (addingBitchat) BitchatSetupSheet(api, onDismiss = { addingBitchat = false }, onAdded = { addingBitchat = false })
     if (addingLocalSend) LocalSendSetupSheet(api, onDismiss = { addingLocalSend = false }, onAdded = { addingLocalSend = false })
     if (addingKdeConnect) KdeConnectSetupSheet(api, onDismiss = { addingKdeConnect = false }, onAdded = { addingKdeConnect = false })
-    addingFinder?.let { provider ->
-        FinderAccountSetup(api, provider, profile ?: GlobalProfileId, onDismiss = { addingFinder = null }, onAdded = { id ->
-            addingFinder = null
-            onAccount(id)
-        })
-    }
     if (addingMuxAI) MuxAISetupSheet(api, onDismiss = { addingMuxAI = false }, onAdded = { conversationId ->
         addingMuxAI = false
         AppNavigation.request(NavRequest.Conversation(conversationId, MuxAIName))
@@ -368,7 +354,7 @@ private fun indicatorColor(level: HealthLevel): Color = Health(level, "").color
 @Composable
 internal fun AccountListRow(acc: Account, nativeState: String?, unavailable: String?, onClick: () -> Unit) {
     val health = accountHealth(acc)
-    val finder = FinderProvider.fromNetwork(acc.network)
+    val savedFinder = FinderProvider.fromNetwork(acc.network) != null && acc.loginId.isBlank()
     // An address book shows what it last synced (contacts.md), not "Connected".
     val synced = acc.kind == "contacts" && health.level == HealthLevel.Good && acc.stateMessage.isNotBlank()
     val status = buildList {
@@ -378,7 +364,7 @@ internal fun AccountListRow(acc: Account, nativeState: String?, unavailable: Str
             add("Read-only history")
             add(acc.peerConnectionLabel())
         } else {
-            if (unavailable == null) add(if (finder != null) "Saved locally" else if (acc.importedPlaceholder) "Needs sign-in" else
+            if (unavailable == null) add(if (savedFinder) "Saved locally" else if (acc.importedPlaceholder) "Needs sign-in" else
                 nativeState?.let { systemSourceSummary(acc.network, it) } ?: if (synced) acc.stateMessage else health.label)
             if (acc.prefs.muted) add("muted")
         }
@@ -401,7 +387,7 @@ internal fun AccountListRow(acc: Account, nativeState: String?, unavailable: Str
             Text(name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val level = when {
-                    finder != null -> HealthLevel.Unknown
+                    savedFinder -> HealthLevel.Unknown
                     nativeState == null -> health.level
                     systemSourceBusy(nativeState) -> HealthLevel.Busy
                     nativeState in setOf("ready", "limited", "catching_up") -> HealthLevel.Good

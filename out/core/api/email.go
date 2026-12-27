@@ -23,6 +23,7 @@ import (
 	"most/core/people"
 	"most/core/secrets"
 	"most/core/sources"
+	"most/core/sources/finder"
 	"most/core/sources/github"
 	"most/core/sources/gmail"
 	"most/core/sources/outlook"
@@ -371,6 +372,15 @@ func (l *gmailLogin) SubmitUserInput(ctx context.Context, input map[string]strin
 // nativeLogin returns the login process of a native source's flow, if networkID is one.
 func (c *Core) nativeLogin(networkID, flowID string) (bridgev2.LoginProcess, bool, error) {
 	switch networkID {
+	case store.AppleFindMyNetwork:
+		if c.cfg.SecretsKey == "" || flowID != "" && flowID != appleFinderFlow {
+			return nil, true, errors.New("Apple Find My sign-in requires Mux's encrypted credential store.")
+		}
+		source, err := finder.NewApple()
+		if err != nil {
+			return nil, true, err
+		}
+		return &appleFinderLogin{core: c, source: source}, true, nil
 	case gmail.Network:
 		if flowID != "" && flowID != "app_password" {
 			return nil, true, fmt.Errorf("unknown Gmail login %q", flowID)

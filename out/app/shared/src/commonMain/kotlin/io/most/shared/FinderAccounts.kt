@@ -63,23 +63,17 @@ internal data class FinderDeviceSummary(
     val personId: Long = 0,
     val source: String = "manual",
     val history: List<FinderStatusObservation> = emptyList(),
+    val canPlaySound: Boolean = false,
 )
+
+@Serializable
+private data class FinderRefreshResult(val refreshed: Boolean = false)
 
 @Composable
 internal fun rememberOpenFinderDashboard(provider: FinderProvider): () -> String? {
     val links = rememberLinkPlatform()
     return { links.open(provider.dashboard, LinkOpenHow.BrowserApp, inAppBrowser = false) }
 }
-
-internal suspend fun Api.finderAccounts(profileId: String): List<Account> =
-    client.request("finder.accounts.list", buildJsonObject { put("profile_id", profileId) })
-
-private suspend fun Api.createFinderAccount(provider: FinderProvider, label: String, profileId: String): Account =
-    client.request("finder.accounts.create", buildJsonObject {
-        put("provider", provider.network)
-        put("name", label)
-        put("profile_id", profileId)
-    })
 
 private suspend fun Api.finderAccountDevices(accountId: String, profileId: String): List<FinderDeviceSummary> =
     client.request("finder.devices.list", buildJsonObject {
@@ -90,7 +84,7 @@ private suspend fun Api.finderAccountDevices(accountId: String, profileId: Strin
 private suspend fun Api.saveFinderDevice(
     accountId: String,
     profileId: String,
-    deviceId: String?,
+    deviceId: String,
     name: String,
     status: String,
     lastSeenAt: Long,
@@ -98,7 +92,7 @@ private suspend fun Api.saveFinderDevice(
 ): FinderDeviceSummary = client.request("finder.devices.save", buildJsonObject {
     put("account_id", accountId)
     put("profile_id", profileId)
-    deviceId?.let { put("device_id", it) }
+    put("device_id", deviceId)
     put("name", name)
     put("status", status)
     if (lastSeenAt > 0) put("last_seen_at", lastSeenAt)
@@ -180,42 +174,6 @@ internal fun finderReportedStatus(status: String): String = when (status) {
     else -> "Status unknown"
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-internal fun FinderAccountSetup(
-    api: Api,
-    provider: FinderProvider,
-    profileId: String,
-    onDismiss: () -> Unit,
-    onAdded: (String) -> Unit,
-) {
-    var label by remember(provider, profileId) { mutableStateOf("") }
-    var saving by remember(provider, profileId) { mutableStateOf(false) }
-    var error by remember(provider, profileId) { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
-    ModalBottomSheet(onDismissRequest = { if (!saving) onDismiss() }) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Add ${provider.label}", style = MaterialTheme.typography.titleLarge)
-            Text("Save your device details in Mux. Sign in and check current locations in ${provider.label}.")
-            OutlinedTextField(label, { label = it.take(80) }, label = { Text("Account label") },
-                placeholder = { Text("Personal") }, enabled = !saving, singleLine = true, modifier = Modifier.fillMaxWidth())
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            Button(enabled = label.isNotBlank() && !saving, onClick = {
-                saving = true
-                error = null
-                scope.launch {
-                    try { onAdded(api.createFinderAccount(provider, label.trim(), profileId).id) }
-                    catch (failure: Exception) {
-                        failure.rethrowCancellation()
-                        error = failure.message ?: "Couldn't save the account. Try again."
-                    } finally { saving = false }
-                }
-            }) { Text(if (saving) "Saving…" else "Save account") }
-        }
-    }
-}
-
 @Composable
 internal fun FinderAccountDevices(
     api: Api,
@@ -223,6 +181,7 @@ internal fun FinderAccountDevices(
     provider: FinderProvider,
     profileId: String,
     onRemoved: () -> Unit,
+    onSignIn: (() -> Unit)? = null,
 ) {
     val openDashboard = rememberOpenFinderDashboard(provider)
     val scope = rememberCoroutineScope()
@@ -230,12 +189,14 @@ internal fun FinderAccountDevices(
     val active = foreground && LocalScreenActive.current
     var devices by remember(account.id, profileId) { mutableStateOf<List<FinderDeviceSummary>?>(null) }
     var edit by remember(account.id, profileId) { mutableStateOf<FinderDeviceSummary?>(null) }
-    var adding by remember(account.id, profileId) { mutableStateOf(false) }
     var remove by remember(account.id, profileId) { mutableStateOf(false) }
     var removing by remember(account.id, profileId) { mutableStateOf(false) }
     var loadError by remember(account.id, profileId) { mutableStateOf<String?>(null) }
     var actionError by remember(account.id, profileId) { mutableStateOf<String?>(null) }
     var reload by remember(account.id, profileId) { mutableStateOf(0) }
+    val connected = account.loginId.isNotBlank()
+    var refreshing by remember(account.id, profileId) { mutableStateOf(false) }
+    var refreshMessage by remember(account.id, profileId) { mutableStateOf<String?>(null) }
 
     LaunchedEffect(api, account.id, profileId, active, reload) {
         if (!active) return@LaunchedEffect
@@ -243,22 +204,47 @@ internal fun FinderAccountDevices(
             read = { api.finderAccountDevices(account.id, profileId) }, onValue = {
                 devices = it
                 loadError = null
-            }, onError = { loadError = it.message ?: "Couldn't read saved devices." })
+            }, onError = { loadError = it.message ?: "Couldn't read devices." })
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Devices", style = MaterialTheme.typography.titleMedium)
-        Text("Open ${provider.label} to check your devices or play a sound. Saved details in Mux are snapshots.",
+        Text(if (connected) "Mux checks ${provider.label} while it’s open."
+            else "These saved entries show the details you added. Open ${provider.label} to check their current status.",
             style = MaterialTheme.typography.bodyMedium)
         OutlinedButton(onClick = { actionError = openDashboard() }) { Text("Open ${provider.label}") }
+        if (connected && account.state == "BAD_CREDENTIALS" && onSignIn != null) {
+            Button(onClick = onSignIn) { Text("Sign in again") }
+        } else if (connected) {
+            OutlinedButton(enabled = active && !refreshing, onClick = {
+                refreshing = true
+                refreshMessage = null
+                actionError = null
+                scope.launch {
+                    try {
+                        val result = api.client.request<FinderRefreshResult>("finder.accounts.refresh", buildJsonObject {
+                            put("account_id", account.id)
+                            put("profile_id", profileId)
+                        })
+                        refreshMessage = if (result.refreshed) "Devices refreshed."
+                            else "Mux will check again when this account is due."
+                    } catch (failure: Exception) {
+                        failure.rethrowCancellation()
+                        actionError = failure.message ?: "Couldn't refresh devices."
+                    } finally { refreshing = false }
+                }
+            }) { Text(if (refreshing) "Checking devices…" else "Check for updates") }
+        }
+        refreshMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         loadError?.let {
             Text(it, color = MaterialTheme.colorScheme.error)
             TextButton(onClick = { reload++ }) { Text("Try again") }
         }
         actionError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         val saved = devices
-        if (saved == null && loadError == null) Text("Loading saved devices…")
-        if (saved?.isEmpty() == true) Text("Choose Add device to save one from this account.")
+        if (saved == null && loadError == null) Text("Loading devices…")
+        if (saved?.isEmpty() == true) Text(if (connected) "Devices appear after the first successful check."
+            else "This account has no saved entries.")
         for (device in saved.orEmpty()) {
             Row(Modifier.fillMaxWidth()) {
                 Column(Modifier.weight(1f)) {
@@ -269,19 +255,19 @@ internal fun FinderAccountDevices(
                         AppNavigation.request(NavRequest.Conversation(device.conversationId, device.name))
                     }) { Text("Open device") }
                 }
-                TextButton(onClick = { edit = device }) { Text("Edit") }
+                if (!connected) TextButton(onClick = { edit = device }) { Text("Edit") }
             }
         }
-        Button(onClick = { adding = true }) { Text("Add device") }
         if (account.canRemove) TextButton(enabled = !removing, onClick = { remove = true }) {
             Text("Remove account", color = MaterialTheme.colorScheme.error)
         }
     }
-    if (adding || edit != null) FinderDeviceEditor(api, account.id, profileId, provider, edit,
-        onDismiss = { adding = false; edit = null }, onSaved = { adding = false; edit = null; reload++ })
+    edit?.let { device -> FinderDeviceEditor(api, account.id, profileId, provider, device,
+        onDismiss = { edit = null }, onSaved = { edit = null; reload++ }) }
     if (remove) AlertDialog(
         title = { Text("Remove ${accountDisplayName(account)}?") },
-        text = { Text("Mux will delete the saved device details for this account.") },
+        text = { Text(if (connected) "Mux will disconnect this account on this device and remove its saved device details."
+            else "Mux will delete the saved device details for this account.") },
         onDismissRequest = { if (!removing) remove = false },
         dismissButton = { TextButton(enabled = !removing, onClick = { remove = false }) { Text("Cancel") } },
         confirmButton = {
@@ -306,25 +292,25 @@ private fun FinderDeviceEditor(
     accountId: String,
     profileId: String,
     provider: FinderProvider,
-    device: FinderDeviceSummary?,
+    device: FinderDeviceSummary,
     onDismiss: () -> Unit,
     onSaved: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
-    var name by remember(device?.deviceId) { mutableStateOf(device?.name.orEmpty()) }
-    var status by remember(device?.deviceId) { mutableStateOf(device?.status ?: "unknown") }
-    var point by remember(device?.deviceId) { mutableStateOf(device?.location?.let { "${it.lat}, ${it.lng}" }.orEmpty()) }
-    var lastSeenAt by remember(device?.deviceId) { mutableStateOf(device?.lastSeenAt ?: 0) }
-    var saving by remember(device?.deviceId) { mutableStateOf(false) }
-    var error by remember(device?.deviceId) { mutableStateOf<String?>(null) }
+    var name by remember(device.deviceId) { mutableStateOf(device.name) }
+    var status by remember(device.deviceId) { mutableStateOf(device.status) }
+    var point by remember(device.deviceId) { mutableStateOf(device.location?.let { "${it.lat}, ${it.lng}" }.orEmpty()) }
+    var lastSeenAt by remember(device.deviceId) { mutableStateOf(device.lastSeenAt) }
+    var saving by remember(device.deviceId) { mutableStateOf(false) }
+    var error by remember(device.deviceId) { mutableStateOf<String?>(null) }
     val location = finderLocation(point)
     val invalidPoint = point.isNotBlank() && location == null
 
     ModalBottomSheet(onDismissRequest = { if (!saving) onDismiss() }) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(if (device == null) "Add device" else "Edit device", style = MaterialTheme.typography.titleLarge)
+            Text("Edit saved device", style = MaterialTheme.typography.titleLarge)
             Text("Save details for one device from ${provider.label}.")
             TextButton(enabled = !saving, onClick = {
                 val draft = finderBrowserDraft(provider, clipboard.getText()?.text.orEmpty())
@@ -364,7 +350,7 @@ private fun FinderDeviceEditor(
                 error = null
                 scope.launch {
                     try {
-                        api.saveFinderDevice(accountId, profileId, device?.deviceId, name.trim(), status, lastSeenAt, location)
+                        api.saveFinderDevice(accountId, profileId, device.deviceId, name.trim(), status, lastSeenAt, location)
                         onSaved()
                     } catch (failure: Exception) {
                         failure.rethrowCancellation()

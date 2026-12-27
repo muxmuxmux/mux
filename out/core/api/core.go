@@ -119,6 +119,7 @@ type bridgeHandle struct {
 
 // Core is one running instance of the most core.
 type Core struct {
+	finder           finderRuntime
 	avatarSelected   chan selectedAvatar
 	avatarVisible    chan avatarDemand
 	avatarWake       chan struct{}
@@ -1039,6 +1040,7 @@ func (c *Core) shutdown() {
 	c.nativeAnalyzer.close()
 	c.cancel()
 	c.callWG.Wait()
+	c.finder.wg.Wait()
 	if c.deviceSync != nil {
 		c.deviceSync.Close()
 	}

@@ -248,12 +248,8 @@ func TestKDEConnectThroughTheCore(t *testing.T) {
 	waitUntil(t, func() bool { return lap.has(func() bool { return len(lap.pings) == 1 }) })
 
 	// A Find channel can Ping only its explicitly linked exact device.
-	finder := finderCall[store.Account](t, c, "finder.accounts.create", map[string]any{
-		"provider": store.AppleFindMyNetwork, "name": "Fixture Find",
-	})
-	findDevice := finderCall[finderDeviceView](t, c, "finder.devices.save", map[string]any{
-		"account_id": finder.ID, "name": "Laptop",
-	})
+	finder := legacyFinderAccount(t, c, store.AppleFindMyNetwork, "Fixture Find", "")
+	findDevice := legacyFinderDevice(t, c, finder, "Laptop", "unknown", nil)
 	findRoute := map[string]any{"conversation_id": findDevice.ConversationID}
 	options := finderCall[finderRouteList](t, c, "finder.routes.list", findRoute)
 	if options.Linked != nil || len(options.Choices) != 1 || !options.Choices[0].CanPing || options.Choices[0].CanOpen {

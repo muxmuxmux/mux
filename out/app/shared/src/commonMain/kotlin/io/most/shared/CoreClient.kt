@@ -101,11 +101,12 @@ class Api(val client: CoreClient) {
     suspend fun configureTelegram(apiId: Int, apiHash: String): NetworkInfo =
         client.request("telegram.configure", buildJsonObject { put("api_id", apiId); put("api_hash", apiHash) })
 
-    suspend fun loginStart(network: String, flowId: String, accountId: String = ""): LoginStepResponse =
+    suspend fun loginStart(network: String, flowId: String, accountId: String = "", profileId: String = ""): LoginStepResponse =
         client.request("login.start", buildJsonObject {
             put("network", network)
             put("flow_id", flowId)
             if (accountId.isNotBlank()) put("account_id", accountId)
+            if (profileId.isNotBlank()) put("profile_id", profileId)
         })
 
     suspend fun loginSubmit(loginId: String, stepId: String, input: Map<String, String>): LoginStepResponse =
