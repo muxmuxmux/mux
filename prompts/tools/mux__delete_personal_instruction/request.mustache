@@ -1,0 +1,13 @@
+{
+  "description": "Propose removing the exact personal instruction only when the current Mux AI chat user explicitly asks to delete it.",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "profile_id": {"type": "string"},
+      "id": {"type": "integer", "minimum": 1},
+      "expected_revision": {"type": "integer", "minimum": 1}
+    },
+    "required": ["profile_id", "id", "expected_revision"],
+    "additionalProperties": false
+  }
+}

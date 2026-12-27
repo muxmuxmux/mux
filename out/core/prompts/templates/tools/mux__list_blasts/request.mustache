@@ -1,0 +1,14 @@
+{
+  "description": "Lists saved Blasts (named audiences) that have at least one member inside this client's access, newest activity first.",
+  "parameters": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      {{>includes/tool-parameters/profile.mustache}},
+      {{>includes/tool-parameters/pagination.mustache}}
+    },
+    "required": [
+      "profile_id"
+    ]
+  }
+}
