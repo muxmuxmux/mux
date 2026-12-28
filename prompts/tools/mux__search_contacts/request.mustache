@@ -1,0 +1,20 @@
+{
+  "description": "Finds people by name among those with a granted chat in the profile. Each hit reports whether its saved default chat is available and gives the exact route when it is.",
+  "parameters": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      {{>includes/tool-parameters/profile.mustache}},
+      "query": {
+        "type": "string",
+        "minLength": 1
+      },
+      {{>includes/tool-parameters/accounts.mustache}},
+      {{>includes/tool-parameters/pagination.mustache}}
+    },
+    "required": [
+      "profile_id",
+      "query"
+    ]
+  }
+}
