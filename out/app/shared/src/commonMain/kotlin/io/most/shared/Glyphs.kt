@@ -302,6 +302,18 @@ object Glyphs {
         }
     }
 
+    val SearchAdd: ImageVector = glyph("search-add") {
+        stroked(2f) {
+            moveTo(9.5f, 5f)
+            arcTo(5.5f, 5.5f, 0f, isMoreThanHalf = true, isPositiveArc = true, 9.5f, 16f)
+            arcTo(5.5f, 5.5f, 0f, isMoreThanHalf = true, isPositiveArc = true, 9.5f, 5f)
+            close()
+            moveTo(13.4f, 14.4f); lineTo(19f, 20f)
+            moveTo(16.5f, 5.5f); lineTo(22.5f, 5.5f)
+            moveTo(19.5f, 2.5f); lineTo(19.5f, 8.5f)
+        }
+    }
+
     val More: ImageVector = glyph("more") {
         filled {
             for (x in listOf(5f, 12f, 19f)) {

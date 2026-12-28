@@ -31,7 +31,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Button
@@ -39,9 +39,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
+import androidx.compose.material3.TooltipAnchorPosition
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -73,17 +78,34 @@ import kotlinx.coroutines.launch
 // and the results as their own kind of content: thumbnails, players, maps, files and link cards.
 
 /** The rounded, filled search bar with an exit arrow in search mode and a clear action for text. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HubSearchBar(
     session: SearchSession, focus: FocusRequester, onExit: () -> Unit, modifier: Modifier = Modifier,
     hint: String = "Search people, chats and messages",
+    onSelectContacts: (() -> Unit)? = null,
 ) {
-    SharedSearchField(
-        query = session.query, onQueryChange = session::edit, hint = hint,
-        modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-        focus = focus, onFocus = session::focused,
-        onExit = if (session.searching) onExit else null, onClear = session::clear,
-    )
+    Row(
+        modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SharedSearchField(
+            query = session.query, onQueryChange = session::edit, hint = hint,
+            modifier = Modifier.weight(1f), focus = focus, onFocus = session::focused,
+            onExit = if (session.searching) onExit else null, onClear = session::clear,
+        )
+        if (onSelectContacts != null) {
+            val label = "Select contacts"
+            TooltipBox(
+                positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
+                tooltip = { PlainTooltip { Text(label) } }, state = rememberTooltipState(),
+            ) {
+                IconButton(onClick = onSelectContacts) {
+                    Icon(Glyphs.SelectAll, contentDescription = label, modifier = Modifier.size(22.dp))
+                }
+            }
+        }
+    }
 }
 
 /**
@@ -134,32 +156,20 @@ internal suspend fun Api.conversationToOpen(id: Long): Conversation? =
 
 @Composable
 internal fun SearchAudienceBar(
-    selection: SearchAudienceSelection?,
-    onMode: (NewChatMode) -> Unit,
+    selection: SearchAudienceSelection,
     onRemove: (ChatPick) -> Unit,
     onCancel: () -> Unit,
-    onContinue: () -> Unit,
+    onReview: (NewChatMode) -> Unit,
 ) {
-    var showExplanation by remember { mutableStateOf(false) }
-    Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (mode in listOf(NewChatMode.Group, NewChatMode.Blast)) {
-            FilterChip(selected = selection?.mode == mode, onClick = { onMode(mode) }, label = { Text(mode.label) })
-        }
-        IconButton(onClick = { showExplanation = true }) {
-            Icon(MenuGlyphs.Info, contentDescription = "Explain groups and Blasts", modifier = Modifier.size(20.dp))
-        }
-    }
-    if (showExplanation) AlertDialog(
-        onDismissRequest = { showExplanation = false },
-        title = { Text("Group or Blast?") },
-        text = { Text("In a group, everyone shares one chat. A Blast sends a separate message to each selected chat.") },
-        confirmButton = { TextButton(onClick = { showExplanation = false }) { Text("Done") } },
-    )
-    if (selection == null) return
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("${selection.picks.size} selected", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
         TextButton(onClick = onCancel) { Text("Cancel") }
-        Button(onClick = onContinue, enabled = selection.canContinue) { Text("Continue") }
+        if (selection.canReview(NewChatMode.Group)) {
+            TextButton(onClick = { onReview(NewChatMode.Group) }) { Text("Group") }
+        }
+        if (selection.canReview(NewChatMode.Blast)) {
+            Button(onClick = { onReview(NewChatMode.Blast) }) { Text("Blast") }
+        }
     }
     if (selection.picks.isNotEmpty()) {
         LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -169,7 +179,7 @@ internal fun SearchAudienceBar(
                     trailingIcon = { Icon(Glyphs.Close, "Remove ${pick.title}", Modifier.size(16.dp)) })
             }
         }
-        chatSelectionProblem(selection.mode, selection.picks)?.let { problem ->
+        chatSelectionProblem(NewChatMode.Blast, selection.picks)?.let { problem ->
             Text(problem, Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall)
         }
     }

@@ -2,6 +2,7 @@ package io.most.shared
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -22,7 +23,7 @@ import kotlin.test.assertTrue
 
 class SearchAudienceOffscreenTest {
     @Test
-    fun tappingOpensWhileLongPressCollectsAndContinuesWithOnlySelectedRecipients() = runTest {
+    fun tappingOpensAndMultiselectShowsActionsOnlyForAnEligibleAudience() = runTest {
         val session = SearchSession().apply { edit("Alice") }
         val source = SearchAudienceScope("work", null)
         val calls = mutableListOf<String>()
@@ -38,15 +39,18 @@ class SearchAudienceOffscreenTest {
             }
         })
         val opens = mutableListOf<Long>()
-        var continued: SearchAudienceSelection? = null
+        val reviews = mutableListOf<Pair<NewChatMode, List<String>>>()
         buttonScene({
             val scope = rememberCoroutineScope()
             val swipe = remember(scope) { SearchDismissSwipe(scope) }
             val audience = session.audienceFor(source)
             Column {
-                SearchAudienceBar(audience, { session.chooseAudienceMode(source, it) },
-                    { session.toggleAudienceRecipient(source, it) }, session::cancelAudience,
-                    { continued = session.audienceFor(source)?.takeIf { it.canContinue } })
+                HubSearchBar(session, remember { FocusRequester() }, onExit = session::exit,
+                    onSelectContacts = if (audience == null) { { session.beginAudience(source) } } else null)
+                audience?.let {
+                    SearchAudienceBar(it, { session.toggleAudienceRecipient(source, it) }, session::cancelAudience,
+                        { mode -> reviews += mode to it.picks.map(ChatPick::threadId) })
+                }
                 UnifiedSearchResults(api, session.query, profileId = source.profileId, railScopeRevision = 0,
                     destinations = emptyList(), dismissSwipe = swipe, onSwipeDismiss = {}, onOpenDestination = {},
                     onOpenThread = {}, onOpenPerson = {}, onOpenContactChat = { opens += it }, onOpenProfile = {},
@@ -55,27 +59,47 @@ class SearchAudienceOffscreenTest {
                     modifier = Modifier.weight(1f))
             }
         }) {
-            assertTrue(shows("Group"))
-            assertTrue(shows("Blast"))
+            assertTrue(shows("Select contacts"))
+            assertFalse(shows("Group"))
+            assertFalse(shows("Blast"))
+            assertFalse(shows("Explain groups and Blasts"))
             press("Alice Example")
             assertEquals(listOf(3L), opens)
             assertNull(session.audienceFor(source))
+
+            press("Select contacts")
+            frame()
+            assertTrue(shows("0 selected"))
+            assertFalse(shows("Blast"))
+            press("Alice Example")
+            frame()
+            assertTrue(shows("1 selected"))
+            assertFalse(shows("Group"))
+            assertFalse(shows("Blast"))
+            press("Cancel")
+            frame()
+            assertTrue(shows("Select contacts"))
+            assertEquals("Alice", session.query)
+            assertNull(session.audienceFor(source))
+
             longPress("Alice Example")
             frame()
             assertTrue(shows("1 selected"))
-            assertFalse(isOn("Continue"))
-
             session.edit("Bob")
             frame()
             assertTrue(shows("Alice Example"), "The selection remains above a different query")
             press("Bob Example")
             frame()
             assertTrue(shows("2 selected"))
+            press("Group")
             press("Blast")
+            val picks = listOf("p:3", "p:4")
+            assertEquals(listOf(NewChatMode.Group to picks, NewChatMode.Blast to picks), reviews)
+            press("Remove Alice Example")
             frame()
-            press("Continue")
-            assertEquals(NewChatMode.Blast, continued?.mode)
-            assertEquals(listOf("p:3", "p:4"), continued?.picks?.map(ChatPick::threadId))
+            assertTrue(shows("1 selected"))
+            assertFalse(shows("Group"))
+            assertFalse(shows("Blast"))
             assertEquals(listOf(3L), opens)
             assertEquals(List(2) { "search.contacts_preview" }, calls)
         }
@@ -135,7 +159,7 @@ class SearchAudienceOffscreenTest {
             press("Open phone conversation")
             frame()
             assertEquals(listOf<Screen>(Screen.Channel(9, "Phone chat")), opens)
-            session.chooseAudienceMode(scopeKey, NewChatMode.Blast)
+            session.beginAudience(scopeKey)
             frame()
             press("Add phone recipient")
             frame()
@@ -173,16 +197,45 @@ class SearchAudienceOffscreenTest {
         buttonScene({
             val scope = rememberCoroutineScope()
             val swipe = remember(scope) { SearchDismissSwipe(scope) }
-            UnifiedSearchResults(api, session.query, profileId = entry.profileId, railScopeRevision = 0,
-                destinations = emptyList(), dismissSwipe = swipe, onSwipeDismiss = {}, onOpenDestination = {},
-                onOpenThread = {}, onOpenPerson = {}, onOpenContactChat = {}, onOpenProfile = {},
-                savedContactMenu = { _, _, _ -> }, onOpenConversation = {}, onOpenChannel = { _, _ -> },
-                searchChatScope = entry, onOpenChatEntry = { picked += it })
+            val audienceScope = session.audienceScope(entry.profileId, null, entry.incognito)
+            Column {
+                HubSearchBar(session, remember { FocusRequester() }, onExit = session::exit,
+                    onSelectContacts = audienceScope?.let { { session.beginAudience(it) } })
+                UnifiedSearchResults(api, session.query, profileId = entry.profileId, railScopeRevision = 0,
+                    destinations = emptyList(), dismissSwipe = swipe, onSwipeDismiss = {}, onOpenDestination = {},
+                    onOpenThread = {}, onOpenPerson = {}, onOpenContactChat = {}, onOpenProfile = {},
+                    savedContactMenu = { _, _, _ -> }, onOpenConversation = {}, onOpenChannel = { _, _ -> },
+                    onSelectRecipient = audienceScope?.let { { pick -> session.toggleAudienceRecipient(it, pick) } },
+                    searchChatScope = entry, onOpenChatEntry = { picked += it }, modifier = Modifier.weight(1f))
+            }
         }) {
             press("Alice Example")
             assertEquals(listOf("p:3"), picked.map(ChatPick::threadId))
+            assertFalse(shows("Select contacts"))
+            assertFalse(shows("Blast"))
             assertEquals(listOf("hub.threads", "people.search"), calls.map { it.first }.sorted())
             assertTrue(calls.all { it.second["profile_id"] == JsonPrimitive("work") })
+        }
+    }
+
+    @Test
+    fun broadcastsShowsOnlyBlastForAnEligibleAudience() = runTest {
+        val scope = SearchAudienceScope("work", null)
+        val session = SearchSession().apply { open(); beginAudience(scope, blastOnly = true) }
+        val reviews = mutableListOf<NewChatMode>()
+        buttonScene({
+            session.audienceFor(scope)?.let {
+                SearchAudienceBar(it, { pick -> session.toggleAudienceRecipient(scope, pick) }, session::cancelAudience, { mode -> reviews += mode })
+            }
+        }) {
+            assertTrue(shows("0 selected"))
+            assertFalse(shows("Blast"))
+            session.toggleAudienceRecipient(scope, ChatPick(7, "Example group", group = true))
+            frame()
+            assertTrue(shows("1 selected"))
+            assertFalse(shows("Group"))
+            press("Blast")
+            assertEquals(listOf(NewChatMode.Blast), reviews)
         }
     }
 

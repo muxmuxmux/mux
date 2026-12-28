@@ -143,7 +143,7 @@ internal fun HubScreen(
     /** Opens a chat by ID, for the floating mux button (talk-mode.md "Entering and leaving"). */
     onOpenChannel: (Long, String) -> Unit = { _, _ -> },
     railChrome: HubChrome = chrome,
-    onReviewSearchAudience: ((SearchAudienceSelection) -> Unit)? = null,
+    onReviewSearchAudience: ((SearchAudienceSelection, NewChatMode) -> Unit)? = null,
 ) {
     val screenActive = LocalScreenActive.current
     val hubVisible = screenActive || LocalWorkspaceSource.current != null
@@ -203,8 +203,8 @@ internal fun HubScreen(
     val searchProfile = profileId ?: EverythingProfileId
     val incognito = IncognitoState.on
     val canStartChat = profiles?.loaded != false && !dialPad && !calendar && !photos && !scheduled && !followUpFilter && !phonePage
-    val audienceScope = if (canStartChat && onReviewSearchAudience != null && session.searching && session.type == null && !incognito) {
-        SearchAudienceScope(searchProfile, searchScope)
+    val audienceScope = if (canStartChat && onReviewSearchAudience != null) {
+        session.audienceScope(searchProfile, searchScope, incognito)
     } else null
     val searchAudience = session.audienceFor(audienceScope)
     val currentAudienceScope by rememberUpdatedState(audienceScope)
@@ -961,6 +961,9 @@ internal fun HubScreen(
                             dialPad -> "Search or dial a number"
                             searchAudience != null -> "Search people or groups"
                             else -> "Search people, chats and messages"
+                        },
+                        onSelectContacts = audienceScope?.takeIf { searchAudience == null }?.let { source ->
+                            { if (currentAudienceScope == source) session.beginAudience(source) }
                         })
                     // One chip row, the same before and while searching: the types, then the hub
                     // list's own Unread and Moments. Networks, labels and Muted are in the rail
@@ -971,15 +974,15 @@ internal fun HubScreen(
                         // Unread and Moments narrow the hub list, so with nothing typed they show it.
                         if ((row.unread || row.moments) && session.query.isBlank()) session.exit() else session.chooseType(row.type)
                     }
-                    audienceScope?.let { source ->
-                        SearchAudienceBar(searchAudience,
-                            onMode = { if (currentAudienceScope == source) session.chooseAudienceMode(source, it) },
+                    searchAudience?.let { audience ->
+                        val source = audience.scope
+                        SearchAudienceBar(audience,
                             onRemove = { if (currentAudienceScope == source) session.toggleAudienceRecipient(source, it) },
                             onCancel = session::cancelAudience,
-                            onContinue = {
-                                session.audienceFor(currentAudienceScope)?.takeIf { it.scope == source && it.canContinue }?.let {
+                            onReview = { mode ->
+                                session.audienceFor(currentAudienceScope)?.takeIf { it.scope == source && it.canReview(mode) }?.let {
                                     hideKeyboard()
-                                    onReviewSearchAudience?.invoke(it)
+                                    onReviewSearchAudience?.invoke(it, mode)
                                 }
                             })
                     }

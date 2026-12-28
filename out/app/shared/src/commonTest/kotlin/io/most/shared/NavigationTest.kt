@@ -294,9 +294,9 @@ class NavigationTest {
             val before = checkNotNull(chrome)
             val session = before.searchSession
             assertTrue(session.takeFocusRequest())
-            assertEquals(mode.takeIf { searchScreen.selectBlastAudience }, session.audienceFor(scope)?.mode)
+            assertEquals(true.takeIf { searchScreen.selectBlastAudience }, session.audienceFor(scope)?.blastOnly)
             session.edit("fictional query")
-            session.chooseAudienceMode(scope, mode)
+            session.beginAudience(scope)
             session.toggleAudienceRecipient(scope, alice)
             session.toggleAudienceRecipient(scope, bob)
 
@@ -320,7 +320,7 @@ class NavigationTest {
                 assertSame(session, reopened.searchSession)
                 assertTrue(reopened.search.open)
                 assertEquals("fictional query", reopened.searchSession.query)
-                assertEquals(mode, reopened.searchSession.audienceFor(scope)?.mode)
+                assertEquals(searchScreen.selectBlastAudience, reopened.searchSession.audienceFor(scope)?.blastOnly)
                 assertEquals(listOf(alice, bob), reopened.searchSession.audienceFor(scope)?.picks)
                 assertFalse(reopened.searchSession.takeFocusRequest())
             }

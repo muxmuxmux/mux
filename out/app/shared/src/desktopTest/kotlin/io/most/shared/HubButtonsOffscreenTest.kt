@@ -71,9 +71,8 @@ class HubButtonsOffscreenTest {
             val placed = place(width, all)
             assertEquals(all.toSet(), placed.keys, "every button is placed at $width dp")
             val rects = all.map { placed.getValue(it) }
-            assertTrue(placed.getValue(HubButton.Search).width > HubButtonSize.value)
-            assertEquals(HubButtonSize.value, placed.getValue(HubButton.DialPad).width)
             for (r in rects) {
+                assertEquals(HubButtonSize.value, r.width, "width of $r at $width dp")
                 assertEquals(HubButtonSize.value, r.height, "height of $r at $width dp")
                 assertEquals(width - HubButtonMargin.value, r.right, "$r sits at the right edge at $width dp")
             }
@@ -92,6 +91,15 @@ class HubButtonsOffscreenTest {
         assertEquals(setOf(HubButton.Search), placed.keys)
         assertEquals("Search and add", HubButton.Search.label)
         assertEquals(760f - HubButtonMargin.value, placed.getValue(HubButton.Search).bottom)
+    }
+
+    @Test
+    fun searchAndAddIsAnIconOnlyButton() = runTest {
+        probePage(content = {
+            HubButtonStack(listOf(HubButton.Search), visible = true, onClick = {})
+        }) {
+            assertFalse(shows("Search and add"))
+        }
     }
 
     @Test
