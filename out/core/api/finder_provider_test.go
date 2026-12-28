@@ -30,10 +30,30 @@ func TestProviderFinderAppleVerificationForm(t *testing.T) {
 	if step.StepID != "most.applefindmy.code" || !strings.Contains(step.Instructions, "when it arrives") {
 		t.Fatalf("unexpected Apple SMS code form: %+v", step)
 	}
+	step = appleFinderStep(&finder.AppleVerificationPrompt{TrustedDevicePromptRequested: true}, "")
+	if step.StepID != "most.applefindmy.code" || !strings.Contains(step.Instructions, "Check your trusted Apple devices") ||
+		strings.Contains(step.Instructions, "text request") {
+		t.Fatalf("unexpected Apple trusted-device prompt code form: %+v", step)
+	}
 	step = appleFinderStep(&finder.AppleVerificationPrompt{}, "")
 	if step.StepID != "most.applefindmy.code" || !strings.Contains(step.Instructions, "If you have") ||
 		!strings.Contains(step.Instructions, "icloud.com/find") {
 		t.Fatalf("unexpected Apple trusted-device form: %+v", step)
+	}
+}
+
+func TestProviderFinderRejectsStaleAppleVerificationStep(t *testing.T) {
+	options := []string{"Text a code to trusted phone 1 ending in 0101"}
+	previous := appleFinderStep(&finder.AppleVerificationPrompt{Options: options}, "")
+	current := appleFinderStep(&finder.AppleVerificationPrompt{Options: options, OptionRevision: 1}, "")
+	core := &Core{logins: map[string]*loginSession{
+		"fixture": {network: store.AppleFindMyNetwork, ctx: t.Context(), step: current},
+	}}
+	for _, stale := range []string{previous.StepID, ""} {
+		if _, err := core.loginSubmit("fixture", stale, map[string]string{"method": options[0]}); err == nil ||
+			!strings.Contains(err.Error(), "not current") {
+			t.Fatalf("stale or unbound login input reached Apple: %v", err)
+		}
 	}
 }
 

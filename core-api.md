@@ -1033,8 +1033,12 @@ It also offers the actions the hub, person view and merge screens need:
   20 earlier status changes, most recent first, without position history.
 - Apple Find My uses `login.start` with network `applefindmy` and the originating `profile_id`,
   then ordinary user input login steps. When Apple offers SMS, a method picker exposes masked
-  trusted phone choices. Submitting a phone choice requests one Apple SMS per sign-in. A trusted-device
-  choice uses an existing code. For sign-in again, the optional `account_id` binds the session
+  trusted phone choices. Submitting a phone choice requests one Apple SMS per sign-in. If Apple
+  offers a prompt to trusted Apple devices, the picker also lets the user explicitly request it.
+  The prompt closes after two minutes, at verification, when Mux leaves the foreground, or when
+  sign-in is cancelled. The client submits the current sign-in step ID. A refreshed challenge replaces
+  the method choices, and submitting an older choice does not send a code. An existing code is a
+  separate choice. For sign-in again, `account_id` binds the session
   to the exact existing connected account in that profile. A verified account's devices are marked
   with source `provider`. The app can request an
   immediate check with `finder.accounts.refresh` only when the account is due and visible.

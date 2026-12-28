@@ -4,8 +4,13 @@ An Apple Find My account
 signs in to Apple and reads the devices in its own Find My Devices list. Device details show the
 status and last-seen time the provider reports. A provider position appears on the Map with its
 source and time when known. Previously saved entries remain available with their manual source
-and their original recorded and last-seen times. They can be viewed, edited and removed. Google
-Find Hub sign-in is currently unavailable in Mux.
+and their original recorded and last-seen times. They can be viewed, edited and removed.
+
+In **Accounts**, choose **Open Google Find Hub**. Mux shows the Google account addresses it knows
+for the active profile, when available. **Choose account in Google** opens Google's account chooser
+in the system browser, where you can use an existing browser sign-in or sign in with Google. Google
+shows your devices, locations and controls on its own Find Hub page. This action creates no Mux
+account and imports no device data.
 
 Devices are keyed within an account. Two devices with the same name stay separate. A device can
 be linked to a contact using the usual manual merge. Its channel shows the saved observation
@@ -17,9 +22,18 @@ chat routes and their permissions intact.
 
 Apple Find My signs in using the Apple Account and a six-digit code when Apple challenges the
 sign-in. If you already have a code from a trusted Apple device, choose that method and enter it.
+When Apple offers a trusted-device prompt, choosing that method asks Apple to prompt your
+trusted Apple devices. Apple chooses the devices that receive it. A prompt stays open for up to
+two minutes while Mux is on screen. Cancelling sign-in or leaving Mux closes it. If Apple
+rejects a code, choose from its refreshed verification methods. Restart sign-in if the prompt expires.
 If Apple offers SMS, choose a trusted phone number to ask Apple to send one text.
 Only masked numbers are shown. Mux permits one text request to the phone you choose and blocks
 SMS delivery requests made during initial sign-in. Apple verifies the code.
+Mux uses the verification choices already returned by Apple during this sign-in and fetches a
+challenge only if one has not been returned. If sign-in stops, the form explains what happened
+and offers to open Apple Find My in the external browser. Sign-in diagnostics record the step,
+SDK operation, error class and HTTP status when available. Provider replies and account details
+are excluded from these diagnostics.
 The local encrypted credential store holds the resulting session. The password and code are not
 retained. Mux reads Apple Find My Devices using the pinned open-source go-icloud SDK. Apple controls
 sign-in and device access. For a security key, legacy two-step verification, or a sign-in with no

@@ -16,7 +16,7 @@ import (
 const appleSyntheticSignInStart = `{"salt":"AAECAwQFBgcICQoLDA0ODw==","b":"idr/7GO896ecNFBysXRwP0bg8guA9UC8P33a51Q6uphuUxRTacHzuei3DeMygW7DRXR9dArZzaY4/zUkZvo2kWeK+jI82/UvdJBEN57Hq6VvJji8wIcTcCDcIq4mikd87Yw50xFouOwO5I8Nz/FEOFr0h8h+WoIkUoEhvlA5GpEMhAIDPAvBa6mlaygT6ezf5RZ1+ZBZbGLM+5rz4luD6zsaNM4niamly8wGcBL7CHOW/Y+vHNtmLdYmZPMi1J6CKFt9j1k+6ymeL/STFa4TEJwepnFpQZR7WNyZFVWhgspBADbxfXQPT7b0UzUpCAZm6hDGEFPbk0owkSEzz9cnPQ==","c":"synthetic-challenge","iteration":1000,"protocol":"s2k"}`
 
 func TestAppleFindMySDKFallbackWaitsForExplicitTextDestination(t *testing.T) {
-	var blocked, pausedToken, delivered int
+	var blocked, pausedToken, delivered, challengeReads int
 	guard := appleTransport{base: appleFixtureTransport(func(r *http.Request) (*http.Response, error) {
 		status := http.StatusOK
 		headers := http.Header{"Content-Type": {"application/json"}}
@@ -33,6 +33,13 @@ func TestAppleFindMySDKFallbackWaitsForExplicitTextDestination(t *testing.T) {
 			pausedToken++
 			status = http.StatusUnauthorized
 		case "/appleauth/auth":
+			challengeReads++
+			if challengeReads > 2 {
+				// The SDK reads the verification methods and checks for security keys
+				// during Authenticate. Further reads of this challenge are unavailable.
+				status = http.StatusServiceUnavailable
+				break
+			}
 			body = `{"mode":"sms","phoneNumberVerification":{"trustedPhoneNumbers":[{"id":41,"numberWithDialCode":"••••0101","pushMode":"sms"},{"id":42,"numberWithDialCode":"••••0102","pushMode":"sms"}]}}`
 		case appleSMSDeliveryPath:
 			delivered++
@@ -64,9 +71,9 @@ func TestAppleFindMySDKFallbackWaitsForExplicitTextDestination(t *testing.T) {
 	apple := &Apple{sdk: sdk}
 	proof, challenge, err := apple.Authenticate(t.Context(), "apple@example.com", "fixture-password")
 	if err != nil || proof != nil || challenge == nil || challenge.AwaitingCode() ||
-		pausedToken != 1 || blocked != 1 || delivered != 0 {
-		t.Fatalf("the real SDK fallback should locally refuse SMS while returning only a challenge: %v (paused %d, blocked %d, delivered %d)",
-			err, pausedToken, blocked, delivered)
+		pausedToken != 1 || blocked != 1 || delivered != 0 || challengeReads != 2 {
+		t.Fatalf("expected one SDK challenge retrieval and no SMS: %v (paused %d, blocked %d, delivered %d, challenge reads %d)",
+			err, pausedToken, blocked, delivered, challengeReads)
 	}
 	choices := challenge.Prompt().Options
 	if len(choices) != 2 || !strings.HasSuffix(choices[1], "0102") {
