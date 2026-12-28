@@ -1,0 +1,25 @@
+{
+  "description": "Returns a person's strongest connections (view \"connections\"): the connected people, a strength and the kinds of link. No evidence or locations.",
+  "parameters": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      {{>includes/tool-parameters/profile.mustache}},
+      "view": {
+        "type": "string",
+        "enum": [
+          "connections"
+        ]
+      },
+      "person_id": {
+        "type": "string"
+      },
+      {{>includes/tool-parameters/pagination.mustache}}
+    },
+    "required": [
+      "profile_id",
+      "view",
+      "person_id"
+    ]
+  }
+}
