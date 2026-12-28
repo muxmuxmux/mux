@@ -333,11 +333,11 @@ func TestFinderRefreshPreservesRenewalOnDeviceListFailure(t *testing.T) {
 				(tc.opened && !original.replacement.closed) || connection.session != nil || connection.roster.Load() != nil {
 				t.Fatal("device-list failure signed out the account or kept an unusable session")
 			}
-			reader, err := secrets.OpenExistingEncryptedReader(filepath.Dir(path), storeKey)
+			reopened, err := secrets.NewEncryptedFileStore(path, storeKey)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if saved, err := reader(key); err != nil || saved != tc.saved {
+			if saved, err := reopened.Get(key); err != nil || saved != tc.saved {
 				t.Fatalf("next refresh would not find the replacement in the encrypted store: %v", err)
 			}
 		})
