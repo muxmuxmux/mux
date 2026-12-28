@@ -5,14 +5,19 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"slices"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"go.mau.fi/mautrix-whatsapp/pkg/waid"
+	"go.mau.fi/whatsmeow/types"
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/networkid"
+	"maunium.net/go/mautrix/id"
 
 	"most/core/localmx"
 	"most/core/networks"
@@ -101,9 +106,10 @@ func (c *Core) onLiveEvent(e networks.LiveEvent) {
 func (c *Core) applyLiveEvent(e networks.LiveEvent) bool {
 	mxid := ""
 	if e.MessageID == "" {
-		mxid = c.liveStartOf(e)
+		var settled bool
+		mxid, settled = c.whatsAppLiveStartOf(e)
 		if mxid == "" {
-			return true // no live location of theirs here: nothing to wait for
+			return settled
 		}
 	}
 	for _, r := range e.Receivers {
@@ -134,21 +140,59 @@ func (c *Core) applyLiveEvent(e networks.LiveEvent) bool {
 	return true
 }
 
-// liveStartOf is the newest live location from the update's sender in its account, for networks
-// whose updates name no message.
-func (c *Core) liveStartOf(e networks.LiveEvent) string {
+// whatsAppLiveStartOf matches an unnamed broadcast point to one native share in the receiving
+// account. A competing share makes the update unusable. The second result says whether the lookup
+// is settled. A just-arriving start may need a retry.
+func (c *Core) whatsAppLiveStartOf(e networks.LiveEvent) (string, bool) {
+	if e.Network != "whatsapp" || e.Login == nil || e.Login.ID == "" || e.Login.Bridge == nil ||
+		e.Updated.IsZero() || e.Updated.After(time.Now().Add(time.Minute)) || !validLivePoint(e.Lat, e.Lng) {
+		return "", true
+	}
 	account := localmx.AccountID(e.Network, e.Login.ID)
-	since := time.Now().Add(-liveMaxDuration).UnixMilli()
+	identities := make([]int64, 0, len(e.SenderIDs))
 	for _, uid := range e.SenderIDs {
 		ident, err := c.Store.IdentityByMXID(c.ctx, string(localmx.GhostMXID(e.Network, uid)))
-		if err != nil || ident == nil {
-			continue
+		if err != nil {
+			return "", false
 		}
-		if it, err := c.Store.LatestLiveStartFrom(c.ctx, account, ident.ID, since); err == nil && it != nil {
-			return it.NativeID
+		if ident != nil {
+			identities = append(identities, ident.ID)
 		}
 	}
-	return ""
+	starts, err := c.Store.LiveStartsFrom(c.ctx, account, identities, e.Updated.Add(-liveMaxDuration).UnixMilli(), e.Updated.UnixMilli())
+	if err != nil {
+		return "", false
+	}
+	var match *store.Item
+	for _, start := range starts {
+		message, err := e.Login.Bridge.DB.Message.GetPartByMXID(c.ctx, id.EventID(start.NativeID))
+		if err != nil || message == nil {
+			// The store may receive the start before bridgev2 commits the native route.
+			return "", false
+		}
+		route, err := waid.ParseMessageID(message.ID)
+		if err != nil || route.Chat.Server == types.BroadcastServer {
+			// A broadcast point saved by an earlier Mux version cannot become a share.
+			continue
+		}
+		switch route.Chat.Server {
+		case types.DefaultUserServer, types.HiddenUserServer, types.GroupServer:
+		default:
+			continue
+		}
+		if message.Room.Receiver != e.Login.ID || !slices.Contains(e.SenderIDs, message.SenderID) || match != nil {
+			return "", true
+		}
+		match = start
+	}
+	if match == nil {
+		return "", false
+	}
+	if match.Live == nil {
+		// A share notice has no location card to update.
+		return "", true
+	}
+	return match.NativeID, true
 }
 
 // geoDistanceM is the great-circle distance between two points in metres.
@@ -573,7 +617,7 @@ type LivePosition struct {
 	Lat            float64 `json:"lat"`
 	Lng            float64 `json:"lng"`
 	UpdatedTS      int64   `json:"updated_ts"`
-	UntilTS        int64   `json:"until_ts,omitempty"`
+	UntilTS        int64   `json:"until_ts,omitempty"` // the Map's visibility deadline, when known
 	ConversationID int64   `json:"conversation_id"`
 	NativeID       string  `json:"native_id"`
 }
@@ -609,6 +653,17 @@ func (c *Core) liveOnMap(profile string, now time.Time) ([]LivePosition, error) 
 		if it.FromMe || it.SenderIdentityID == nil || !liveActive(it.Live, now) {
 			continue
 		}
+		until := it.Live.UntilTS
+		if strings.HasPrefix(it.AccountID, "whatsapp:") {
+			// Broadcast updates cannot push the original share past its maximum duration.
+			maxEnd := it.TS + liveMaxDuration.Milliseconds()
+			if until == 0 || until > maxEnd {
+				until = maxEnd
+			}
+			if now.UnixMilli() >= until {
+				continue
+			}
+		}
 		if profile != "" {
 			conv, err := c.Store.GetConversation(c.ctx, it.ConversationID)
 			if err != nil || conv == nil || !m.In(conv, profile) {
@@ -621,7 +676,7 @@ func (c *Core) liveOnMap(profile string, now time.Time) ([]LivePosition, error) 
 		}
 		seen[pid] = true
 		out = append(out, LivePosition{PersonID: pid, Name: name, Avatar: avatar, Lat: it.Live.Lat, Lng: it.Live.Lng,
-			UpdatedTS: it.Live.UpdatedTS, UntilTS: it.Live.UntilTS, ConversationID: it.ConversationID, NativeID: it.NativeID})
+			UpdatedTS: it.Live.UpdatedTS, UntilTS: until, ConversationID: it.ConversationID, NativeID: it.NativeID})
 	}
 	return out, nil
 }

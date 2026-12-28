@@ -135,6 +135,8 @@ data class GraphMapPerson(val id: Long = 0, val name: String = "", val avatar: S
     /** How certain the place is: certain, likely or guess; and how fine: exact, city, region or country. */
     val tier: String = "certain", val precision: String = "city", val certainty: Double = 1.0, val chosen: Boolean = false, val archived: Boolean = false,
     val markerId: String = "", val placeId: String = "",
+    @kotlinx.serialization.Transient val observationId: Long = 0,
+    @kotlinx.serialization.Transient val observationLive: Boolean = false,
 ) {
     internal val stableKey: String get() = markerId.ifBlank { id.toString() }
 }
@@ -205,7 +207,7 @@ internal fun distinctWorldMapPeople(people: Map<String, GraphMapPerson>, exact: 
     val addresses = people.values.asSequence().filter { it.placeId.isNotEmpty() }
         .map { Triple(it.id, point(it), exact && it.exact) }.toSet()
     return if (addresses.isEmpty()) people else people.filterValues {
-        it.placeId.isNotEmpty() || Triple(it.id, point(it), exact && it.exact) !in addresses
+        it.observationId > 0 || it.placeId.isNotEmpty() || Triple(it.id, point(it), exact && it.exact) !in addresses
     }
 }
 
@@ -486,8 +488,13 @@ internal fun WorldPeopleMap(api: Api, data: GraphMapData, camera: GeoCamera, onC
         }
         if (interactive) {
             // Canvas handles pointer selection. These targets give each address its own focus stop.
-            for ((index, marker) in people.withIndex()) if (marker.person.placeId.isNotEmpty()) key(marker.person.stableKey) {
-                val description = listOf(marker.person.name, marker.person.city, "Contact address")
+            for ((index, marker) in people.withIndex()) if (marker.person.observationId > 0 || marker.person.placeId.isNotEmpty()) key(marker.person.stableKey) {
+                val action = when {
+                    marker.person.observationLive -> "Live location"
+                    marker.person.observationId > 0 -> "Reported location"
+                    else -> "Contact address"
+                }
+                val description = listOf(marker.person.name, marker.person.city, action)
                     .filter { it.isNotBlank() }.joinToString(" · ")
                 Box(Modifier.absoluteOffset {
                     @Suppress("UNUSED_EXPRESSION") markerFrame
@@ -495,7 +502,7 @@ internal fun WorldPeopleMap(api: Api, data: GraphMapData, camera: GeoCamera, onC
                     IntOffset((position.x - face / 2).roundToInt(), (position.y - face / 2).roundToInt())
                 }.size(with(density) { face.toDp() }).semantics {
                     contentDescription = description
-                    onClick("Show address") { onPerson(marker.person); true }
+                    onClick(if (marker.person.observationId > 0) "Show contact location" else "Show address") { onPerson(marker.person); true }
                 }.onKeyEvent { event ->
                     if (event.type != KeyEventType.KeyUp || (event.key != Key.Enter && event.key != Key.Spacebar)) false
                     else { onPerson(marker.person); true }
@@ -832,8 +839,8 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
         personCard = null
         cardHeight = 0
     }
-    fun selectPerson(id: Long, initial: MapPersonCard? = null) {
-        if (pickFor != 0L || id == 0L || mineOnly) return
+    fun selectPerson(id: Long, initial: MapPersonCard? = null, ownObservation: Boolean = false) {
+        if (pickFor != 0L || id == 0L || (mineOnly && !ownObservation)) return
         takeCameraControl()
         moving?.cancel()
         heading = null
@@ -901,11 +908,27 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
             loadedQuery = searchQuery
         }
     }
-    LaunchedEffect(matches, mapSize, searchHeight, data?.people) {
+    val finderTarget = finderConversation.takeIf { it > 0 }
+    val finderPerson = focusPerson.takeIf { fromProfileMap && it > 0 && selectedPerson == it }
+    val canShowFinder = pickFor == 0L && settingsReady && graphAvailable && !IncognitoState.on &&
+        (finderTarget != null || finderPerson != null || accounts.any { it.network.isFinderNetwork() })
+    var finderRetry by remember(mapProfile, finderTarget) { mutableStateOf(0) }
+    val finder = rememberFinderDevices(api, mapProfile, enabled = canShowFinder, personId = finderPerson,
+        retry = finderRetry, conversationId = finderTarget, withMapContact = true)
+    val finderPoints = remember(finder, mineOnly) { finder.visibleOnMap(mineOnly) }
+    val observations = remember(finderPoints) { finderPoints.associateBy { it.conversationId } }
+    val reportTime = finderMapTime(finderPoints, active)
+    val contactMarkers = remember(finderPoints, reportTime) { finderContactMarkers(finderPoints, reportTime) }
+    val selectedObservation = (selection as? MapCardSelection.Observation)?.let { observations[it.id] }
+        ?.takeIf { it.personId == selectedPerson }
+    LaunchedEffect(selectedObservation, selection) {
+        if (selection is MapCardSelection.Observation && selectedObservation == null) clearPerson()
+    }
+    LaunchedEffect(matches, mapSize, searchHeight, data?.people, contactMarkers) {
         if (matches.isEmpty() || searchQuery == fitQuery || searchHeight <= 0) return@LaunchedEffect
         val points = matches.mapNotNull { hit ->
             hit.searchMarker(data?.people?.get(hit.personId.toString()))?.let { MapPoint(it.lat, it.lon) }
-        }
+        } + contactMarkers.values.filter { it.id in matchedIds }.map { MapPoint(it.lat, it.lon) }
         val target = fitPersonMap(points, mapSize.width.toDouble(), mapSize.height.toDouble(), tilePx, fitPadding,
             topInset = searchHeight.toDouble(), singleZoom = 10.0)
         if (target != null) {
@@ -917,26 +940,12 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
     val fitFallback = personCard?.takeIf { it.live }?.target
         ?: data?.people?.get(selectedPerson.toString())?.let { homeMarkerCard(it, exactFitAllowed).target }
         ?: personCard?.target?.takeIf { it.approximate || exactFitAllowed }
-    // Shared pictures omit live positions and devices.
     val shareState = remember { ShareState() }
-    val finderTarget = finderConversation.takeIf { it > 0 }
-    val finderPerson = focusPerson.takeIf { fromProfileMap && it > 0 && selectedPerson == it }
-    var devicesChoice by rememberSaveable(mapProfile, finderTarget, finderPerson) { mutableStateOf<Boolean?>(null) }
-    val devicesOn = finderMapLayerOn(finderTarget ?: finderPerson, devicesChoice)
-    val canShowDevices = pickFor == 0L && (selectedPerson == 0L && focusPerson == 0L || finderPerson != null) && photoPerson == 0L &&
-        settingsReady && graphAvailable && !IncognitoState.on &&
-        (finderTarget != null || finderPerson != null || accounts.any { it.network.isFinderNetwork() })
-    val showDevices = canShowDevices && devicesOn && !shareState.framing
-    var finderRetry by remember(mapProfile, finderTarget) { mutableStateOf(0) }
-    val finder = rememberFinderDevices(api, mapProfile, enabled = showDevices, personId = finderPerson, retry = finderRetry,
-        conversationId = finderTarget)
-    val visibleFinder = remember(finder, mineOnly) { finder.visibleOnMap(mineOnly) }
-    val finderPins = remember(visibleFinder.devices) { visibleFinder.devices.filter { it.savedMapPoint() != null } }
     val liveRead = rememberLivePositions(api, enabled = viewportStarted && active && graphAvailable && !mineOnly && !IncognitoState.on)
     val live = liveRead.positions
-    val profileObservationPoints = remember(finderPerson, finderPins, live) {
-        if (finderPerson == null) emptyList() else finderPins.mapNotNull { it.savedMapPoint() } +
-            live.filter { it.personId == finderPerson }.map { MapPoint(it.lat, it.lng) }
+    val profileObservationPoints = remember(selectedPerson, finderPoints, live) {
+        if (selectedPerson == 0L) emptyList() else finderPoints.filter { it.personId == selectedPerson }.mapNotNull { it.savedMapPoint() } +
+            live.filter { it.personId == selectedPerson }.map { MapPoint(it.lat, it.lng) }
     }
     LaunchedEffect(focused, fitFallback, mapSize, cardHeight, pendingFit, searchOpen, profileObservationPoints,
         finder.loading, liveRead.loading, settingsReady) {
@@ -1068,11 +1077,10 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
         (searchOpen || visibleSelection != null || activityIds.isNotEmpty() || selectedPerson != 0L)) {
         close()
     }
-    var finderSelected by remember(mapProfile, finderTarget) { mutableStateOf(emptyList<Long>()) }
     var focusedFinder by remember(mapProfile, finderTarget) { mutableStateOf(false) }
-    LaunchedEffect(finderPins, finderTarget, showDevices, active) {
-        if (finderTarget != null && showDevices && !focusedFinder && active) {
-            finderPins.singleOrNull()?.savedMapPoint()?.let { point ->
+    LaunchedEffect(finderPoints, finderTarget, active) {
+        if (finderTarget != null && !focusedFinder && active) {
+            observations[finderTarget]?.savedMapPoint()?.let { point ->
                 focusedFinder = true
                 takeCameraControl()
                 moving?.cancel()
@@ -1082,19 +1090,12 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
         }
     }
     val finderNotice = when {
-        finderTarget != null && IncognitoState.on -> "Leave Incognito to show saved device locations"
-        finderTarget != null && mineOnly && finder.devices.singleOrNull()?.inMyProfile == false -> "Turn off Mine only to show this device"
-        finderTarget != null && !devicesOn -> "Turn on Devices to show this device"
+        finderTarget != null && IncognitoState.on -> "Leave Incognito to show device locations"
         finderTarget != null && !settingsReady && settingsFailed -> "Couldn’t load map settings"
         finderTarget != null && !settingsReady -> "Waiting for map settings…"
-        finderTarget == null && showDevices && mineOnly && !finder.loading && !finder.failed && finderPins.isEmpty() ->
-            "No saved device locations in My profile"
-        showDevices -> visibleFinder.mapNotice(finderTarget != null)
+        finderTarget != null && canShowFinder -> finder.focusNotice(mineOnly)
+        finder.failed -> "Couldn’t load device locations"
         else -> null
-    }
-    if (showDevices && active && finderSelected.isNotEmpty()) {
-        FinderMapSelection(finderPins.filter { it.conversationId in finderSelected }, onOpenDevice,
-            onClose = { finderSelected = emptyList() })
     }
     val locate = rememberLocationRequest(
         onLocation = { lat, lng ->
@@ -1134,17 +1135,17 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
                 else -> {
                     val showExact = loaded?.geocode?.enabled == true
                     val exactShown = showExact && cam.zoom >= ExactAddressZoom
-                    val d = remember(loaded, guessesOn, matches, selectedPerson, focused, mineOnly, exactShown) {
+                    val d = remember(loaded, guessesOn, matches, selectedPerson, focused, mineOnly, exactShown, contactMarkers) {
                         val mapData = loaded ?: GraphMapData()
                         val visible = if (guessesOn) mapData else withoutGuesses(mapData)
-                        if (mineOnly) return@remember visible.copy(people = emptyMap())
+                        if (mineOnly) return@remember visible.copy(people = contactMarkers)
                         val people = visible.people.toMutableMap()
                         for (hit in matches) {
                             val id = hit.personId.toString()
                             hit.searchMarker(mapData.people[id])?.let { people[id] = it }
                         }
                         if (focused?.places?.isNotEmpty() == true) people.values.removeAll { it.id == selectedPerson }
-                        visible.copy(people = distinctWorldMapPeople(people, exactShown))
+                        visible.copy(people = distinctWorldMapPeople(people + contactMarkers, exactShown))
                     }
                     val viewport = mapAIViewport(cam, deviceFix != null)
                     ShareFrame(shareState, shareLayer, Modifier.fillMaxSize().muxAIMapFrame(muxAIMapCapture, viewport)) {
@@ -1161,9 +1162,12 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
                             modifier = Modifier.fillMaxSize().onSizeChanged { mapSize = it },
                             onGlide = { takeCameraControl(); moveTo(it) },
                             onPerson = { p ->
+                                val observation = observations[p.observationId]
                                 selectPerson(p.id, if (p.stableKey in loaded?.people.orEmpty()) homeMarkerCard(p, exactShown)
-                                    else MapPersonCard(p.id, p.name, p.avatar, "", MapsTarget()))
-                                if (p.placeId.isNotEmpty()) selectDetail(MapCardSelection.Place(p.placeId, requireAddressSource = true))
+                                    else MapPersonCard(p.id, p.name, p.avatar, "", MapsTarget()),
+                                    ownObservation = observation?.inMyProfile == true)
+                                if (observation != null && pickFor == 0L) selectDetail(MapCardSelection.Observation(observation.conversationId))
+                                else if (p.placeId.isNotEmpty()) selectDetail(MapCardSelection.Place(p.placeId, requireAddressSource = true))
                             },
                             photos = if (!startPhotos || shareState.framing) emptyList()
                                 else if (loadedPerson == effectivePhotoPerson) mapPhotos else previewPhotos,
@@ -1235,9 +1239,6 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
                             selectPerson(id, livePersonCard(it, nowMillis()))
                         } ?: onOpenProfile(id)
                     })
-                    if (showDevices && active && !searchOpen) {
-                        FinderMapPins(api, finderPins, cam, onSelect = { finderSelected = it }, modifier = Modifier.matchParentSize())
-                    }
                     // Picking a person's place (graph.md "Where people live"): a crosshair and Use this place.
                     if (pickFor != 0L) {
                         Text("+", fontSize = 34.sp, color = MaterialTheme.colorScheme.primary, modifier = Modifier.align(Alignment.Center))
@@ -1253,7 +1254,7 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
                                 .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp)).padding(8.dp))
                         }
                     }
-                    val emptyNote = if (mineOnly || peopleError || shareState.framing || activities.isNotEmpty() || showDevices) null
+                    val emptyNote = if (mineOnly || peopleError || shareState.framing || activities.isNotEmpty() || finderNotice != null) null
                     else mapEmptyNote(loaded, d.people.size, guessesOn,
                         busy = loading, searching = searchOpen, focused = focused != null, picking = pickFor != 0L, accounts = accounts)
                     if (emptyNote != null) Column(Modifier.align(Alignment.TopCenter).padding(12.dp)
@@ -1313,8 +1314,13 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
                         }
                         val visiblePerson = profile?.takeIf { personAllowed }
                             ?: hoveredPerson?.takeIf { d.people[it.stableKey] == it && !it.archived }
-                                ?.let { homeMarkerCard(it, exactShown && hoveredExact) }
+                                ?.let { marker ->
+                                    observations[marker.observationId]?.observationDetail(accounts)?.let {
+                                        MapPersonCard(marker.id, marker.name, marker.avatar, it.description, it.target)
+                                    } ?: homeMarkerCard(marker, exactShown && hoveredExact)
+                                }
                         val selectedLocation = (selection as? MapCardSelection.Location)?.detail
+                            ?: selectedObservation?.observationDetail(accounts)
                             ?: selectedPlace?.detail()
                             ?: photoSelection?.photos?.singleOrNull()?.mapLocationDetail()
                         val location = selectedLocation?.target ?: fallback?.target?.takeIf { personAllowed && it.mapPoint() != null }
@@ -1354,7 +1360,13 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
                                             ?.let { person -> { onOpenProfile(person.personId) } },
                                         onPhotos = { if (profile != null) onOpenPhotos(profile.personId, profile.name) },
                                         onSelectPlace = { selectDetail(MapCardSelection.Place(it.id, it.addressSources.isNotEmpty())) },
-                                        onFit = if (focused?.points?.isNotEmpty() == true || fitFallback?.mapPoint() != null) {
+                                        observations = finderPoints.filter { it.personId == selectedPerson },
+                                        reportTime = reportTime,
+                                        selectedObservation = selectedObservation,
+                                        onSelectObservation = { selectDetail(MapCardSelection.Observation(it.conversationId)) },
+                                        onOpenObservation = { onOpenDevice(it.conversationId, it.name) },
+                                        onFit = if (focused?.points?.isNotEmpty() == true || fitFallback?.mapPoint() != null ||
+                                            profileObservationPoints.isNotEmpty()) {
                                             { pendingFit = selectedPerson }
                                         } else null,
                                         onClose = if (selectedPerson != 0L) ::clearPerson else ::dismissDetail,
@@ -1415,13 +1427,8 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
                                             guessesChoice = on
                                             scope.launch { runCatching { api.graphSetMapGuesses(on) } }
                                         }) { Text("≈", modifier = Modifier.clearAndSetSemantics {}, fontSize = 22.sp) }
-                                        if (canShowDevices) MapLayerToggle("Devices", devicesOn, loading = finder.loading, onChange = { on ->
-                                            finderSelected = emptyList()
-                                            devicesChoice = on
-                                        }) { Icon(Glyphs.Nearby, contentDescription = null, modifier = Modifier.size(22.dp)) }
                                         if (pickFor == 0L && !searchOpen) MapFilterChip("Mine only", selected = mineOnly) {
                                             clearPerson()
-                                            finderSelected = emptyList()
                                             mineOnly = !mineOnly
                                         }
                                     }

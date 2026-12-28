@@ -75,8 +75,8 @@ func newWhatsApp(s *Settings) (bridgev2.NetworkConnector, error) {
 	return wa, nil
 }
 
-// waConnector adds most's own whatsmeow event handler to each login, for the call signals the
-// connector ignores (CallAccept, CallReject, CallTerminate). Every other method is the connector's.
+// waConnector adds most's own whatsmeow event handler to each login for live positions, call
+// signals and profile events. Other bridge events follow the connector's normal path.
 type waConnector struct {
 	*whatsapp.WhatsAppConnector
 	profileAbout    func(ProfileAboutEvent)
@@ -233,12 +233,10 @@ func whatsAppProfileAbout(v *events.UserAbout) (ProfileAboutEvent, bool) {
 		Text: v.Status, Updated: v.Timestamp}, true
 }
 
-// whatsAppLiveUpdate reads a live location update (location-sharing.md "WhatsApp"). The start of a
-// live location comes in its chat and the connector bridges it; later positions, where WhatsApp
-// sends them to a linked device at all [unverified], come on a broadcast JID that the connector
-// refuses. They name no message, so they apply to the sender's newest live location.
+// whatsAppLiveUpdate reads a live location update on a non-status broadcast. The linked device
+// may never receive one. A direct or group message remains the original share in its chat.
 func whatsAppLiveUpdate(m *events.Message) (LiveEvent, bool) {
-	if m == nil || m.Message == nil || m.Info.IsFromMe {
+	if m == nil || m.Message == nil || m.Info.IsFromMe || m.Info.Timestamp.IsZero() || m.SourceWebMsg != nil {
 		return LiveEvent{}, false
 	}
 	ll := m.Message.GetLiveLocationMessage()
@@ -250,8 +248,11 @@ func whatsAppLiveUpdate(m *events.Message) (LiveEvent, bool) {
 		return LiveEvent{}, false
 	}
 	e := LiveEvent{Network: "whatsapp", Lat: ll.GetDegreesLatitude(), Lng: ll.GetDegreesLongitude(), Updated: m.Info.Timestamp}
+	if !(e.Lat >= -90 && e.Lat <= 90 && e.Lng >= -180 && e.Lng <= 180) || e.Lat == 0 && e.Lng == 0 {
+		return LiveEvent{}, false
+	}
 	for _, j := range []types.JID{m.Info.Sender, m.Info.SenderAlt} {
-		if !j.IsEmpty() {
+		if j.User != "" && (j.Server == types.DefaultUserServer || j.Server == types.HiddenUserServer) {
 			e.SenderIDs = append(e.SenderIDs, waid.MakeUserID(j.ToNonAD()))
 		}
 	}

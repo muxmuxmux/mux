@@ -38,9 +38,10 @@ const LiveMarker = "io.most.live"
 // Markers the connectors put on the start of a live location (location-sharing.md "What each
 // connector does").
 const (
-	telegramLiveNote = "Live Location"
-	whatsAppLiveNote = "Live updates are only visible in the WhatsApp app."
-	metaLiveNote     = "Live location sharing started"
+	telegramLiveNote   = "Live Location"
+	whatsAppLiveNote   = "Live updates are only visible in the WhatsApp app."
+	whatsAppLiveNotice = "Started sharing live location"
+	metaLiveNote       = "Live location sharing started"
 )
 
 // LiveOf reads a location item's payload as the start of a live location, or nil when it is a
@@ -71,11 +72,32 @@ func LiveOf(payload []byte, ts int64) *LiveLocation {
 		l.UntilTS, l.Follows = c.Most.UntilTS, true
 	case c.MSC3488 != nil && strings.HasPrefix(c.MSC3488.Description, telegramLiveNote):
 		l.Follows = true
-	case strings.Contains(c.Body, whatsAppLiveNote), strings.HasPrefix(c.Body, metaLiveNote):
+	case WhatsAppLiveLocationContent(c.MsgType, c.Body), strings.HasPrefix(c.Body, metaLiveNote):
 	default:
 		return nil
 	}
 	return l
+}
+
+// WhatsAppLiveLocationContent recognizes the pinned connector's converted live start shapes.
+func WhatsAppLiveLocationContent(msgType, body string) bool {
+	switch msgType {
+	case "m.location":
+		return strings.HasPrefix(body, "Live location: ") && strings.HasSuffix(body, "\n\n"+whatsAppLiveNote)
+	case "m.notice":
+		title, ok := strings.CutSuffix(body, "\n\nUse the WhatsApp app to see the location.")
+		return ok && (title == whatsAppLiveNotice || strings.HasPrefix(title, whatsAppLiveNotice+": "))
+	default:
+		return false
+	}
+}
+
+func isWhatsAppLiveStart(payload []byte) bool {
+	var c struct {
+		MsgType string `json:"msgtype"`
+		Body    string `json:"body"`
+	}
+	return json.Unmarshal(payload, &c) == nil && WhatsAppLiveLocationContent(c.MsgType, c.Body)
 }
 
 // ParseGeoURI reads "geo:48.1,17.1;u=35" (RFC 5870).
@@ -162,10 +184,9 @@ func (s *Store) SetLiveLocation(ctx context.Context, target string, u LiveLocati
 // each with its newest point, for the Map.
 func (s *Store) LiveLocationStarts(ctx context.Context, sinceTS int64) ([]*Item, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT `+itemCols+itemFrom+`
-		WHERE it.relation_type = '' AND it.native_id IN (
-			SELECT l.relates_to FROM most_item l
-			WHERE l.native_id GLOB '`+liveNativePrefix+`*' AND l.relation_type = ? AND l.ts >= ?)
-		ORDER BY it.ts DESC LIMIT 200`, RelationLive, sinceTS)
+		JOIN most_item l ON it.native_id = l.relates_to AND it.conversation_id = l.conversation_id
+		WHERE it.relation_type = '' AND l.native_id GLOB '`+liveNativePrefix+`*' AND l.relation_type = ? AND l.ts >= ?
+		ORDER BY l.ts DESC, l.id DESC LIMIT 200`, RelationLive, sinceTS)
 	if err != nil {
 		return nil, err
 	}
@@ -187,28 +208,37 @@ func (s *Store) LiveLocationStarts(ctx context.Context, sinceTS int64) ([]*Item,
 	return items, s.foldRelations(ctx, items)
 }
 
-// LatestLiveStartFrom is the newest live location start one identity sent in an account since
-// sinceTS, or nil. It reads the recent messages by time, not the sender's or the account's whole
-// history.
-func (s *Store) LatestLiveStartFrom(ctx context.Context, accountID string, identityID, sinceTS int64) (*Item, error) {
+// LiveStartsFrom returns possible starts by the sender's provider identities on the receiving
+// account. Include WhatsApp's coordinate-less starts and revoked starts in the ambiguity check.
+func (s *Store) LiveStartsFrom(ctx context.Context, accountID string, identityIDs []int64, sinceTS, throughTS int64) ([]*Item, error) {
+	if len(identityIDs) == 0 {
+		return nil, nil
+	}
+	args := []any{accountID, sinceTS, throughTS}
+	for _, id := range identityIDs {
+		args = append(args, id)
+	}
+	args = append(args, "%"+whatsAppLiveNotice+"%")
 	rows, err := s.DB.QueryContext(ctx, `SELECT `+itemCols+itemFrom+`
-		WHERE +it.account_id = ? AND +it.sender_identity_id = ? AND it.relation_type = '' AND it.ts >= ?
-			AND CAST(it.payload AS TEXT) LIKE '%m.location%'
-		ORDER BY it.ts DESC LIMIT 20`, accountID, identityID, sinceTS)
+		WHERE +it.account_id = ? AND it.relation_type = '' AND it.ts > ? AND it.ts <= ? AND it.from_me = 0
+			AND +it.sender_identity_id IN (`+placeholders(len(identityIDs))+`)
+			AND (CAST(it.payload AS TEXT) LIKE '%m.location%' OR CAST(it.payload AS TEXT) LIKE ?)
+		ORDER BY it.ts DESC`, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
+	var starts []*Item
 	for rows.Next() {
 		it, err := scanItem(rows)
 		if err != nil {
 			return nil, err
 		}
-		if it.Live != nil {
-			return it, nil
+		if it.Live != nil || isWhatsAppLiveStart(it.Payload) {
+			starts = append(starts, it)
 		}
 	}
-	return nil, rows.Err()
+	return starts, rows.Err()
 }
 
 // PersonOfIdentity is the person an identity belongs to, with their name and picture; 0 when none.

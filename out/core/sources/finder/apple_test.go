@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/oapi-codegen/nullable"
 	"github.com/portpowered/go-icloud/pkg/icloud"
 )
 
@@ -313,6 +314,35 @@ func TestAppleFindMyUsesVerifiedDiscoveryAndOneSoundRequest(t *testing.T) {
 	}
 	if err = session.PlaySound(t.Context(), devices[0].ID); err != nil || requests != 2 {
 		t.Fatalf("Play Sound requests: %d, %v", requests, err)
+	}
+}
+
+func TestAppleFindMyPositionCarriesExplicitCurrentEvidence(t *testing.T) {
+	lat, lng, ts := 45.0, -75.0, int64(1790000000000)
+	yes, no := true, false
+	position := icloud.FindMyLocation{Latitude: &lat, Longitude: &lng, TimeStamp: &ts}
+	for _, test := range []struct {
+		name          string
+		old, finished *bool
+		timestamp     *int64
+		want          bool
+	}{
+		{"current", &no, &yes, &ts, true},
+		{"stale", &yes, &yes, &ts, false},
+		{"unknown", nil, &yes, &ts, false},
+		{"still locating", &no, &no, &ts, false},
+		{"undated", &no, &yes, nil, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			report := position
+			report.IsOld, report.LocationFinished, report.TimeStamp = test.old, test.finished, test.timestamp
+			got := appleDevice(&icloud.FindMyDeviceDescription{
+				Location: nullable.NewNullableWithValue(report),
+			})
+			if got.Position == nil || got.Position.Current != test.want {
+				t.Fatalf("position = %+v, want current = %t", got.Position, test.want)
+			}
+		})
 	}
 }
 

@@ -497,10 +497,12 @@ internal fun ProfileScreen(
             val channelFacts = factsBySection[ProfileSection.Channels].orEmpty()
             val photoFacts = factsBySection[ProfileSection.Photos].orEmpty()
             val placeFacts = factsBySection[ProfileSection.Places].orEmpty()
-            val finderDevices = rememberFinderDevices(api, lookupProfileId,
-                enabled = !IncognitoState.on && p.identities.any { it.network.isFinderNetwork() }, personId = p.id).devices
             val showMap = graphOn && !IncognitoState.on && details.combinedSourcesVisible
-            val mapDevices = if (showMap) finderDevices.filter { it.savedMapPoint() != null } else emptyList()
+            val finderRead = rememberFinderDevices(api, lookupProfileId,
+                enabled = !IncognitoState.on && p.identities.any { it.network.isFinderNetwork() }, personId = p.id,
+                withMapContact = showMap)
+            val finderDevices = finderRead.devices
+            val mapDevices = if (showMap) finderRead.visibleOnMap(mineOnly = false) else emptyList()
             val mapLive = rememberLivePositions(api, enabled = showMap && !p.isSelf && LocalScreenActive.current)
                 .positions.filter { it.personId == p.id }
             val mapFocus = mapPreview ?: PersonMapFocus(p.id, p.displayName, p.avatar)

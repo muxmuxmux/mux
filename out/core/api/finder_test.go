@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"most/core/graph"
 	"most/core/people"
 	"most/core/store"
 )
@@ -76,6 +77,45 @@ func legacyFinderDevice(t *testing.T, c *Core, account store.Account, name, stat
 		t.Fatal(err)
 	}
 	return *viewFinderDevice(device)
+}
+
+func TestFinderMapUsesTheExactContactAndRespectsGraphVisibility(t *testing.T) {
+	c, _ := newBareCore(t)
+	ctx := c.ctx
+	if err := c.graph.SetState(ctx, graph.StateOn); err != nil {
+		t.Fatal(err)
+	}
+	profile, err := c.Store.CreateProfile(ctx, "Work", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	account := legacyFinderAccount(t, c, store.AppleFindMyNetwork, "Devices", profile.ID)
+	device := legacyFinderDevice(t, c, account, "Fixture tablet", "offline", &store.FinderPosition{Lat: 45, Lng: -75})
+	if _, err := c.Store.DB.ExecContext(ctx, "UPDATE most_person SET display_name = ?, avatar = ? WHERE id = ?",
+		"Alice", "mxc://fixture/avatar", device.PersonID); err != nil {
+		t.Fatal(err)
+	}
+	read := func(profileID string) *finderDeviceView {
+		return finderCall[*finderDeviceView](t, c, "finder.devices.thread", map[string]any{
+			"conversation_id": device.ConversationID, "profile_id": profileID, "with_map_contact": true,
+		})
+	}
+	got := read(profile.ID)
+	if got == nil || got.MapContact == nil || got.MapContact.ID != device.PersonID ||
+		got.MapContact.Name != "Alice" || got.MapContact.Avatar != "mxc://fixture/avatar" ||
+		got.Name != "Fixture tablet" || got.ConversationID != device.ConversationID {
+		t.Fatalf("wrong contact or exact observation: %+v", got)
+	}
+	if read(store.GlobalProfile) != nil {
+		t.Fatal("device passed to a map outside its profile")
+	}
+	if err := c.graph.HidePerson(ctx, device.PersonID); err != nil {
+		t.Fatal(err)
+	}
+	got = read(profile.ID)
+	if got == nil || got.MapContact != nil || got.Location == nil {
+		t.Fatal("hiding from Graph must withhold the map contact and retain the exact device observation")
+	}
 }
 
 func TestFinderDevicesKeepExactAccountsAndPersonLinks(t *testing.T) {

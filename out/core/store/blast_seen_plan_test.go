@@ -114,8 +114,8 @@ func TestBlastSendAndSeenLookupsUseIndexes(t *testing.T) {
 		starts[0].Live == nil || starts[0].Live.Lat != 48.145 {
 		t.Fatalf("live starts = %+v, %v", starts, err)
 	}
-	if start, err := s.LatestLiveStartFrom(ctx, account.ID, alice, 0); err != nil || start == nil || start.NativeID != "$live" {
-		t.Fatalf("latest live start = %+v, %v", start, err)
+	if starts, err := s.LiveStartsFrom(ctx, account.ID, []int64{alice}, 0, 3000); err != nil || len(starts) != 1 || starts[0].NativeID != "$live" {
+		t.Fatalf("matching live starts = %+v, %v", starts, err)
 	}
 	if _, err := s.HeldBlastCounts(ctx, 0, 5000, 0, 0); err != nil {
 		t.Fatal(err)
@@ -162,8 +162,8 @@ func TestBlastSendAndSeenLookupsUseIndexes(t *testing.T) {
 		"UPDATE most_item SET send_status = 'uncertain'":                     "",
 		"WITH readers AS (": "",
 		"FROM most_group_read_position p JOIN most_conversation c": "",
-		"SELECT l.relates_to FROM most_item l":                     "",
-		"AND CAST(it.payload AS TEXT) LIKE '%m.location%'":         "",
+		"JOIN most_item l ON it.native_id = l.relates_to":          "",
+		"AND (CAST(it.payload AS TEXT) LIKE '%m.location%' OR":     "",
 		"FROM most_blast_held_notice n":                            "",
 		"LEFT JOIN most_item i ON i.native_id = f.item_native_id":  "SEARCH r USING INDEX most_item_conversation_ts_idx",
 		"mail AS MATERIALIZED (":                                   "",

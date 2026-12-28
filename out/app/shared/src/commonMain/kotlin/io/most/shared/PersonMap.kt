@@ -368,13 +368,11 @@ internal fun ProfileMapPreview(api: Api, focus: PersonMapFocus, devices: List<Fi
     var note by remember(focus.personId) { mutableStateOf<String?>(null) }
     var activePlaceId by remember(focus.personId) { mutableStateOf<String?>(null) }
     var activePhoto by remember(focus.personId) { mutableStateOf<GPhotosPersonPhoto?>(null) }
-    var selectedDevices by remember(focus.personId) { mutableStateOf(emptyList<Long>()) }
+    var selectedObservation by remember(focus.personId) { mutableStateOf<Long?>(null) }
     val accounts = LocalAccounts.current
+    val reportTime = finderMapTime(devices, LocalScreenActive.current)
+    val markers = remember(devices, reportTime) { finderContactMarkers(devices, reportTime) }
     val observations = remember(devices, live) { devices.mapNotNull { it.savedMapPoint() } + live.map { MapPoint(it.lat, it.lng) } }
-    if (selectedDevices.isNotEmpty()) {
-        FinderMapSelection(devices.filter { it.conversationId in selectedDevices },
-            onOpen = { id, _ -> onOpenDeviceMap(id) }, onClose = { selectedDevices = emptyList() })
-    }
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         BoxWithConstraints(Modifier.fillMaxWidth().height(205.dp).clip(RoundedCornerShape(12.dp))) {
             val frame = remember(focus, observations, maxWidth, maxHeight, density) {
@@ -387,21 +385,28 @@ internal fun ProfileMapPreview(api: Api, focus: PersonMapFocus, devices: List<Fi
                 val previewCells = remember(frame.photos) { frame.photos.mapIndexed { i, p ->
                     GPhotosMapCell(key = i.toString(), lat = p.lat, lon = p.lon, count = 1, uri = p.uri, taken = p.taken, city = p.city)
                 } }
-                WorldPeopleMap(api, GraphMapData(), frame.camera, onCamera = {}, modifier = Modifier.matchParentSize(),
+                WorldPeopleMap(api, GraphMapData(people = markers), frame.camera, onCamera = {}, modifier = Modifier.matchParentSize(),
+                    onPerson = {
+                        selectedObservation = it.observationId
+                        activePhoto = null
+                        activePlaceId = null
+                    },
                     photos = previewCells, interactive = false, cachedTilesOnly = true, placePins = frame.places, onPhotos = { cells ->
                         activePhoto = cells.firstOrNull()?.key?.toIntOrNull()?.let { frame.photos.getOrNull(it) }
                         activePlaceId = null
+                        selectedObservation = null
                     })
                 PersonMapPins(frame.places, frame.camera, activePlaceId, onSelect = {
                     activePlaceId = it.id
                     activePhoto = null
+                    selectedObservation = null
                 }, modifier = Modifier.matchParentSize(), compact = true)
-                FinderMapPins(api, devices, frame.camera, onSelect = { selectedDevices = it }, modifier = Modifier.matchParentSize())
                 LiveRingsOverlay(api, live, frame.camera, onPerson = { onOpenMap() }, modifier = Modifier.matchParentSize())
             }
         }
         val activePlace = focus.places.firstOrNull { it.id == activePlaceId }
-        val detail = activePhoto?.mapLocationDetail() ?: activePlace?.detail()
+        val selectedDevice = devices.firstOrNull { it.conversationId == selectedObservation }
+        val detail = activePhoto?.mapLocationDetail() ?: activePlace?.detail() ?: selectedDevice?.observationDetail(accounts)
         if (detail != null) MapLocationRow(detail) { note = opens.show(detail.target) }
         for (place in focus.places.filter { it.addressSources.isNotEmpty() }) {
             Text(place.address.ifBlank { place.label }, style = MaterialTheme.typography.bodyMedium)
@@ -413,8 +418,7 @@ internal fun ProfileMapPreview(api: Api, focus: PersonMapFocus, devices: List<Fi
                 Column(Modifier.weight(1f)) {
                     Text(device.name, style = MaterialTheme.typography.bodyMedium)
                     Text(networkWithAccount(accounts, device.provider, device.accountId), style = MaterialTheme.typography.bodySmall)
-                    if (device.source == "manual") Text("Saved manually", style = MaterialTheme.typography.bodySmall)
-                    FinderObservationTimes(device.recordedAt, device.lastSeenAt)
+                    FinderLocationStatus(device, device.hasLiveLocation(reportTime))
                 }
                 TextButton(onClick = { onOpenDeviceMap(device.conversationId) }) { Text("Show on map") }
             }
@@ -427,6 +431,7 @@ internal fun ProfileMapPreview(api: Api, focus: PersonMapFocus, devices: List<Fi
 internal sealed interface MapCardSelection {
     data class Place(val id: String, val requireAddressSource: Boolean = false) : MapCardSelection
     data class Location(val detail: MapLocationDetail) : MapCardSelection
+    data class Observation(val id: Long) : MapCardSelection
     data class Photos(val keys: Set<String>, val photos: List<GPhotosPersonPhoto>? = null) : MapCardSelection
 }
 
@@ -436,7 +441,10 @@ internal fun PersonMapCard(
     bodyHeight: Dp, evidenceRevision: Int,
     onProfile: (() -> Unit)?, onPhotos: () -> Unit, onSelectPlace: (PersonMapPlace) -> Unit,
     onClose: () -> Unit, onExternal: (MapsTarget) -> Unit, onFit: (() -> Unit)? = null, modifier: Modifier = Modifier,
+    observations: List<FinderDeviceSummary> = emptyList(), reportTime: Long = 0, selectedObservation: FinderDeviceSummary? = null,
+    onSelectObservation: (FinderDeviceSummary) -> Unit = {}, onOpenObservation: (FinderDeviceSummary) -> Unit = {},
 ) {
+    val accounts = LocalAccounts.current
     Surface(modifier, shape = RoundedCornerShape(16.dp), tonalElevation = 4.dp, shadowElevation = 2.dp) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -484,6 +492,17 @@ internal fun PersonMapCard(
                         LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
                     } else Unit
                     is MapCardSelection.Location -> MapLocationRow(selection.detail) { onExternal(selection.detail.target) }
+                    is MapCardSelection.Observation -> selectedObservation?.let { observation ->
+                        observation.observationDetail(accounts)?.let { detail ->
+                            Column(Modifier.verticalScroll(rememberScrollState())) {
+                                MapLocationRow(detail, expanded = true) { onExternal(detail.target) }
+                                Column(Modifier.padding(start = 28.dp)) {
+                                    FinderLocationStatus(observation, observation.hasLiveLocation(reportTime))
+                                    TextButton(onClick = { onOpenObservation(observation) }) { Text("Open device chat") }
+                                }
+                            }
+                        }
+                    }
                     is MapCardSelection.Photos -> {
                         val photos = selection.photos
                         if (photos == null) {
@@ -512,6 +531,15 @@ internal fun PersonMapCard(
                                 val detail = place.detail()
                                 Box(Modifier.clickable(onClickLabel = "Show location") { onSelectPlace(place) }) {
                                     MapLocationRow(detail) { onExternal(detail.target) }
+                                }
+                            }
+                            for (observation in observations) {
+                                val detail = observation.observationDetail(accounts) ?: continue
+                                Column(Modifier.clickable(onClickLabel = "Show location") { onSelectObservation(observation) }) {
+                                    MapLocationRow(detail) { onExternal(detail.target) }
+                                    Column(Modifier.padding(start = 28.dp)) {
+                                        FinderLocationStatus(observation, observation.hasLiveLocation(reportTime))
+                                    }
                                 }
                             }
                         }

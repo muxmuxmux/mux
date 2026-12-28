@@ -19,6 +19,7 @@ func TestLiveOfConnectorStarts(t *testing.T) {
 		{"meta e2ee", `{"msgtype":"m.location","body":"Live location sharing started\n\nYou can see the location in the Messenger app","geo_uri":"geo:48.144000,17.107800"}`, true, false},
 		{"most", `{"msgtype":"m.location","body":"Live location","geo_uri":"geo:48.144,17.1078","io.most.live":{"until_ts":5000}}`, true, true},
 		{"plain", `{"msgtype":"m.location","body":"Hlavné námestie","geo_uri":"geo:48.144,17.1078"}`, false, false},
+		{"whatsapp static with live note", `{"msgtype":"m.location","body":"Location: Park\n\nLive updates are only visible in the WhatsApp app.","geo_uri":"geo:48.144,17.1078"}`, false, false},
 		{"no point", `{"msgtype":"m.notice","body":"Started sharing live location\n\nUse the WhatsApp app to see the location."}`, false, false},
 	}
 	for _, c := range cases {

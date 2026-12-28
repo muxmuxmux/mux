@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"go.mau.fi/mautrix-whatsapp/pkg/waid"
 	"maunium.net/go/mautrix"
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/networkid"
@@ -68,6 +69,11 @@ func (i *Intent) SendMessage(ctx context.Context, roomID id.RoomID, evtType even
 	} else {
 		evt.ID = RandomEventID()
 	}
+	if i.c.Network == "whatsapp" && evtType == event.EventMessage && isWhatsAppBroadcastLivePoint(content, extra) {
+		// This envelope updates an existing share. Keep its bridge ID for deduplication,
+		// without writing the position into the direct chat chosen for the broadcast.
+		return &mautrix.RespSendEvent{EventID: evt.ID}, nil
+	}
 	if redaction, ok := content.Parsed.(*event.RedactionEventContent); ok {
 		evt.Redacts = redaction.Redacts
 		if evtType == event.EventRedaction {
@@ -80,6 +86,15 @@ func (i *Intent) SendMessage(ctx context.Context, roomID id.RoomID, evtType even
 		return nil, err
 	}
 	return &mautrix.RespSendEvent{EventID: evt.ID}, nil
+}
+
+func isWhatsAppBroadcastLivePoint(content *event.Content, extra *bridgev2.MatrixSendExtra) bool {
+	msg, ok := content.Parsed.(*event.MessageEventContent)
+	if !ok || extra == nil || extra.MessageMeta == nil || !store.WhatsAppLiveLocationContent(string(msg.MsgType), msg.Body) {
+		return false
+	}
+	native, err := waid.ParseMessageID(extra.MessageMeta.ID)
+	return err == nil && native.Chat.IsBroadcastList()
 }
 
 func (i *Intent) SendState(ctx context.Context, roomID id.RoomID, evtType event.Type, stateKey string, content *event.Content, ts time.Time) (*mautrix.RespSendEvent, error) {

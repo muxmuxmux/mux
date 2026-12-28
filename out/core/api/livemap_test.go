@@ -6,12 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"maunium.net/go/mautrix/bridgev2"
-	"maunium.net/go/mautrix/bridgev2/database"
-	"maunium.net/go/mautrix/bridgev2/networkid"
-
-	"most/core/localmx"
-	"most/core/networks"
 	"most/core/people"
 	"most/core/store"
 )
@@ -33,22 +27,26 @@ func TestLiveOnMap(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now()
-	insert := func(native, payload string, fromMe bool) {
+	insert := func(native, payload string, fromMe bool, ts time.Time) {
 		t.Helper()
 		if _, err := s.InsertItem(ctx, &store.Item{AccountID: "telegram:1", ConversationID: conv, Kind: "message", NativeID: native,
-			EventType: "m.room.message", SenderIdentityID: &alice, FromMe: fromMe, TS: now.Add(-10 * time.Minute).UnixMilli(),
+			EventType: "m.room.message", SenderIdentityID: &alice, FromMe: fromMe, TS: ts.UnixMilli(),
 			Summary: "Live location", Payload: json.RawMessage(payload)}, false); err != nil {
 			t.Fatal(err)
 		}
 	}
 	tg := `{"msgtype":"m.location","body":"Live Location","geo_uri":"geo:48.144,17.1078","org.matrix.msc3488.location":{"description":"Live Location (see your Telegram client for live updates)"}}`
-	insert("$a1", tg, false)
-	insert("$a0", tg, false)
-	insert("$mine", tg, true)
-	insert("$wa", `{"msgtype":"m.location","body":"Live location\n\nLive updates are only visible in the WhatsApp app.","geo_uri":"geo:48.1,17.1"}`, false)
+	insert("$a1", tg, false, now.Add(-10*time.Minute))
+	insert("$a0", tg, false, now.Add(-8*time.Minute))
+	insert("$mine", tg, true, now.Add(-10*time.Minute))
+	insert("$wa", `{"msgtype":"m.location","body":"Live location: 48.1, 17.1\n\nLive updates are only visible in the WhatsApp app.","geo_uri":"geo:48.1,17.1"}`, false, now.Add(-10*time.Minute))
 	until := now.Add(time.Hour).UnixMilli()
 	for _, n := range []string{"$a1", "$a0", "$mine"} {
-		if _, err := s.SetLiveLocation(ctx, n, store.LiveLocation{Lat: 48.145, Lng: 17.109, UpdatedTS: now.Add(-time.Minute).UnixMilli(), UntilTS: until}); err != nil {
+		updated := now.Add(-time.Minute)
+		if n == "$a0" {
+			updated = updated.Add(-time.Minute)
+		}
+		if _, err := s.SetLiveLocation(ctx, n, store.LiveLocation{Lat: 48.145, Lng: 17.109, UpdatedTS: updated.UnixMilli(), UntilTS: until}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -56,7 +54,7 @@ func TestLiveOnMap(t *testing.T) {
 	if err = json.Unmarshal(call(t, c, "live.map", map[string]any{}), &got); err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 1 || got[0].Lat != 48.145 || got[0].UntilTS != until || got[0].ConversationID != conv || got[0].PersonID == 0 {
+	if len(got) != 1 || got[0].NativeID != "$a1" || got[0].Lat != 48.145 || got[0].UntilTS != until || got[0].ConversationID != conv || got[0].PersonID == 0 {
 		t.Fatalf("on the map: %+v", got)
 	}
 	for _, n := range []string{"$a1", "$a0"} {
@@ -69,33 +67,6 @@ func TestLiveOnMap(t *testing.T) {
 	if len(got) != 0 {
 		t.Fatalf("a stopped live location stays on the map: %+v", got)
 	}
-	// An update that names no message (WhatsApp) moves the sender's newest start-only live
-	// location, which most then follows.
-	_ = s.UpsertAccount(ctx, &store.Account{ID: localmx.AccountID("whatsapp", "1"), Kind: "chat", Network: "whatsapp"})
-	waConv, _, _ := s.EnsureConversation(ctx, "!bob:most.local", localmx.AccountID("whatsapp", "1"), "dm")
-	bob, _, err := s.EnsureIdentity(ctx, "whatsapp", "16135550102", string(localmx.GhostMXID("whatsapp", "16135550102")))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = s.InsertItem(ctx, &store.Item{AccountID: localmx.AccountID("whatsapp", "1"), ConversationID: waConv, Kind: "message",
-		NativeID: "$bob", EventType: "m.room.message", SenderIdentityID: &bob, TS: now.Add(-5 * time.Minute).UnixMilli(),
-		Payload: json.RawMessage(`{"msgtype":"m.location","body":"Live location\n\nLive updates are only visible in the WhatsApp app.","geo_uri":"geo:48.1,17.1"}`)}, false); err != nil {
-		t.Fatal(err)
-	}
-	login := &bridgev2.UserLogin{UserLogin: &database.UserLogin{ID: "1"}}
-	if !c.applyLiveEvent(networks.LiveEvent{Network: "whatsapp", Login: login, SenderIDs: []networkid.UserID{"90001", "16135550102"},
-		Lat: 48.2, Lng: 17.2, Updated: now}) {
-		t.Fatal("the update was not applied")
-	}
-	items, _ := s.ListItems(ctx, waConv, 0, 10)
-	if len(items) != 1 || items[0].Live == nil || !items[0].Live.Follows || items[0].Live.Lat != 48.2 {
-		t.Fatalf("WhatsApp live item = %+v", items)
-	}
-	// From someone with no live location here, it is dropped.
-	if !c.applyLiveEvent(networks.LiveEvent{Network: "whatsapp", Login: login, SenderIDs: []networkid.UserID{"16135550199"}, Lat: 1, Lng: 1, Updated: now}) {
-		t.Fatal("an update without a live location waits")
-	}
-
 	// After its end time it is off the map too.
 	if liveActive(&store.LiveLocation{Follows: true, UntilTS: until}, time.UnixMilli(until)) {
 		t.Fatal("active at its end time")

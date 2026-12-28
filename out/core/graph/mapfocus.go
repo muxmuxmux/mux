@@ -93,6 +93,29 @@ func (g *Graph) FocusMapPeople(ctx context.Context, ids []int64) (map[int64]*Per
 	return in.Persons, nil
 }
 
+// MapObservationPeople returns the Map's contact presentation for exact observations already
+// scoped by their source. A verified personal observation can belong to My profile.
+func (g *Graph) MapObservationPeople(ctx context.Context, ids []int64) (map[int64]*Person, error) {
+	if len(ids) == 0 || g.State() != StateOn {
+		return nil, nil
+	}
+	hidden, err := g.hiddenAnchors(ctx)
+	if err != nil {
+		return nil, err
+	}
+	people, err := g.loadPeople(ctx, ids, nil)
+	if err != nil {
+		return nil, err
+	}
+	excluded := g.DiscoveryHidden(ctx)
+	for id, person := range people.byID {
+		if excluded[id] || person.hidden(hidden) {
+			delete(people.byID, id)
+		}
+	}
+	return people.byID, nil
+}
+
 func (g *Graph) focusMapChoice(ctx context.Context, p *Person) (*locationChoice, error) {
 	db, err := g.conn(false)
 	if err != nil {

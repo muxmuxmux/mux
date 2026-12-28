@@ -260,7 +260,8 @@ func appleProof(result *icloud.NativeAuthResult) (*Verification, error) {
 	if !result.Success || result.State.RequiresMFA || auth.AccountID == "" || auth.FindMyServiceURL == "" {
 		return nil, errors.New("Apple did not enable Find My Devices for this session. Open Find My directly.")
 	}
-	credential, err := json.Marshal(auth)
+	credential, err := json.Marshal(appleCredentials{AuthContext: auth, TrustToken: result.State.TrustToken,
+		AccountCountryCode: result.State.AccountCountryCode})
 	if err != nil {
 		return nil, ErrUnavailable
 	}
@@ -268,32 +269,53 @@ func appleProof(result *icloud.NativeAuthResult) (*Verification, error) {
 }
 
 func (a *Apple) Open(ctx context.Context, accountID string, encoded []byte) (Session, error) {
-	var auth icloud.AuthContext
-	if err := json.Unmarshal(encoded, &auth); err != nil || auth.AccountID == "" ||
-		AccountID(AppleNetwork, auth.AccountID) != accountID {
+	var credentials appleCredentials
+	if err := json.Unmarshal(encoded, &credentials); err != nil || credentials.AccountID == "" ||
+		AccountID(AppleNetwork, credentials.AccountID) != accountID {
 		return nil, ErrSignIn
 	}
-	origin, err := url.Parse(auth.FindMyServiceURL)
-	if err != nil {
+	session, err := a.open(ctx, credentials)
+	if err == nil {
+		return session, nil
+	}
+	mapped := appleFailure(err)
+	if !errors.Is(mapped, ErrSignIn) {
+		return nil, mapped
+	}
+	var updates []icloud.ResponseMetadata
+	var failure *icloud.ClientError
+	if errors.As(err, &failure) {
+		updates = append(failure.PriorResponses(), icloud.ResponseMetadata{
+			CookieScopeURL: failure.CookieScopeURL(), StatusCode: failure.StatusCode(), Headers: failure.ResponseHeaders(),
+		})
+	}
+	return a.resume(ctx, credentials, updates)
+}
+
+func (a *Apple) open(ctx context.Context, credentials appleCredentials) (*appleSession, error) {
+	origin, err := url.Parse(credentials.FindMyServiceURL)
+	if err != nil || !appleServiceURL(origin) {
 		return nil, ErrUnavailable
 	}
 	capture := appleRosterCapture{host: origin.Hostname()}
 	session, err := a.sdk.OpenFindMySession(context.WithValue(ctx, appleRosterKey{}, &capture),
-		icloud.OpenFindMySessionRequest{Auth: auth, IncludeFamily: true},
+		icloud.OpenFindMySessionRequest{Auth: credentials.AuthContext, IncludeFamily: true},
 		icloud.WithFindMyMonitorInterval(0), icloud.WithFindMyFamilyPolling(500*time.Millisecond, 1))
 	if err != nil {
-		return nil, appleFailure(err)
+		return nil, err
 	}
-	result := &appleSession{FindMySession: session, rosterHost: capture.host}
+	result := &appleSession{FindMySession: session, rosterHost: capture.host, apple: a, credentials: credentials}
 	result.updateRosterEvidence(&capture, true)
 	return result, nil
 }
 
 type appleSession struct {
 	*icloud.FindMySession
-	rosterHost string
-	rosterMu   sync.Mutex
-	duplicates map[string]bool
+	apple       *Apple
+	credentials appleCredentials
+	rosterHost  string
+	rosterMu    sync.Mutex
+	duplicates  map[string]bool
 }
 
 func (s *appleSession) Devices() ([]Device, error) {
@@ -360,14 +382,18 @@ func appleDevice(device *icloud.FindMyDeviceDescription) Device {
 		}
 		if p.Latitude != nil && p.Longitude != nil &&
 			math.Abs(*p.Latitude) <= 90 && math.Abs(*p.Longitude) <= 180 {
-			out.Position = &Position{Lat: *p.Latitude, Lng: *p.Longitude}
+			out.Position = &Position{Lat: *p.Latitude, Lng: *p.Longitude,
+				Current: !out.LastSeen.IsZero() && p.IsOld != nil && !*p.IsOld &&
+					(p.LocationFinished == nil || *p.LocationFinished) && out.Status != "offline"}
 		}
 	}
 	return out
 }
 
 func (s *appleSession) Credentials() ([]byte, error) {
-	return json.Marshal(s.Authentication())
+	credentials := s.credentials
+	credentials.AuthContext = s.Authentication()
+	return json.Marshal(credentials)
 }
 
 func (s *appleSession) PlaySound(ctx context.Context, deviceID string) error {
@@ -413,8 +439,7 @@ func appleFailure(err error) error {
 type appleTransport struct{ base http.RoundTripper }
 
 func (t appleTransport) RoundTrip(request *http.Request) (*http.Response, error) {
-	u := request.URL
-	if u.Scheme != "https" || u.User != nil || !appleServiceHost(u.Hostname()) || u.Port() != "" && u.Port() != "443" {
+	if !appleServiceURL(request.URL) {
 		return nil, errAppleUntrustedOrigin
 	}
 	if appleSMSDeliveryRequest(request) && !allowedAppleSMS(request) {
@@ -436,6 +461,11 @@ func (t appleTransport) RoundTrip(request *http.Request) (*http.Response, error)
 		}
 	}
 	return response, nil
+}
+
+func appleServiceURL(u *url.URL) bool {
+	return u.Scheme == "https" && u.User == nil && appleServiceHost(u.Hostname()) &&
+		(u.Port() == "" || u.Port() == "443")
 }
 
 func appleServiceHost(host string) bool {

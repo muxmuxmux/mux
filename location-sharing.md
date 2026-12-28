@@ -16,23 +16,23 @@ the first message of a live location; "updates" are the later positions; "stop" 
 
 | Network | Live location received | Live location sent | Static location sent |
 |---|---|---|---|
-| WhatsApp | The start: `convertLiveLocationMessage` bridges an `m.location` with the first point and the note "Live updates are only visible in the WhatsApp app." Without a point it is a notice ("Started sharing live location"). Later positions, if WhatsApp sends them to a linked device at all, arrive on a broadcast JID other than `status@broadcast`: whatsmeow decrypts them as ordinary messages, but the connector refuses that chat (`ErrBroadcastList`). mux reads them itself (below); whether they ever arrive is **[unverified]**. No end time is in the message. | No: how WhatsApp delivers a sender's updates to the other devices is not documented, so mux sends none | Yes (`LocationMessage`) |
+| WhatsApp | The connector bridges the start with its first point or a notice. mux can apply a later native broadcast point when a single original location card matches. Whether WhatsApp delivers these points to linked devices is **[unverified]**. | No: the linked session does not support sending moving locations | Yes (`LocationMessage`) |
 | Telegram | Start and updates through mux: the connector bridges the start as `m.location` with `org.matrix.msc3488.location` description "Live Location (see your Telegram client for live updates)". Telegram moves it by editing the message, but the connector drops those edits (its content hash covers the text and file IDs, and a point has neither). mux reads the same updates from the login's own gotd client (below), with the period and the stop. | Yes, through mux: `messages.sendMedia` with `inputMediaGeoLive` and a period, `messages.editMessage` for each update and with `stopped` to stop. The connector itself sends only `inputMediaGeoPoint` | Yes (`inputMediaGeoPoint`) |
-| Messenger, Instagram | Start only, and only as text: a live location is an XMA card of type `xma_live_location_sharing` without a link, bridged as a notice with its title and subtitle (the connector's own TODO). In end-to-end encrypted chats the start is an `m.location` with "Live location sharing started". The `LSUpsertLiveLocationSharer` table rows that carry the moving point are not bridged | No | No: `LocationMessage` is commented out of the connector's room features |
-| Signal | None: Signal has no live location | No | As text: the connector sends `m.location` as a message with a map link (`location_format`) |
+| Messenger | Start only. The XMA card becomes a notice, and the encrypted message can supply its first point. Moving points and stops stay in Messenger (below). | No | No: the connector's room features omit `LocationMessage` |
+| Instagram | The Instagram app supports live location in DMs. The pinned Instagram connector's Slide stream has no decoded share lifecycle. | No | No: the connector's room features omit `LocationMessage` |
+| Signal | The pinned connector exposes no live-location stream. | No | As text: the connector sends `m.location` as a message with a map link (`location_format`) |
 | Google Messages | None: a location arrives as the text of the RCS message (`LocationContent`) | No | No |
 | Discord | None | No | No (`ErrLocationMessagesNotAllowed`) |
 | Slack | None | No | No (rejected) |
 | LinkedIn | None | No | No (dropped) |
-| LINE | None found in the connector **[unverified]** | No | Partial (room features) |
+| LINE | The connector converts `ContentLocation` to a one-time `m.location`. That payload has a single latitude and longitude and carries no live share lifecycle. | No | Partial (room features) |
 | X, Reddit, Google Chat, IRC, Bonjour | None | No | No |
 | Matrix | Start, updates and stop, in mux's own Matrix connector (below): MSC3489 `m.beacon_info` state events and `m.beacon` events, also under their unstable names `org.matrix.msc3672.beacon_info` and `org.matrix.msc3672.beacon` with `org.matrix.msc3488.location` and `org.matrix.msc3488.ts`, as Element sends them, in encrypted rooms too | Yes: a `beacon_info` state event, beacons, and a `beacon_info` with `live` false | Yes (`m.location`) |
 | XMPP | None: XEP-0080 positions are PEP notifications, `<event/>` elements in message stanzas, and the connector's stanza decoder drops every element it does not know before any handler sees it (below) | No: publishing to the geoloc PEP node reaches every contact subscribed to the user's presence, not one chat | No |
 
-So mux receives moving live locations from **Telegram** and **Matrix**, follows **WhatsApp**'s if
-its updates ever reach the linked device, shows WhatsApp's and Messenger's starts as a live
-location card that says where to follow it, and sends live locations on **Telegram** and
-**Matrix**.
+mux receives moving live locations from **Telegram** and **Matrix**. It can follow **WhatsApp**
+positions that reach the linked device and match a share. A start with a point can show a card
+with the originating app. Live location sending is available on **Telegram** and **Matrix**.
 
 ## Receiving
 
@@ -65,7 +65,8 @@ motion). Tapping it opens the person's card with **Directions** to the current p
   in the chat card only.
 - A shared picture of the Map ([graph.md](graph.md#map)) never shows the live rings.
 - The contact's Map preview shows the same active share. Its indicator disappears when the share
-  ends or expires. A saved Find device position keeps its observation time and does not get a live indicator.
+  ends or expires. [Find device locations](find-devices.md) use a contact’s ordinary Map pin
+  and show Live while the provider’s current report is fresh.
 - The Map needs Graph on; live cards in chats do not.
 
 ### Telegram updates
@@ -103,18 +104,37 @@ unstable ones Element sends.
 
 ### WhatsApp
 
-whatsmeow decrypts every message the linked device receives, including ones on broadcast JIDs, and
-hands them on as messages. The connector drops those on any broadcast JID but `status@broadcast`,
-where WhatsApp appears to send a live location's later positions. mux adds its own handler to the
-login's whatsmeow client, as it does for call signals:
+The WhatsApp connector bridges a live share in its original direct or group chat. A linked device
+may also receive decrypted `LiveLocationMessage` positions on a non-status broadcast. mux uses
+those as updates to the original share rather than showing new messages in the sender's direct
+chat. An ordinary one-time location or status does not become a live share.
 
-- A `LiveLocationMessage` with a point on such a broadcast JID, not from the user, is a position.
-  It names no message, so it moves the sender's newest live location in that account from the last
-  8 hours (found by their phone-number or LID identity), which mux then follows like Telegram's.
-- Whether WhatsApp sends these positions to linked devices at all is **[unverified]**: WhatsApp's own
-  web client asks the user to follow a live location on the phone. The core logs once per run when
-  updates from a network arrive (never what they say), so a test on the device shows it.
-- With no updates, the card keeps saying "Live · follow it in WhatsApp".
+- The broadcast position has no reliable original message reference. mux uses it only when
+  exactly one recent live share sent by that WhatsApp phone or LID on the same receiving account
+  can be established. A start notice without coordinates counts as a possible share. Two
+  possible shares are ambiguous, even in the same chat. A lone start notice stays a notice.
+  An unmatched or ambiguous point never appears on the Map or in a different conversation.
+- The Map and contact Map preview show the shared position with the contact's normal identity,
+  conversation and update time. A WhatsApp point leaves the Map no later than 8 hours after the
+  share started. The latest point stays in the original chat until its message is deleted.
+- WhatsApp's live point has no supported end time or stop event for the linked session. A revoked
+  share disappears through the normal message revocation. If no moving point reaches mux, the
+  start card tells the user to follow the share in WhatsApp. Delivery to linked devices remains
+  **[unverified]**. mux never polls WhatsApp for missing points.
+
+### Messenger
+
+The pinned Meta connector decodes `LSUpsertLiveLocationSharer` with the thread, sender, point,
+start and end timestamps. `LSDeleteLiveLocationSharer` carries the thread and sender when a
+share is removed. The LightSpeed table reaches the connector's private event handler, which
+leaves those rows out of its bridged events. `SetEventHandler` replaces the message handler.
+The existing observer hooks expose presence and chat customization only. Fresh logins and full
+reconnects install a new handler on a new client.
+
+A connector observer that keeps the normal message handler in place would let mux receive these
+rows from the existing session. The thread and sender would scope each point to its receiving
+account and original chat. The stop and deadline would end that share. Instagram uses a separate
+connector and event stream.
 
 ### XMPP
 

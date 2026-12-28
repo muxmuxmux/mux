@@ -2,9 +2,15 @@
 
 An Apple Find My account signs in to Apple and reads the devices Apple makes available to that
 account in Find My, including Family Sharing devices. Device details show the
-status and last-seen time the provider reports. A provider position appears on the Map with its
-source and time when known. Previously saved entries remain available with their manual source
-and their original recorded and last-seen times. They can be viewed, edited and removed.
+status and last-seen time the provider reports. The contact’s Map shows the latest position
+from each of its visible device accounts, with the device, provider, account and report time.
+A newer provider observation moves the ordinary contact pin without keeping a movement trail.
+A provider position marked current and reported within the past five minutes shows a green
+**Live** indicator. The indicator expires at five minutes even if Mux rereads the same report.
+A stale or undated point shows as a last reported position. The provider supplies positions
+during foreground refresh, so the map can show a last reported position between refreshes.
+Previously saved manual entries keep their manual source and original times. They can be
+viewed, edited and removed.
 
 Devices are keyed within an account. Two devices with the same name stay separate, and a device
 visible in two accounts keeps an observation in each, with the sharing relationship for each account.
@@ -41,8 +47,12 @@ challenge only if one has not been returned. If sign-in stops, the form explains
 and offers to open Apple Find My in the external browser. Sign-in diagnostics record the step,
 SDK operation, error class and HTTP status when available. Provider replies and account details
 are excluded from these diagnostics.
-The local encrypted credential store holds the resulting session. The password and code are not
-retained. Mux reads Apple Find My Devices using the pinned open-source go-icloud SDK. Apple controls
+The local encrypted credential store holds the resulting session and its provider-issued renewal
+details. If Apple rejects a session during a foreground refresh, Mux makes one attempt to resume
+the saved session and open the Find My service Apple returns for the same account. A temporary
+failure or unavailable service leaves the saved session available for a later permitted attempt. If Apple requires verification or rejects
+the saved credentials, sign in again in the account settings. Mux leaves terms acceptance to Apple’s
+site. The password and code are not retained. Mux reads Apple Find My Devices using the pinned open-source go-icloud SDK. Apple controls
 sign-in and device access. For a security key, legacy two-step verification, or a sign-in with no
 supported method, use [Apple Find My](https://www.icloud.com/find) in your browser to access your devices.
 Find My network items outside the authorized device list are not queried. Apple controls whether a
