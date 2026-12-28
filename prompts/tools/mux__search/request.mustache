@@ -1,0 +1,31 @@
+{
+  "description": "One bounded search across granted chats, people and messages. Use the dedicated tools to continue.",
+  "parameters": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      {{>includes/tool-parameters/profile.mustache}},
+      "query": {
+        "type": "string",
+        "minLength": 1
+      },
+      "kinds": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": [
+            "chats",
+            "people",
+            "messages",
+            "email"
+          ]
+        }
+      },
+      {{>includes/tool-parameters/accounts.mustache}}
+    },
+    "required": [
+      "profile_id",
+      "query"
+    ]
+  }
+}

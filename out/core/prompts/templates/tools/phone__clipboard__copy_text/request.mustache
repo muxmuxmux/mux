@@ -1,0 +1,17 @@
+{
+  "description": "Copies up to 1,024 characters to the clipboard after the user sees and approves them. The clip is marked sensitive.",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "text": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 1024
+      }
+    },
+    "required": [
+      "text"
+    ],
+    "additionalProperties": false
+  }
+}

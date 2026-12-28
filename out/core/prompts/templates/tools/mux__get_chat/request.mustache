@@ -1,0 +1,15 @@
+{
+  "description": "Returns a granted chat and its exact route_ref, and marks whether it is the person’s eligible saved default.",
+  "parameters": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      {{>includes/tool-parameters/profile.mustache}},
+      {{>includes/tool-parameters/chat.mustache}}
+    },
+    "required": [
+      "profile_id",
+      "chat_id"
+    ]
+  }
+}

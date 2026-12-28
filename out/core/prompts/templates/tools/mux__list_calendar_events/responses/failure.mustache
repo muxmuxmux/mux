@@ -1,0 +1,15 @@
+{{#conflicting_date_range}}
+give either when or start and end, not both
+{{/conflicting_date_range}}
+{{#invalid_date_range}}
+the range must be positive and at most 92 days
+{{/invalid_date_range}}
+{{#invalid_relative_date}}
+when must be today, tomorrow or this_week
+{{/invalid_relative_date}}
+{{#missing_date_range}}
+give when (today, tomorrow or this_week), or both start and end
+{{/missing_date_range}}
+{{#unknown_calendar_reference}}
+unknown calendar_ref; call mux.list_calendars, or omit calendar_ref for every calendar
+{{/unknown_calendar_reference}}
