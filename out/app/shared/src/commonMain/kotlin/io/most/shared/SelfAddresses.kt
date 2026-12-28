@@ -38,8 +38,9 @@ data class SelfAddress(
     val name: String = "",
     /** An account's own identity: it cannot be removed. */
     val account: Boolean = false,
-    /** Marked by the user: Remove undoes the mark. */
+    /** A removable identity in My profile. */
     val marked: Boolean = false,
+    val finderDevice: Boolean = false,
     /** How many sent messages a candidate was seen on. */
     val messages: Int = 0,
     /** Why a candidate that is not a sending address is offered (people.md "Is this you?"). */
@@ -108,6 +109,7 @@ suspend fun Api.answerSelfCandidate(c: SelfAddress, mine: Boolean) {
 
 /** The line under an address in My addresses. */
 fun selfAddressNote(a: SelfAddress): String = when {
+    a.finderDevice -> "Matched to your Apple Account"
     a.marked -> "Marked by you"
     else -> "From your account"
 }
@@ -173,8 +175,9 @@ private fun SelfAddressRow(a: SelfAddress, note: String, actions: @Composable ()
         NetworkIcon(a.network, 20)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(a.nativeId, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val sub = listOf(a.name.takeIf { it.isNotBlank() && it != a.nativeId }, networkLabel(a.network), note).filterNotNull()
+            Text(if (a.finderDevice) a.name.ifBlank { "Apple device" } else a.nativeId,
+                fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val sub = listOf(a.name.takeIf { !a.finderDevice && it.isNotBlank() && it != a.nativeId }, networkLabel(a.network), note).filterNotNull()
             Text(sub.joinToString(" · "), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }

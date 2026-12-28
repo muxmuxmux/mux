@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"most/core/people"
 	"most/core/store"
 )
 
@@ -41,6 +43,38 @@ func viewFinderDevice(device *store.FinderDevice) *finderDeviceView {
 		device.Source = "manual"
 	}
 	return &finderDeviceView{FinderDevice: device, ProviderURL: finderProviders[device.Provider].url}
+}
+
+func filterSelfFinderIdentities(person *people.PersonDetail, allowedAccount func(string) bool) {
+	person.Channels = slices.DeleteFunc(person.Channels, func(channel *people.Channel) bool {
+		return channel.Network == store.AppleFindMyNetwork && !allowedAccount(channel.AccountID)
+	})
+	visible := map[string]bool{}
+	for _, channel := range person.Channels {
+		if channel.Network == store.AppleFindMyNetwork {
+			visible[channel.NativeID] = true
+		}
+	}
+	hidden := map[int64]bool{}
+	person.Identities = slices.DeleteFunc(person.Identities, func(identity *people.IdentityInfo) bool {
+		if identity.Source != store.AppleFinderSelfSource || visible[identity.NativeID] {
+			return false
+		}
+		hidden[identity.ID] = true
+		return true
+	})
+	if len(hidden) == 0 {
+		return
+	}
+	if !slices.ContainsFunc(person.Channels, func(channel *people.Channel) bool { return channel.ID == person.ReplyConversationID }) {
+		person.ReplyConversationID = 0
+	}
+	person.SelfMarked = slices.DeleteFunc(person.SelfMarked, func(id int64) bool { return hidden[id] })
+	if !slices.ContainsFunc(person.Identities, func(identity *people.IdentityInfo) bool {
+		return identity.Network == store.AppleFindMyNetwork
+	}) {
+		person.Networks = slices.DeleteFunc(person.Networks, func(network string) bool { return network == store.AppleFindMyNetwork })
+	}
 }
 
 type finderScope struct {

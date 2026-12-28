@@ -65,7 +65,11 @@ data class StackEntry(
     val id: Long,
     val screen: Screen,
     @Transient internal val emailReader: (@Composable (back: () -> Unit) -> Unit)? = null,
-)
+) {
+    @Transient internal val temporaryHubSearch = (screen as? Screen.HubChannel)
+        ?.takeIf { it.openSearchOnEntry || it.selectBlastAudience }
+        ?.let { TemporaryHubSearch(it.selectBlastAudience) }
+}
 
 /** The app's back stack: the hub at the bottom, the shown screen on top. */
 class BackStack private constructor(initial: List<StackEntry>, private var nextId: Long) {
@@ -152,7 +156,8 @@ class BackStack private constructor(initial: List<StackEntry>, private var nextI
 }
 
 private fun Screen.retiredScreen(): Boolean =
-    this == Screen.MuxAIActivity || this is Screen.FollowUpReview || this == Screen.RetiredBuildChecks
+    this == Screen.MuxAIActivity || this is Screen.FollowUpReview || this == Screen.RetiredBuildChecks ||
+        this == Screen.RetiredNewConversation || this == Screen.RetiredNewBroadcast
 
 /** How the top of the stack changed. */
 enum class NavDirection(
@@ -306,11 +311,15 @@ private fun EmptyConversationPane(modifier: Modifier = Modifier) {
     }
 }
 
+internal val LocalTemporaryHubSearch = compositionLocalOf<TemporaryHubSearch?> { null }
+
 /** Each of [entries] in its own saved state, keyed by its id, so its state comes back with it. */
 @Composable
 fun NavEntries(entries: List<StackEntry>, holder: SaveableStateHolder, content: @Composable (StackEntry) -> Unit) {
     for (e in entries) key(e.id) {
-        holder.SaveableStateProvider(e.id) { content(e) }
+        holder.SaveableStateProvider(e.id) {
+            CompositionLocalProvider(LocalTemporaryHubSearch provides e.temporaryHubSearch) { content(e) }
+        }
     }
 }
 

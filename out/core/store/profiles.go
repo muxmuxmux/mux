@@ -673,6 +673,14 @@ func (m *Membership) Profile(id string) *Profile { return m.byID[id] }
 // HasCustom reports whether there is any custom profile.
 func (m *Membership) HasCustom() bool { return len(m.Order) > 1 }
 
+// AccountProfiles returns the account's custom profiles, or Global when none claims it.
+func (m *Membership) AccountProfiles(accountID string) []string {
+	if profiles := m.accounts[accountID]; len(profiles) > 0 {
+		return profiles
+	}
+	return []string{GlobalProfile}
+}
+
 // Claim is a custom profile's claim on a conversation, and how.
 type Claim struct {
 	ProfileID string `json:"profile_id"`

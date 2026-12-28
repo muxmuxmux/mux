@@ -9,6 +9,17 @@ import kotlinx.serialization.decodeFromString
 
 class FinderDeviceChatTest {
     @Test
+    fun deviceTimelineKeepsRecordedObservationsInChatOrder() {
+        val older = FinderStatusObservation("online", 100, 80)
+        val newer = FinderStatusObservation("offline", 200, 90)
+        val device = FinderDeviceSummary(
+            "applefindmy:fixture", "applefindmy", "fixture-tablet", "Tablet", status = newer.status,
+            recordedAt = newer.recordedAt, lastSeenAt = newer.lastSeenAt, history = listOf(older, newer),
+        )
+        assertEquals(listOf(newer, older), device.statusTimeline())
+    }
+
+    @Test
     fun anExactDeviceThreadOpensItsChannel() {
         val google = Thread(
             id = "p/1", kind = "person", personId = 1, title = "Tablet",
@@ -61,6 +72,35 @@ class FinderDeviceChatTest {
         )
         val projection = MapProjection(GeoCamera(45.4, -75.7, 13), 256.0, 400.0, 400.0)
         assertEquals(listOf(7L, 8L), finderMapMarkers(devices, projection, 40f).single().devices.map { it.conversationId })
+    }
+
+    @Test
+    fun openingAnExactDeviceEnablesOnlyThatMapsDevicesLayerByDefault() {
+        assertFalse(finderMapLayerOn(target = null, choice = null))
+        assertTrue(finderMapLayerOn(target = 7, choice = null))
+        assertFalse(finderMapLayerOn(target = 7, choice = false))
+    }
+
+    @Test
+    fun aFocusedMapDistinguishesADeviceLosingItsPointFromLosingAccessToTheDevice() {
+        val device = FinderDeviceSummary(
+            accountId = "fixture-account", deviceId = "fixture-device", provider = "applefindmy", name = "Tablet", conversationId = 7,
+        )
+        assertEquals("This device no longer has a saved location", FinderDevicesState(listOf(device)).mapNotice(focused = true))
+        assertEquals("This device is unavailable in the active profile", FinderDevicesState().mapNotice(focused = true))
+    }
+
+    @Test
+    fun mineOnlyUsesVerifiedMyProfileOwnership() {
+        val device = FinderDeviceSummary(
+            accountId = "fixture-account", deviceId = "device", provider = "applefindmy", name = "Tablet",
+            conversationId = 7, personId = 1, relationship = "owned",
+        )
+        val mine = device.copy(conversationId = 8, inMyProfile = true)
+        val shared = device.copy(conversationId = 9, relationship = "family_shared")
+        val state = FinderDevicesState(listOf(device, mine, shared))
+        assertEquals(listOf(7L, 8L, 9L), state.visibleOnMap(false).devices.map { it.conversationId })
+        assertEquals(listOf(8L), state.visibleOnMap(true).devices.map { it.conversationId })
     }
 
     @Test

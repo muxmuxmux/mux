@@ -18,10 +18,43 @@ enum class RailTap { Filter, Destination }
 
 internal data class SearchAudienceScope(val profileId: String, val rail: HubFilter?)
 
+internal data class SearchChatScope(val profileId: String, val incognito: Boolean)
+
+internal data class TemporaryHubSearchAccess(
+    val api: Api,
+    val profileId: String,
+    val profileSwitches: Int,
+    val incognito: Boolean,
+    val privacyRevision: Int,
+)
+
+/** Search state lives with its navigation entry while the viewport is covered. */
+internal class TemporaryHubSearch(private val startInBlast: Boolean) {
+    private var current: Pair<TemporaryHubSearchAccess, SearchSession>? = null
+
+    fun session(access: TemporaryHubSearchAccess): SearchSession {
+        current?.let { (previous, search) -> if (previous == access) return search }
+        val opening = current == null
+        val search = SearchSession().apply {
+            if (opening) open() else focused()
+            if (startInBlast && !access.incognito) {
+                chooseAudienceMode(SearchAudienceScope(access.profileId, null), NewChatMode.Blast)
+            }
+        }
+        current = access to search
+        return search
+    }
+}
+
+/** Search and add opens full Inbox search without changing the current rail or its filters. */
+internal fun inboxSearchFromFilter(rail: HubFilter?, filter: HubFilter): Screen.HubChannel? =
+    if (rail == null && filter == HubFilter()) null else Screen.HubChannel(null, openSearchOnEntry = true)
+
 internal data class SearchAudienceSelection(
     val scope: SearchAudienceScope,
     val mode: NewChatMode,
     val picks: List<ChatPick> = emptyList(),
+    val phoneRecipients: Map<String, ChatPick> = emptyMap(),
 ) {
     val canContinue: Boolean get() = picks.isNotEmpty() && chatSelectionProblem(mode, picks) == null
 }
@@ -40,13 +73,17 @@ class SearchSession {
     /** Counts requests to focus the field and show the keyboard; each one is acted on. */
     var focusRequests by mutableIntStateOf(0)
         private set
+    private var handledFocusRequest = 0
     private var audience by mutableStateOf<SearchAudienceSelection?>(null)
+
+    internal fun chatEntryScope(profileId: String, incognito: Boolean, rail: HubFilter?, filter: HubFilter): SearchChatScope? =
+        if (searching && type == null && inboxSearchFromFilter(rail, filter) == null) SearchChatScope(profileId, incognito) else null
 
     internal fun audienceFor(scope: SearchAudienceScope?): SearchAudienceSelection? = audience?.takeIf { it.scope == scope }
 
     internal fun chooseAudienceMode(scope: SearchAudienceScope, mode: NewChatMode) {
         if (!searching || type != null || mode == NewChatMode.Conversation) return
-        audience = SearchAudienceSelection(scope, mode, audienceFor(scope)?.picks.orEmpty())
+        audience = audienceFor(scope)?.copy(mode = mode) ?: SearchAudienceSelection(scope, mode)
     }
 
     internal fun toggleAudienceRecipient(scope: SearchAudienceScope, pick: ChatPick) {
@@ -55,6 +92,12 @@ class SearchSession {
         val picks = if (current.picks.any { it.threadId == pick.threadId }) current.picks.filterNot { it.threadId == pick.threadId }
             else current.picks + pick
         audience = current.copy(picks = picks)
+    }
+
+    internal fun addAudiencePhone(selection: SearchAudienceSelection, phone: ChatPick, person: ChatPick) {
+        if (audience !== selection || phone.phone.isBlank() || person.id <= 0 || person.literal) return
+        audience = selection.copy(picks = selectAddedPhone(selection.picks, phone, person),
+            phoneRecipients = selection.phoneRecipients + (phone.phone to person))
     }
 
     internal fun clearAudienceOutside(scope: SearchAudienceScope?) {
@@ -72,6 +115,12 @@ class SearchSession {
     fun open() {
         active = true
         focusRequests++
+    }
+
+    internal fun takeFocusRequest(): Boolean {
+        if (handledFocusRequest == focusRequests) return false
+        handledFocusRequest = focusRequests
+        return true
     }
 
     /** The field got focus. */

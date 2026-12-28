@@ -131,6 +131,7 @@ internal fun ProfileScreen(
     onOpenProfile: (Long) -> Unit = {},
     /** Opens Graph's map at a city, from About's On the map (graph.md "Map"). */
     onOpenMap: (String) -> Unit = {},
+    onOpenFinderMap: (Long) -> Unit = {},
     onOpenAddressMap: (PersonMapFocus, PersonMapPlace) -> Unit = { _, _ -> },
     onOpenEmail: (Long, String) -> Unit = { _, _ -> },
     onOpenDate: (Long) -> Unit = {},
@@ -168,7 +169,7 @@ internal fun ProfileScreen(
     var discovery by remember(personId) { mutableStateOf(DiscoveryPreference()) }
     val snackbar = remember { SnackbarHostState() }
     val graphOn = LocalGraph.current?.state == "on"
-    val mapPreview = rememberProfileMap(api, personId, graphOn && person?.isSelf == false)
+    val mapPreview = rememberProfileMap(api, personId, graphOn && !IncognitoState.on && person?.isSelf == false)
     var keep by remember(personId, graphOn) { mutableStateOf<GraphKeep?>(null) }
     var changingKeep by remember(personId, graphOn) { mutableStateOf(false) }
     // The person's scoped email addresses for the Message action.
@@ -496,6 +497,13 @@ internal fun ProfileScreen(
             val channelFacts = factsBySection[ProfileSection.Channels].orEmpty()
             val photoFacts = factsBySection[ProfileSection.Photos].orEmpty()
             val placeFacts = factsBySection[ProfileSection.Places].orEmpty()
+            val finderDevices = rememberFinderDevices(api, lookupProfileId,
+                enabled = !IncognitoState.on && p.identities.any { it.network.isFinderNetwork() }, personId = p.id).devices
+            val showMap = graphOn && !IncognitoState.on && details.combinedSourcesVisible
+            val mapDevices = if (showMap) finderDevices.filter { it.savedMapPoint() != null } else emptyList()
+            val mapLive = rememberLivePositions(api, enabled = showMap && !p.isSelf && LocalScreenActive.current)
+                .positions.filter { it.personId == p.id }
+            val mapFocus = mapPreview ?: PersonMapFocus(p.id, p.displayName, p.avatar)
             val content = ProfileContent(
                 isSelf = p.isSelf, identityRows = rows.size,
                 reachable = p.newChats.count { it.available || it.network == "steam" }, graphOn = graphOn,
@@ -505,7 +513,7 @@ internal fun ProfileScreen(
                 github = graphOn && p.identities.any { it.network == "github" },
                 workFacts = workFacts.isNotEmpty(), channelFacts = channelFacts.isNotEmpty(),
                 googlePhotos = details.hasPhotos,
-                hasMap = details.combinedSourcesVisible && mapPreview?.points?.isNotEmpty() == true,
+                hasMap = showMap && (mapFocus.points.isNotEmpty() || mapDevices.isNotEmpty() || mapLive.isNotEmpty()),
             )
             val sections = profileSections(content)
             val summary = if (p.isSelf) "You · Settings › People & contacts › My addresses" else ""
@@ -593,7 +601,7 @@ internal fun ProfileScreen(
                                         val remaining = row.identities.filterNot { it.id in deviceIDs }
                                         if (remaining.isEmpty()) null else row.copy(identities = remaining)
                                     }
-                                    ChannelsAndIdentities(api, p, profileId, ordinaryRows, shownDetails.fields, onOpenConversation, onMessageSteam, onMarkMine = { ids ->
+                                    ChannelsAndIdentities(api, p, profileId, ordinaryRows, finderDevices, shownDetails.fields, onOpenConversation, onMessageSteam, onMarkMine = { ids ->
                                         act { api.markSelf(identityIds = ids) }
                                     }, onCopy = { clipboard.setText(AnnotatedString(it)) }, act = ::act)
                                 }
@@ -631,7 +639,6 @@ internal fun ProfileScreen(
                                     GPhotosNearStrip(api, p.id, p.displayName)
                                 }
                                 ProfileSection.Places -> ProfileCard(section) {
-                                    if (content.hasMap) mapPreview?.let { ProfileMapPreview(api, it) { onOpenPersonMap(it) } }
                                     ContactFieldRows(shownDetails, section, fieldActions)
                                     ProfileGraphFacts(api, p.id, placeFacts.filter { it.predicate != "lives_at" ||
                                         shownDetails.fields.none { field -> field.kind == "postal" && field.value == it.text } }.map { fact ->
@@ -639,6 +646,9 @@ internal fun ProfileScreen(
                                         },
                                         onMap = onOpenMap, location = graphOn && details.combinedSourcesVisible, onPickOnMap = onPickLocation,
                                         onPhotoMap = { city -> onOpenPhotoMap(city, p.id, p.displayName) })
+                                }
+                                ProfileSection.Map -> ProfileCard(section) {
+                                    ProfileMapPreview(api, mapFocus, mapDevices, mapLive, onOpenFinderMap) { onOpenPersonMap(mapFocus) }
                                 }
                                 ProfileSection.Connections -> Column {
                                     ProfileCard(section) {
@@ -833,6 +843,7 @@ private fun ChannelsAndIdentities(
     p: PersonDetail,
     profileId: String,
     rows: List<IdentityRow>,
+    finderDevices: List<FinderDeviceSummary>,
     contactFields: List<ContactField>,
     onOpenConversation: (Long, String) -> Unit,
     onMessageSteam: (Long, NewChatOption) -> Unit,
@@ -841,7 +852,6 @@ private fun ChannelsAndIdentities(
     act: (suspend () -> Unit) -> Unit,
 ) {
     var detaching by remember(p.id, profileId) { mutableStateOf<IdentityRow?>(null) }
-    val finderDevices = rememberFinderDevices(api, profileId, rows.any { it.network.isFinderNetwork() }, personId = p.id).devices
     fun detachable(row: IdentityRow): Boolean {
         val ids = row.identities.map { it.id }.toSet()
         return ids.isNotEmpty() && ids.size < p.identities.size && ids.all { it in p.unlinkableIdentityIds } &&

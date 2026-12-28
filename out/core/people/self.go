@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"most/core/store"
 )
 
 // The user's own identities beyond the accounts' logins (people.md "Marking yourself"): marks and
@@ -57,11 +59,15 @@ func (e *Engine) setSelfState(ctx context.Context, refs []Ref, state string) err
 	now := time.Now().UnixMilli()
 	for _, r := range refs {
 		k := selfKey(r.Network, r.NativeID)
-		if state == "" {
+		value := state
+		if value == "" && k.Network == store.AppleFindMyNetwork {
+			value = SelfNotMine
+		}
+		if value == "" {
 			_, err = tx.ExecContext(ctx, `DELETE FROM most_self_identity WHERE network = ? AND native_id = ?`, k.Network, k.NativeID)
 		} else {
 			_, err = tx.ExecContext(ctx, `INSERT INTO most_self_identity (network, native_id, state, ts) VALUES (?, ?, ?, ?)
-				ON CONFLICT (network, native_id) DO UPDATE SET state = excluded.state, ts = excluded.ts`, k.Network, k.NativeID, state, now)
+				ON CONFLICT (network, native_id) DO UPDATE SET state = excluded.state, ts = excluded.ts`, k.Network, k.NativeID, value, now)
 		}
 		if err != nil {
 			return err
@@ -189,8 +195,10 @@ type SelfAddress struct {
 	Name       string `json:"name,omitempty"`
 	// Account is true for an account's own identity (and what is grouped with it): not removable.
 	Account bool `json:"account,omitempty"`
-	// Marked is true for an identity the user marked: Remove undoes the mark.
+	// Marked is true for a removable identity in My profile.
 	Marked bool `json:"marked,omitempty"`
+	// FinderDevice is true for an automatically grouped Apple Find My device.
+	FinderDevice bool `json:"finder_device,omitempty"`
 	// Messages counts the sent messages a candidate was seen on.
 	Messages int `json:"messages,omitempty"`
 	// Reason says why a candidate that is not a sending address is offered.
@@ -204,7 +212,7 @@ func (e *Engine) SelfAddresses(ctx context.Context) ([]SelfAddress, error) {
 		return nil, err
 	}
 	rows, err := e.s.DB.QueryContext(ctx, `
-		SELECT i.id, i.network, i.native_id, i.display_name FROM most_person p
+		SELECT i.id, i.network, i.native_id, i.display_name, pi.source FROM most_person p
 		JOIN most_person_identity pi ON pi.person_id = p.id JOIN most_identity i ON i.id = pi.identity_id
 		WHERE p.is_self = 1 ORDER BY i.network, i.native_id`)
 	if err != nil {
@@ -214,10 +222,12 @@ func (e *Engine) SelfAddresses(ctx context.Context) ([]SelfAddress, error) {
 	out := []SelfAddress{}
 	for rows.Next() {
 		var a SelfAddress
-		if err = rows.Scan(&a.IdentityID, &a.Network, &a.NativeID, &a.Name); err != nil {
+		var source string
+		if err = rows.Scan(&a.IdentityID, &a.Network, &a.NativeID, &a.Name, &source); err != nil {
 			return nil, err
 		}
-		a.Marked = marks[selfKey(a.Network, a.NativeID)]
+		a.FinderDevice = source == store.AppleFinderSelfSource
+		a.Marked = a.FinderDevice || marks[selfKey(a.Network, a.NativeID)]
 		a.Account = !a.Marked
 		out = append(out, a)
 	}

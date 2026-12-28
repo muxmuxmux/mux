@@ -13,8 +13,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,6 +32,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -67,18 +71,23 @@ suspend fun Api.liveMap(profile: String?): List<LivePosition> =
 /** How often the Map re-reads live positions while it is on screen; nothing runs off screen. */
 const val LiveMapRefreshMs = 30_000L
 
+internal data class LiveMapRead(val positions: List<LivePosition> = emptyList(), val loading: Boolean = false)
+
 /** The live positions of the current profile, re-read while the Map is on screen. */
 @Composable
-fun rememberLivePositions(api: Api, enabled: Boolean = true): List<LivePosition> {
-    val profile = LocalProfiles.current?.scopeId
-    var list by remember(api, profile) { mutableStateOf<List<LivePosition>>(emptyList()) }
+internal fun rememberLivePositions(api: Api, enabled: Boolean = true): LiveMapRead {
+    val profile = LocalProfiles.current?.active ?: GlobalProfileId
+    var list by remember(api, profile, enabled) { mutableStateOf<List<LivePosition>>(emptyList()) }
+    var now by remember(api, profile, enabled) { mutableStateOf(nowMillis()) }
+    var loaded by remember(api, profile, enabled) { mutableStateOf(false) }
     LaunchedEffect(api, profile, enabled) {
         if (!enabled) return@LaunchedEffect
         val refresh = Channel<Unit>(Channel.CONFLATED)
         launch {
             api.client.events.collect { event ->
                 val ids = event.changedAvatarPeople()
-                if (event.type() == "discovery.changed" || (ids.isNotEmpty() && list.any { it.personId in ids })) {
+                if (event.type() == "discovery.changed" || liveEventMatters(event.type(), event["item"] as? JsonObject) ||
+                    (ids.isNotEmpty() && list.any { it.personId in ids })) {
                     refresh.trySend(Unit)
                 }
             }
@@ -91,11 +100,25 @@ fun rememberLivePositions(api: Api, enabled: Boolean = true): List<LivePosition>
             }
         }
         for (u in refresh) {
-            list = try { api.liveMap(profile) } catch (e: Exception) { e.rethrowCancellation(); list }
+            AppForeground.await()
+            refresh.tryReceive()
+            list = try { api.liveMap(profile) } catch (e: Exception) { e.rethrowCancellation(); emptyList() }
+            now = nowMillis()
+            loaded = true
+            delay(2_000)
         }
     }
-    return list
+    val nextEnd = liveNextEnd(list, now)
+    LaunchedEffect(enabled, nextEnd) {
+        if (!enabled || nextEnd <= 0) return@LaunchedEffect
+        while (nowMillis() < nextEnd) delay((nextEnd - nowMillis()).coerceAtLeast(1L))
+        now = nowMillis()
+    }
+    return if (enabled) LiveMapRead(activeMapLivePositions(list, now), loading = !loaded) else LiveMapRead()
 }
+
+internal fun activeMapLivePositions(shares: List<LivePosition>, now: Long): List<LivePosition> =
+    shares.filter { it.updatedTs > 0 && liveEndsAt(it) > now }
 
 /** The live rings over a map at [camera]; tapping one opens the person. */
 @Composable
@@ -108,7 +131,7 @@ fun LiveRingsOverlay(api: Api, live: List<LivePosition>, camera: GeoCamera, onPe
     // The pulse is read only while drawing, so each of its frames redraws the rings without composing the overlay again.
     val pulse = if (reduced) null else rememberInfiniteTransition().animateFloat(0f, 1f,
         infiniteRepeatable(tween(1600), RepeatMode.Restart))
-    val ring = MaterialTheme.colorScheme.primary
+    val ring = LiveGreen
     BoxWithConstraints(modifier.fillMaxSize()) {
         val w = with(LocalDensity.current) { maxWidth.toPx().toDouble() }
         val h = with(LocalDensity.current) { maxHeight.toPx().toDouble() }
@@ -118,6 +141,7 @@ fun LiveRingsOverlay(api: Api, live: List<LivePosition>, camera: GeoCamera, onPe
             if (x < -facePx || y < -facePx || x > w + facePx || y > h + facePx) continue
             androidx.compose.runtime.key(p.personId) {
                 Box(Modifier.offset { IntOffset((x - facePx).roundToInt(), (y - facePx).roundToInt()) }.size(face * 2)
+                    .semantics { contentDescription = "${p.name} · Live" }
                     .clickable { onPerson(p.personId) }, contentAlignment = Alignment.Center) {
                     Canvas(Modifier.fillMaxSize()) {
                         val r = size.minDimension / 2
@@ -126,6 +150,10 @@ fun LiveRingsOverlay(api: Api, live: List<LivePosition>, camera: GeoCamera, onPe
                         drawCircle(ring, facePx / 2 + 2.5.dp.toPx(), style = Stroke(2.5.dp.toPx()))
                     }
                     LiveFace(api, p, face)
+                    Text("Live", Modifier.align(Alignment.BottomCenter)
+                        .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp))
+                        .padding(horizontal = 5.dp, vertical = 1.dp),
+                        fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }

@@ -54,7 +54,7 @@ pin, and one status line under it.
 ### On the Map
 
 While a live location that mux follows is active, the Map ([graph.md](graph.md#map)) shows the
-person's picture at its newest point with a pulsing **live ring** (a still ring with reduced
+person's picture at its newest point with a green **Live** label and a pulsing **live ring** (a still ring with reduced
 motion). Tapping it opens the person's card with **Directions** to the current point (see
 [graph.md](graph.md#directions)), and **Profile**.
 
@@ -64,6 +64,8 @@ motion). Tapping it opens the person's card with **Directions** to the current p
 - After a live location ends the person is not drawn from it any more; the last known point stays
   in the chat card only.
 - A shared picture of the Map ([graph.md](graph.md#map)) never shows the live rings.
+- The contact's Map preview shows the same active share. Its indicator disappears when the share
+  ends or expires. A saved Find device position keeps its observation time and does not get a live indicator.
 - The Map needs Graph on; live cards in chats do not.
 
 ### Telegram updates

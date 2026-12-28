@@ -259,6 +259,100 @@ class NavigationTest {
     }
 
     @Test
+    fun coveredInboxSearchRestoresQueryAndAudienceOnlyWithinItsNavigationEntry() = runHeadless {
+        val api = Api(object : CoreClient {
+            override val events = MutableSharedFlow<JsonObject>()
+            override suspend fun call(method: String, params: JsonObject): JsonElement =
+                error("Unexpected fixture call: $method")
+        })
+        val stack = BackStack(Screen.Hub)
+        val originalAccess = TemporaryHubSearchAccess(api, "work", 1, incognito = false, privacyRevision = 0)
+        var access by mutableStateOf(originalAccess)
+        var shown by mutableStateOf(composedEntries(stack.entries, null))
+        var chrome: HubChrome? = null
+        setContent {
+            NavEntries(shown, rememberSaveableStateHolder()) {
+                val session = LocalTemporaryHubSearch.current?.session(access)
+                if (session != null) chrome = remember(session) { HubChrome(api, test, session) }
+            }
+        }
+        val scope = SearchAudienceScope("work", null)
+        val filtered = Screen.HubChannel(RailChannel("signal:fixture", "Signal", "signal", accountId = "signal:fixture"))
+        val alice = ChatPick(7, "Alice Example")
+        val bob = ChatPick(8, "Bob Example")
+
+        for ((source, searchScreen, mode) in listOf(
+            Triple(filtered, Screen.HubChannel(null, openSearchOnEntry = true), NewChatMode.Group),
+            Triple(Screen.Broadcasts, Screen.HubChannel(null, selectBlastAudience = true), NewChatMode.Blast),
+        )) {
+            access = originalAccess
+            stack.push(source)
+            stack.push(searchScreen)
+            val entry = stack.top
+            shown = composedEntries(stack.entries, null)
+            frame()
+            val before = checkNotNull(chrome)
+            val session = before.searchSession
+            assertTrue(session.takeFocusRequest())
+            assertEquals(mode.takeIf { searchScreen.selectBlastAudience }, session.audienceFor(scope)?.mode)
+            session.edit("fictional query")
+            session.chooseAudienceMode(scope, mode)
+            session.toggleAudienceRecipient(scope, alice)
+            session.toggleAudienceRecipient(scope, bob)
+
+            val saved = stack.save()
+            assertFalse(saved.contains("fictional query"))
+            val restored = checkNotNull(BackStack.restore(saved)).top.temporaryHubSearch?.session(originalAccess)
+            assertEquals("", checkNotNull(restored).query)
+            assertNotSame(session, restored)
+
+            for (destination in listOf(SearchAudienceReview(scope.profileId, mode, listOf(alice, bob)), Screen.Profile(alice.id))) {
+                val oldChrome = chrome
+                stack.push(destination)
+                shown = composedEntries(stack.entries, null)
+                assertTrue(entry !in shown)
+                frame()
+                assertTrue(stack.pop())
+                shown = composedEntries(stack.entries, null)
+                frame()
+                val reopened = checkNotNull(chrome)
+                assertNotSame(oldChrome, reopened)
+                assertSame(session, reopened.searchSession)
+                assertTrue(reopened.search.open)
+                assertEquals("fictional query", reopened.searchSession.query)
+                assertEquals(mode, reopened.searchSession.audienceFor(scope)?.mode)
+                assertEquals(listOf(alice, bob), reopened.searchSession.audienceFor(scope)?.picks)
+                assertFalse(reopened.searchSession.takeFocusRequest())
+            }
+
+            stack.push(Screen.Profile(alice.id))
+            shown = composedEntries(stack.entries, null)
+            frame()
+            access = originalAccess.copy(incognito = true, privacyRevision = 1)
+            assertTrue(stack.pop())
+            shown = composedEntries(stack.entries, null)
+            frame()
+            val privateSearch = checkNotNull(chrome).searchSession
+            assertNotSame(session, privateSearch)
+            assertEquals("", privateSearch.query)
+            assertNull(privateSearch.audienceFor(scope))
+            assertFalse(privateSearch.takeFocusRequest())
+
+            assertTrue(stack.pop())
+            shown = composedEntries(stack.entries, null)
+            frame()
+            assertEquals(source, stack.top.screen)
+            stack.push(searchScreen)
+            shown = composedEntries(stack.entries, null)
+            frame()
+            assertNotSame(privateSearch, checkNotNull(chrome).searchSession)
+            stack.popToRoot()
+            shown = composedEntries(stack.entries, null)
+            frame()
+        }
+    }
+
+    @Test
     fun returningFromProfileRetainsTheExactGraphSimulationAndCamera() = runHeadless {
         val stack = BackStack(Screen.Hub, Screen.GraphNetwork())
         var shown by mutableStateOf(composedEntries(stack.entries, null))

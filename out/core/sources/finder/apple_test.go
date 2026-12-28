@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -259,8 +260,15 @@ func TestAppleFindMyUsesVerifiedDiscoveryAndOneSoundRequest(t *testing.T) {
 		if r.URL.Host != "fixture.icloud.com" {
 			t.Fatalf("wrong service origin: %s", r.URL.Host)
 		}
-		output := `{"content":[{"id":"fixture-phone","name":"Example phone","deviceStatus":"offline","features":{"SND":true,"LOC":true},"location":{"latitude":45.4,"longitude":-75.6,"timeStamp":1790000000000}}],"serverContext":{"token":"fixture-context"}}`
-		if requests == 2 {
+		output := `{"content":[{"id":"fixture-phone","name":"Example phone","fmlyShare":false,"deviceStatus":"offline","features":{"SND":true,"LOC":true},"location":{"latitude":45.4,"longitude":-75.6,"timeStamp":1790000000000}},{"id":"fixture-shared-phone","name":"Shared phone","fmlyShare":true,"features":{"SND":true}}],"serverContext":{"token":"fixture-context"}}`
+		if requests == 1 {
+			var payload struct {
+				ClientContext struct{ Fmly bool }
+			}
+			if err := json.NewDecoder(r.Body).Decode(&payload); err != nil || !payload.ClientContext.Fmly {
+				t.Fatalf("family roster was not requested: %v", err)
+			}
+		} else if requests == 2 {
 			var payload struct{ Device string }
 			err := json.NewDecoder(r.Body).Decode(&payload)
 			if err != nil || payload.Device != "fixture-phone" || !strings.Contains(r.URL.Path, "playSound") {
@@ -292,15 +300,123 @@ func TestAppleFindMyUsesVerifiedDiscoveryAndOneSoundRequest(t *testing.T) {
 	}
 	defer session.Close()
 	devices, err := session.Devices()
-	if err != nil || len(devices) != 1 || !devices[0].CanPlaySound || devices[0].Name != "Example phone" ||
-		devices[0].Status != "offline" || devices[0].Position == nil || devices[0].LastSeen.UnixMilli() != 1790000000000 {
+	if err != nil || len(devices) != 2 || !devices[0].CanPlaySound || !devices[0].AccountOwned || devices[0].Name != "Example phone" ||
+		devices[0].Status != "offline" || devices[0].Position == nil || devices[0].LastSeen.UnixMilli() != 1790000000000 ||
+		!devices[1].FamilyShared || devices[1].AccountOwned || devices[1].CanPlaySound || devices[1].Position != nil {
 		t.Fatalf("Apple device projection: %+v, %v", devices, err)
 	}
 	if err = session.PlaySound(t.Context(), "unknown-device"); err == nil || requests != 1 {
 		t.Fatalf("unknown device caused a command: %v, %d requests", err, requests)
 	}
+	if err = session.PlaySound(t.Context(), devices[1].ID); !errors.Is(err, ErrSoundUnavailable) || requests != 1 {
+		t.Fatalf("shared device caused a command: %v, %d requests", err, requests)
+	}
 	if err = session.PlaySound(t.Context(), devices[0].ID); err != nil || requests != 2 {
 		t.Fatalf("Play Sound requests: %d, %v", requests, err)
+	}
+}
+
+func TestAppleFindMyOwnershipNeedsExplicitNonFamilyFlag(t *testing.T) {
+	own, shared := false, true
+	for _, flag := range []*bool{nil, &own, &shared} {
+		device := appleDevice(&icloud.FindMyDeviceDescription{Device: icloud.FindMyDevice{FmlyShare: flag}})
+		if device.AccountOwned != (flag == &own) || device.FamilyShared != (flag == &shared) {
+			t.Fatal("only a positive non-family indication should establish account ownership")
+		}
+	}
+}
+
+func TestAppleFindMyConflictingRosterSurvivesSDKDeduplication(t *testing.T) {
+	for _, ordering := range []struct {
+		name  string
+		first bool
+	}{
+		{"owned then shared", false},
+		{"shared then owned", true},
+	} {
+		t.Run(ordering.name, func(t *testing.T) {
+			const row = `{"id":"fixture-laptop","name":"Laptop","fmlyShare":%t,"features":{"SND":true}}`
+			const result = `{"content":[%s],"serverContext":{"token":"fixture-context"}}`
+			responses := []string{
+				fmt.Sprintf(result, fmt.Sprintf(row, ordering.first)+","+fmt.Sprintf(row, !ordering.first)),
+				fmt.Sprintf(result, ""),
+				fmt.Sprintf(result, fmt.Sprintf(row, false)),
+			}
+			requests := 0
+			sdk, err := icloud.New(icloud.WithHTTPTransport(appleTransport{base: appleFixtureTransport(func(r *http.Request) (*http.Response, error) {
+				if requests >= len(responses) || !strings.HasSuffix(r.URL.Path, "Client") {
+					t.Fatal("unexpected request outside the fixed roster replay")
+				}
+				body := responses[requests]
+				requests++
+				return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}},
+					Body: io.NopCloser(strings.NewReader(body))}, nil
+			})}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			token := "synthetic-session"
+			raw, err := json.Marshal(icloud.AuthContext{AccountID: "fixture-owner", ClientID: "fixture-client",
+				FindMyServiceURL: "https://fixture.icloud.com", SessionToken: &token, Headers: []icloud.Header{}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			apple := &Apple{sdk: sdk}
+			session, err := apple.Open(t.Context(), AccountID(AppleNetwork, "fixture-owner"), raw)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer session.Close()
+			assertAmbiguous := func(devices []Device, err error) {
+				t.Helper()
+				if err != nil || len(devices) != 1 || !devices[0].Duplicate || devices[0].AccountOwned ||
+					devices[0].FamilyShared || devices[0].CanPlaySound {
+					t.Fatalf("the duplicate SDK row did not keep ownership and sound unverified: %v", err)
+				}
+			}
+			assertAmbiguous(session.Devices())
+			if err := session.PlaySound(t.Context(), "fixture-laptop"); !errors.Is(err, ErrSoundUnavailable) || requests != 1 {
+				t.Fatalf("ambiguous device reached Play Sound: %v", err)
+			}
+			// The SDK retains cached devices in a partial response, so missing rows can't resolve ambiguity.
+			assertAmbiguous(session.Refresh(t.Context()))
+			devices, err := session.Refresh(t.Context())
+			if err != nil || len(devices) != 1 || devices[0].Duplicate || !devices[0].AccountOwned || !devices[0].CanPlaySound {
+				t.Fatalf("a fresh unambiguous observation did not clear the earlier conflict: %v", err)
+			}
+		})
+	}
+}
+
+func TestAppleFindMyRosterCaptureUsesOnlyExactServiceOperation(t *testing.T) {
+	const body = `{"content":[{"id":"fixture-laptop","fmlyShare":true},{"id":"fixture-laptop","fmlyShare":false}]}`
+	for _, test := range []struct {
+		method, target string
+		want           bool
+	}{
+		{http.MethodPost, "https://fixture.icloud.com/fmipservice/client/web/initClient", true},
+		{http.MethodPost, "https://fixture.icloud.com/fmipservice/client/web/refreshClient", true},
+		{http.MethodGet, "https://fixture.icloud.com/fmipservice/client/web/initClient", false},
+		{http.MethodPost, "http://fixture.icloud.com/fmipservice/client/web/initClient", false},
+		{http.MethodPost, "https://fixture.icloud.com:444/fmipservice/client/web/initClient", false},
+		{http.MethodPost, "https://another.icloud.com/fmipservice/client/web/refreshClient", false},
+		{http.MethodPost, "https://fixture.icloud.com/appleauth/auth", false},
+		{http.MethodPost, "https://fixture.icloud.com/fmipservice/client/web/playSound", false},
+	} {
+		req, err := http.NewRequestWithContext(t.Context(), test.method, test.target, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response := &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}
+		capture := appleRosterCapture{host: "fixture.icloud.com"}
+		if err := capture.observeResponse(req, response); err != nil {
+			t.Fatal(err)
+		}
+		forwarded, err := io.ReadAll(response.Body)
+		_ = response.Body.Close()
+		if err != nil || string(forwarded) != body || capture.seen["fixture-laptop"].conflicting != test.want {
+			t.Fatal("capture scope or unmodified response forwarding failed")
+		}
 	}
 }
 

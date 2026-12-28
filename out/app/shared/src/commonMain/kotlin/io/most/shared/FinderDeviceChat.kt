@@ -1,24 +1,23 @@
 package io.most.shared
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -62,21 +61,33 @@ internal data class FinderDevicesState(
 @Composable
 internal fun rememberFinderDevices(
     api: Api, profileId: String, enabled: Boolean, personId: Long? = null, retry: Int = 0,
+    conversationId: Long? = null,
 ): FinderDevicesState {
     if (!enabled) return FinderDevicesState()
     val foreground by AppForeground.visible.collectAsState()
     val active = LocalScreenActive.current && foreground
-    var state by remember(api, personId, profileId) { mutableStateOf(FinderDevicesState(loading = true)) }
-    LaunchedEffect(api, personId, profileId, active, retry) {
+    var state by remember(api, personId, profileId, conversationId) { mutableStateOf(FinderDevicesState(loading = true)) }
+    LaunchedEffect(api, personId, profileId, conversationId, active, retry) {
         if (!active) return@LaunchedEffect
         api.client.refreshOnEvents(JsonObject::isFinderDeviceEvent) {
             if (state.devices.isEmpty()) state = FinderDevicesState(loading = true)
             try {
-                val devices = api.client.request<List<FinderDeviceSummary>>("finder.devices.list", buildJsonObject {
-                    personId?.let { put("person_id", it) }
-                    put("profile_id", profileId)
-                }).filter { (personId == null || it.personId == personId) && it.conversationId > 0 && it.provider.isFinderNetwork() }
-                state = FinderDevicesState(devices)
+                val devices = if (conversationId == null) {
+                    api.client.request<List<FinderDeviceSummary>>("finder.devices.list", buildJsonObject {
+                        personId?.let { put("person_id", it) }
+                        put("profile_id", profileId)
+                    })
+                } else {
+                    listOfNotNull(api.client.request<FinderDeviceSummary?>("finder.devices.thread", buildJsonObject {
+                        put("conversation_id", conversationId)
+                        put("profile_id", profileId)
+                    }))
+                }
+                state = FinderDevicesState(devices.filter {
+                    (personId == null || it.personId == personId) &&
+                        (conversationId == null || it.conversationId == conversationId) &&
+                        it.conversationId > 0 && it.provider.isFinderNetwork()
+                })
             } catch (e: Exception) {
                 e.rethrowCancellation()
                 state = FinderDevicesState(failed = true)
@@ -86,7 +97,11 @@ internal fun rememberFinderDevices(
     return state
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+internal fun FinderDeviceSummary.statusTimeline(): List<FinderStatusObservation> =
+    (listOf(FinderStatusObservation(status, recordedAt, lastSeenAt)) + history).distinct()
+        .sortedByDescending(FinderStatusObservation::recordedAt)
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun FinderDeviceChat(
     api: Api,
@@ -108,6 +123,8 @@ internal fun FinderDeviceChat(
     var openError by remember(api, conversation.id, profileId) { mutableStateOf<String?>(null) }
     var playingSound by remember(api, conversation.id, profileId) { mutableStateOf(false) }
     var soundMessage by remember(api, conversation.id, profileId) { mutableStateOf<String?>(null) }
+    var menu by remember(api, conversation.id, profileId) { mutableStateOf(false) }
+    var showShortcut by remember(api, conversation.id, profileId) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val openDashboard = rememberOpenFinderDashboard(provider)
 
@@ -133,104 +150,111 @@ internal fun FinderDeviceChat(
 
     val snapshot = device
     val title = snapshot?.name.orEmpty().ifBlank { conversation.title }.ifBlank { "Find device" }
-    val accountName = LocalAccounts.current.firstOrNull { it.id == conversation.accountId }?.remoteName.orEmpty()
+    val timeline = remember(snapshot) { snapshot?.statusTimeline().orEmpty() }
+    val dayStarts = remember(timeline) { chatDayStarts(timeline.asReversed(), { it }, FinderStatusObservation::recordedAt) }
+    val listState = rememberLazyListState()
+    val reveal = rememberTimeReveal()
     Scaffold(topBar = {
         TopAppBar(
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    NetworkIcon(provider.network, 28)
-                    Column {
+                    Avatar(title, provider.network, conversation.avatar, api, size = 34)
+                    ChannelProfileTitle(snapshot?.personId?.takeIf { it > 0 }, onOpenProfile) {
                         Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(provider.label, style = MaterialTheme.typography.bodySmall)
+                        Text(listOfNotNull(provider.label, snapshot?.relationshipLabel()).joinToString(" · "),
+                            style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             },
             navigationIcon = { if (LocalConversationBackVisible.current) BackIconButton(onBack) },
+            actions = {
+                if (snapshot != null) Box {
+                    IconButton(onClick = { menu = true }) {
+                        Icon(Glyphs.More, contentDescription = "Device chat actions", modifier = Modifier.size(22.dp))
+                    }
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(text = { Text("Open in ${provider.label}") }, onClick = {
+                            menu = false
+                            openError = openDashboard()
+                        })
+                        DropdownMenuItem(text = { Text("Paired device shortcut") }, onClick = {
+                            menu = false
+                            showShortcut = true
+                        })
+                        if (snapshot.personId > 0) DropdownMenuItem(text = { Text("Contact profile") }, onClick = {
+                            menu = false
+                            onOpenProfile(snapshot.personId)
+                        })
+                        if (onOpenAccount != null) DropdownMenuItem(text = { Text("Account settings") }, onClick = {
+                            menu = false
+                            onOpenAccount(snapshot.accountId)
+                        })
+                    }
+                }
+            },
         )
     }) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize()) {
-            if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-            LazyColumn(
-                Modifier.fillMaxSize().padding(horizontal = 16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
+        ChatThreadBody(padding, acceptsFileDrop = false) {
+            if (loading) ChatHistoryProgress("Loading device status")
+            ChatMessageTimeline(listState, reveal, Modifier.weight(1f).fillMaxWidth()) {
                 if (snapshot == null && !loading) {
                     item {
-                        Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
+                        Column(Modifier.fillMaxWidth().padding(12.dp)) {
                             Text(if (failed) "Couldn’t load the saved device status." else "This device is unavailable in this profile.")
                             TextButton(onClick = { retry++ }) { Text("Retry") }
                         }
                     }
                 }
-                if (snapshot != null) {
-                    item {
-                        Card(Modifier.padding(top = 12.dp).widthIn(max = 640.dp).fillMaxWidth()) {
-                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(if (snapshot.source == "provider") "Device status" else "Saved status",
-                                    style = MaterialTheme.typography.labelLarge)
-                                Text(finderReportedStatus(snapshot.status), style = MaterialTheme.typography.titleLarge)
-                                Text(listOf(provider.label, accountName).filter { it.isNotBlank() }.distinct().joinToString(" · "),
-                                    style = MaterialTheme.typography.bodySmall)
-                                FinderObservationTimes(snapshot.recordedAt, snapshot.lastSeenAt)
-                                Button(onClick = { openError = openDashboard() }) {
-                                    Icon(Glyphs.OpenExternal, null, Modifier.size(18.dp))
-                                    Text("Open in ${provider.label}", Modifier.padding(start = 8.dp))
-                                }
-                                if (snapshot.source == "provider" && snapshot.canPlaySound) {
-                                    Button(enabled = active && !playingSound, onClick = {
-                                        playingSound = true
-                                        soundMessage = null
-                                        openError = null
-                                        scope.launch {
-                                            try {
-                                                val result = api.client.request<Map<String, Boolean>>("finder.devices.play_sound",
-                                                    buildJsonObject {
-                                                        put("conversation_id", snapshot.conversationId)
-                                                        profileId?.let { put("profile_id", it) }
-                                                    })
-                                                if (result["accepted"] == true) soundMessage = "${provider.label} accepted the request."
-                                            } catch (failure: Exception) {
-                                                failure.rethrowCancellation()
-                                                openError = failure.message ?: "Couldn’t confirm Play Sound."
-                                            } finally { playingSound = false }
-                                        }
-                                    }) { Text(if (playingSound) "Requesting sound…" else "Play Sound") }
-                                } else {
-                                    Text("Select this device in ${provider.label} to use Play Sound if available.",
-                                        style = MaterialTheme.typography.bodySmall)
-                                }
-                                soundMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                                openError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    if (onOpenAccount != null) {
-                                        TextButton(onClick = { onOpenAccount(snapshot.accountId) }) { Text("Account settings") }
-                                    }
-                                    if (snapshot.personId > 0) {
-                                        TextButton(onClick = { onOpenProfile(snapshot.personId) }) { Text("Contact profile") }
-                                    }
-                                    if (onOpenMap != null && snapshot.savedMapPoint() != null) {
-                                        TextButton(onClick = { onOpenMap(snapshot.conversationId) }) { Text("Show on map") }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    item { FinderPairedActions(api, snapshot.conversationId, profileId, onOpenConversation) }
-                    if (snapshot.history.isNotEmpty()) {
-                        item {
-                            Text("Status history", Modifier.widthIn(max = 640.dp).fillMaxWidth(),
-                                style = MaterialTheme.typography.titleMedium)
-                        }
-                        items(snapshot.history) { status ->
-                            Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().padding(vertical = 4.dp)) {
-                                Text(finderReportedStatus(status.status))
-                                FinderObservationTimes(status.recordedAt, status.lastSeenAt)
-                            }
-                        }
+                items(timeline, key = { row -> "${row.recordedAt}:${row.lastSeenAt}:${row.status}" }) { status ->
+                    Column {
+                        ChatDayDivider(dayStarts[status])
+                        if (status.recordedAt > 0) RevealRow(reveal, status.recordedAt) { FinderStatusBubble(status) }
+                        else FinderStatusBubble(status)
                     }
                 }
             }
+            if (snapshot != null) {
+                val soundSupportedHere = provider == FinderProvider.Apple && snapshot.source == "provider"
+                val soundUnavailable = if (soundSupportedHere && !snapshot.canPlaySound) {
+                    if (snapshot.relationship == "family_shared") "Use Apple Find My to play sound on shared devices."
+                    else "Play Sound is unavailable for this device in Mux."
+                } else null
+                FinderDeviceActionBar(api, snapshot.conversationId, profileId, showShortcut,
+                    onCloseShortcut = { showShortcut = false }, onOpenConversation = onOpenConversation,
+                    deviceNotice = openError ?: soundMessage ?: soundUnavailable) {
+                    if (soundSupportedHere) TextButton(enabled = active && snapshot.canPlaySound && !playingSound, onClick = {
+                        playingSound = true
+                        soundMessage = null
+                        openError = null
+                        scope.launch {
+                            try {
+                                val result = api.client.request<Map<String, Boolean>>("finder.devices.play_sound", buildJsonObject {
+                                    put("conversation_id", snapshot.conversationId)
+                                    profileId?.let { put("profile_id", it) }
+                                })
+                                if (result["accepted"] == true) soundMessage = "${provider.label} accepted the request."
+                                else openError = "${provider.label} could not confirm the request."
+                            } catch (failure: Exception) {
+                                failure.rethrowCancellation()
+                                openError = failure.message ?: "Couldn’t confirm Play Sound."
+                            } finally { playingSound = false }
+                        }
+                    }) { Text(if (playingSound) "Requesting sound…" else "Play Sound") }
+                    if (onOpenMap != null && snapshot.savedMapPoint() != null) {
+                        TextButton(onClick = { onOpenMap(snapshot.conversationId) }) { Text("Show on map") }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FinderStatusBubble(status: FinderStatusObservation) {
+    Surface(Modifier.widthIn(max = 480.dp), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceVariant) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Text(finderReportedStatus(status.status), style = MaterialTheme.typography.bodyMedium)
+            FinderObservationTimes(status.recordedAt, status.lastSeenAt)
         }
     }
 }

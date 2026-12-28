@@ -157,6 +157,9 @@ func (c *Core) handleProfiles(method string, params json.RawMessage) (result any
 		}
 		if err = c.Store.DeleteProfile(ctx, p.ID); err == nil {
 			c.mcpForget(p.ID, "")
+			if c.networkHasAccount(store.AppleFindMyNetwork) {
+				c.markPeopleDirty()
+			}
 			c.profilesChanged()
 		}
 		return nil, ok, err
@@ -186,6 +189,9 @@ func (c *Core) handleProfiles(method string, params json.RawMessage) (result any
 			return nil, ok, errors.New("account_id is required")
 		}
 		if err = c.Store.SetAccountMember(ctx, p.ProfileID, p.AccountID, p.Member); err == nil {
+			if c.networkHasAccount(store.AppleFindMyNetwork) {
+				c.markPeopleDirty()
+			}
 			c.profilesChanged()
 		}
 		return nil, ok, err

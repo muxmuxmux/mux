@@ -55,14 +55,7 @@ internal fun DrawScope.drawMapPerson(marker: PlacedMapPerson, at: Offset, face: 
     } else {
         drawMapAnchor(at, marker.anchor, d, onSurface, style.alpha)
     }
-    if (style.halo) {
-        val halo = face * 0.94f
-        drawCircle(Brush.radialGradient(listOf(accent.copy(alpha = 0.35f * opacity), accent.copy(alpha = 0f)), at, halo), halo, at)
-    }
-    drawCircle(Color.Black.copy(alpha = 0.15f * style.alpha), radius + 1.6f * d, at + Offset(0f, d))
-    drawCircle(Color.White.copy(alpha = style.alpha), radius + d, at)
-    if (style.dashed) drawCircle(accent.copy(alpha = opacity), radius + 2.1f * d, at,
-        style = Stroke(width = 1.2f * d, pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.5f * d, 3f * d))))
+    drawMapAvatarFrame(at, face, d, accent, style, opacity)
     if (picture != null) {
         drawMapMarkerImage(picture, at - Offset(radius, radius), face, style.alpha)
     } else {
@@ -76,6 +69,19 @@ internal fun DrawScope.drawMapPerson(marker: PlacedMapPerson, at: Offset, face: 
         }
         drawText(text, topLeft = Offset(at.x - text.size.width / 2f, at.y - text.size.height / 2f), alpha = style.alpha)
     }
+}
+
+internal fun DrawScope.drawMapAvatarFrame(at: Offset, face: Float, density: Float, accent: Color,
+    style: FaceStyle, opacity: Float = 1f) {
+    val radius = face / 2f
+    if (style.halo) {
+        val halo = face * 0.94f
+        drawCircle(Brush.radialGradient(listOf(accent.copy(alpha = 0.35f * opacity), accent.copy(alpha = 0f)), at, halo), halo, at)
+    }
+    drawCircle(Color.Black.copy(alpha = 0.15f * style.alpha), radius + 1.6f * density, at + Offset(0f, density))
+    drawCircle(Color.White.copy(alpha = style.alpha), radius + density, at)
+    if (style.dashed) drawCircle(accent.copy(alpha = opacity), radius + 2.1f * density, at,
+        style = Stroke(width = 1.2f * density, pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.5f * density, 3f * density))))
 }
 
 internal fun DrawScope.drawMapPhotos(marker: MapPhotoVisual, at: Offset, thumbs: Map<String, ImageBitmap>,

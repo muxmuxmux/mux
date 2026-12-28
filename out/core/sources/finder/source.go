@@ -20,6 +20,11 @@ type Device struct {
 	LastSeen         time.Time
 	Position         *Position
 	CanPlaySound     bool
+	// Duplicate indicates that this exact device appeared twice in one provider roster.
+	Duplicate bool
+	// AccountOwned is positive provider evidence that the device is not family-shared.
+	AccountOwned bool
+	FamilyShared bool
 }
 
 type Position struct{ Lat, Lng float64 }

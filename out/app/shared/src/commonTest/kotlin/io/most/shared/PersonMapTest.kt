@@ -27,6 +27,19 @@ class PersonMapTest {
     }
 
     @Test
+    fun theProfileFitsSavedAddressesAndDeviceObservationsAcrossRegions() {
+        val places = listOf(PersonMapPlace("home", "Home", 45.0, -75.0), PersonMapPlace("work", "Work", 35.7, 139.7))
+        val device = MapPoint(38.72, -9.14)
+        val frame = assertNotNull(profileMapFrame(PersonMapFocus(1, places = places), 340.0, 205.0, 256.0, 32.0, listOf(device)))
+        assertEquals(places, frame.places)
+        val projection = MapProjection(frame.camera, 256.0, 340.0, 205.0)
+        for (point in places.map { MapPoint(it.lat, it.lon) } + device) {
+            val (x, y) = projection.point(point.lat, point.lon)
+            assertTrue(x in 0.0..340.0 && y in 0.0..205.0)
+        }
+    }
+
+    @Test
     fun aSinglePointUsesCloseZoomAndFitsAboveTheCard() {
         val point = MapPoint(45.0, -75.0)
         val camera = assertNotNull(fitPersonMap(listOf(point), 400.0, 700.0, 256.0, 20.0,
@@ -70,7 +83,7 @@ class PersonMapTest {
     @Test
     fun mapPreviewEnablesThePlacesCardWhenGraphHasKnownPoints() {
         val places = ProfileContent(graphOn = true, hasMap = true)
-        assertEquals(listOf(ProfileSection.Connections, ProfileSection.About, ProfileSection.Places), profileSections(places))
+        assertEquals(listOf(ProfileSection.Connections, ProfileSection.Map, ProfileSection.About), profileSections(places))
         assertEquals(emptyList(), profileSections(places.copy(graphOn = false)))
     }
 

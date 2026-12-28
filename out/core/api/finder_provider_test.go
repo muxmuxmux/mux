@@ -68,7 +68,7 @@ func TestProviderFinderProjectionKeepsManualRecordsAndExactKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := []finder.Device{
-		{ID: "pin-one", Name: "Same name", Status: "offline", CanPlaySound: true,
+		{ID: "pin-one", Name: "Same name", Status: "offline", CanPlaySound: true, AccountOwned: true,
 			LastSeen: c.now().Add(-time.Hour), Position: &finder.Position{Lat: 45.4, Lng: -75.6}},
 		{ID: "pin-two", Name: "Same name", Status: "unknown"},
 	}
@@ -80,11 +80,118 @@ func TestProviderFinderProjectionKeepsManualRecordsAndExactKeys(t *testing.T) {
 		result[0].IdentityID == result[1].IdentityID || result[0].Source != "provider" {
 		t.Fatalf("unexpected provider device keys: %+v, %v", result, err)
 	}
+	const avatar = "mxc://most.local/fixture-device-avatar"
+	if _, err = c.Store.DB.ExecContext(c.ctx, "UPDATE most_identity SET avatar = ? WHERE id = ?", avatar, result[0].IdentityID); err != nil {
+		t.Fatal(err)
+	}
+	result, err = c.Store.FinderDevices(c.ctx, account.ID, 0, 0)
+	if err != nil || len(result) != 2 || result[0].Avatar != avatar || result[1].Avatar != "" {
+		t.Fatalf("saved artwork must stay with the exact device identity: %+v, %v", result, err)
+	}
 	if callErr(c, "finder.devices.save", map[string]any{"account_id": account.ID, "name": "Manual"}) == "" {
 		t.Fatal("provider identity accepted a manual write")
 	}
 	if callErr(c, "finder.devices.play_sound", map[string]any{"conversation_id": result[0].ConversationID}) == "" {
 		t.Fatal("provider sound was allowed without foreground and current provider discovery")
+	}
+	var owned []string
+	if _, err := c.Store.SourceStateJSON(c.ctx, account.ID, store.AppleFinderOwnedDevicesState, &owned); err != nil ||
+		len(owned) != 1 || owned[0] != finder.DeviceID("pin-one") {
+		t.Fatalf("persisted ownership did not match the exact verified roster: %+v, %v", owned, err)
+	}
+	if _, err := c.projectFinderDevices(c.ctx, account, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Store.SourceStateJSON(c.ctx, account.ID, store.AppleFinderOwnedDevicesState, &owned); err != nil ||
+		len(owned) != 0 {
+		t.Fatalf("a device missing from the latest roster retained ownership evidence: %+v, %v", owned, err)
+	}
+}
+
+func TestProviderFinderRelationshipIsPerAccountObservation(t *testing.T) {
+	c, _ := newBareCore(t)
+	device := finder.Device{ID: "fixture-shared-laptop", Name: "A laptop", CanPlaySound: true}
+	read := func(accountName string, accountOwned, familyShared bool) *store.FinderDevice {
+		t.Helper()
+		id := finder.AccountID(store.AppleFindMyNetwork, accountName)
+		account := &store.Account{
+			ID: id, LoginID: id, Network: store.AppleFindMyNetwork, Kind: store.FinderAccountKind, State: "CONNECTED",
+		}
+		if err := c.Store.UpsertAccount(c.ctx, account); err != nil {
+			t.Fatal(err)
+		}
+		device.AccountOwned, device.FamilyShared = accountOwned, familyShared
+		roster, err := c.projectFinderDevices(c.ctx, account, []finder.Device{device})
+		if err != nil || roster[finder.DeviceID(device.ID)].CanPlaySound != accountOwned {
+			t.Fatalf("unexpected sound eligibility: %v", err)
+		}
+		var owned []string
+		if _, err = c.Store.SourceStateJSON(c.ctx, id, store.AppleFinderOwnedDevicesState, &owned); err != nil ||
+			(len(owned) == 1) != accountOwned {
+			t.Fatalf("ownership evidence escaped the observed account: %v", err)
+		}
+		rows, err := c.Store.FinderDevices(c.ctx, id, 0, 0)
+		if err != nil || len(rows) != 1 {
+			t.Fatalf("expected exactly one account observation: %v", err)
+		}
+		return rows[0]
+	}
+	owned := read("fixture-owner", true, false)
+	shared := read("fixture-family", false, true)
+	if owned.DeviceID != shared.DeviceID || owned.AccountID == shared.AccountID || owned.IdentityID == shared.IdentityID ||
+		owned.ConversationID == shared.ConversationID || owned.Relationship != "owned" || shared.Relationship != "family_shared" {
+		t.Fatal("the same physical device must retain independent exact account observations")
+	}
+}
+
+func TestProviderFinderConflictingRosterWithdrawsRelationshipBeforePersisting(t *testing.T) {
+	owned := finder.Device{ID: "fixture-laptop", Name: "Laptop", AccountOwned: true, CanPlaySound: true}
+	shared := finder.Device{ID: owned.ID, Name: owned.Name, FamilyShared: true, CanPlaySound: true}
+	for _, ordering := range []struct {
+		name string
+		rows []finder.Device
+	}{
+		{"owned then shared", []finder.Device{owned, shared}},
+		{"shared then owned", []finder.Device{shared, owned}},
+	} {
+		t.Run(ordering.name, func(t *testing.T) {
+			c, _ := newBareCore(t)
+			saveAccount := func(subject string) *store.Account {
+				t.Helper()
+				id := finder.AccountID(store.AppleFindMyNetwork, subject)
+				account := &store.Account{ID: id, LoginID: id, Network: store.AppleFindMyNetwork,
+					Kind: store.FinderAccountKind, State: "CONNECTED"}
+				if err := c.Store.UpsertAccount(c.ctx, account); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := c.projectFinderDevices(c.ctx, account, []finder.Device{owned}); err != nil {
+					t.Fatal(err)
+				}
+				return account
+			}
+			account := saveAccount("fixture-owner")
+			other := saveAccount("fixture-other")
+			roster, err := c.projectFinderDevices(c.ctx, account, ordering.rows)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := roster[finder.DeviceID(owned.ID)]
+			if len(roster) != 1 || got.AccountOwned || got.FamilyShared || got.CanPlaySound {
+				t.Fatal("conflicting copies retained an ownership or sound capability")
+			}
+			rows, err := c.Store.FinderDevices(c.ctx, account.ID, 0, 0)
+			if err != nil || len(rows) != 1 || rows[0].Relationship != "" || rows[0].InMyProfile {
+				t.Fatalf("conflicting copies retained a confirmed stored observation: %v", err)
+			}
+			var ownership []string
+			if _, err := c.Store.SourceStateJSON(c.ctx, account.ID, store.AppleFinderOwnedDevicesState, &ownership); err != nil || len(ownership) != 0 {
+				t.Fatalf("conflicting copies retained ownership for automatic grouping or suggestions: %v", err)
+			}
+			unrelated, err := c.Store.FinderDevices(c.ctx, other.ID, 0, 0)
+			if err != nil || len(unrelated) != 1 || unrelated[0].Relationship != "owned" || unrelated[0].ConversationID == rows[0].ConversationID {
+				t.Fatalf("an independent account observation was changed: %v", err)
+			}
+		})
 	}
 }
 

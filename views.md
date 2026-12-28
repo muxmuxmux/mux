@@ -212,7 +212,7 @@ made from a Matter reply appears in the timeline after it is saved. Actions
 that need review stop before running. The timeline explains where to continue
 with the action. Earlier requests show their recorded outcome when available.
 See [Matters and incoming processing](mux-ai.md#matters).
-The Inbox plus button opens **New chat**. A chat row or pin shows a Matter mark when an
+The Inbox **Search and add** button opens search for new conversations. A chat row or pin shows a Matter mark when an
 active Matter is attached to one of its visible conversations. The mark counts each Matter
 once, even if several sources in the row refer to it. A Matter can mark several different chat
 rows. Active Matters with no linked chat shown in the current Inbox list have their own row,
@@ -745,9 +745,10 @@ scrolling page.
 
 - The search area is hidden by default, so the list starts right under the top bar. Pulling the
   list down refreshes it (see [Hub buttons](#hub-buttons)) and never opens search.
-- The **Search** floating button and **Search** in the overflow menu show the area with the field
-  focused and the keyboard shown. They always do this, also while search is already open (with the
-  keyboard hidden or the field unfocused).
+- **Search** in the overflow menu focuses the current view's search field and shows the keyboard,
+  including with an active rail or filter. The **Search and add** floating button opens the same
+  search in Inbox. From a filtered view it opens a separate Inbox Search in the current profile,
+  so Back returns to the previous view and its filters.
 - While search is open, a query is typed or a filter is active, the area stays shown, and scrolling
   does not hide it. Each filter chip is turned off by tapping it again; there is no Clear chip.
 - The search field searches people (including people with no chat, people found by where they
@@ -854,11 +855,10 @@ scrolling page.
 
 ### Hub buttons
 
-- Round floating buttons are stacked along the hub's trailing edge, all at the standard
-  floating button size (56 dp) with 12 dp between them. From the bottom of the ordinary controls:
-  1. **Search** opens search with the field focused (see [Search and filters](#search-and-filters)).
-  2. **+** opens [New chat](#new-conversation).
-  3. **Dial pad** opens `mux`'s dial pad in search while `mux` is the phone app (see
+- Floating controls share the hub's trailing edge with 12 dp between them. From the bottom:
+  1. **Search and add** opens search with the field focused. It finds existing chats and starts
+     [new conversations](#new-conversation), Groups, and Blasts.
+  2. **Dial pad** opens `mux`'s dial pad in search while `mux` is the phone app (see
      [phone.md](phone.md#default-phone-app)). Otherwise on Android it opens the phone's dialer with
      no number. It is absent where nothing can dial, such as the Mac.
 - When **Floating Mux AI** is enabled, its launcher has its own bottom slot on the same edge.
@@ -871,8 +871,7 @@ scrolling page.
   Photos, Calendar and Scheduled.
 - Tapping an ordinary button hides the other ordinary controls while the surface it opened is
   showing. Search and the dial pad open in the hub, so those controls stay away until they close
-  and never cover the dial pad, its Call button or a sheet. **+** opens its own screen, and the stack is back
-  when the user returns to the hub.
+  and never cover the dial pad, its Call button or a sheet.
 - Pulling the hub list down from its top is a standard pull-to-refresh: its spinner shows while
   `mux` runs the checks in [What refresh does](#what-refresh-does), then the hub reloads.
 - On the Mac, where pulling is not a gesture, **Refresh** in the top bar and **View → Refresh**
@@ -1083,74 +1082,29 @@ The user acts on many hub rows at once.
 
 ### New conversation
 
-The hub’s floating **+** button opens **New chat**, one searchable picker for people and existing
-group chats. Tap a row or its avatar to select or remove it. Selection replaces the avatar with
-a checkmark. Selected recipients stay at the top while searching. Other matching rows keep their
-search order. Selecting and clearing a row keeps the search controls and results in place. A new
-search starts at the top when its results arrive. Returning from **Select network** keeps the
-list position.
-Above it in the [stack](#hub-buttons), an optional mux button opens the mux assistant's chat, or opens it in
-Talk mode (Settings → Talk mode → Floating mux button; see [talk-mode.md](talk-mode.md#entering-and-leaving)).
+**Search and add** opens [Hub search](#hub-search) for existing chats and new
+conversations. Tap a saved person or group to open its existing chat, available
+composer, or contact profile. In Inbox search, a valid typed email address opens
+its contact conversation with an inline email composer. A typed phone number
+opens local history or a composer on an eligible route, and shows an error if
+neither exists. Email and phone routes use the active profile. Incognito still
+allows saved contacts and direct address entry, with the normal chat privacy
+settings. Opening a result does not send a message.
 
-In [Hub search](#hub-search), **Group** and **Blast** turn the search into a recipient picker.
-Long-press a saved contact or an eligible local result to start a Group selection. Selected people
-and group chats keep their checkmarks as the query changes, and can be removed from the selection
-bar. **Cancel** returns to ordinary search. Changing the profile, rail or content filter clears
-the selection. Recipient selection is unavailable in Incognito.
+Choose **Group** or **Blast**, or long-press an eligible result, to select
+recipients. Selected rows keep their checkmarks as the query changes and can be
+removed from the selection bar. Use **Add phone recipient** to explicitly add
+or reuse a typed phone number as a local recipient. Changing the profile, rail
+or content filter clears the selection. Incognito pauses recipient selection.
+**New blast** in Broadcasts opens the same search in Blast mode.
 
-**Continue** opens **Select network** with those recipients and the chosen mode. The page uses the
-same route and membership checks as **New chat**. Returning from it takes you back to search.
-Selecting recipients or continuing does not create a chat or send anything.
-
-Calendar audience, contact and group linking, Merge contacts, Search everyone, Blast audience,
-Graph connection, Connect, and profile rules use the same search field and person rows.
-Selected people stay visible while filtering a multi-select list. The New chat, group merge,
-Calendar audience, and Blast audience pickers find group titles across word separators, so
-`kselby` finds `K-Selby` and `K Selby 2`. Literal exact and prefix matches rank first. Longer
-queries can also match a small spelling error. Each picker keeps its current search scope,
-eligibility checks and confirmation action. A selection alone does not send or invite anyone.
-
-- **Conversation**, **Group**, and **Blast** share a row with an info button. A Blast sends separate
-  messages to the selected chats across networks. A Group is one shared conversation where members
-  can see each other. One selected person or group defaults to
-  **Conversation**. Two or more selections make **Conversation** unavailable and default to
-  **Group** when a compatible route exists, or **Blast** when the group check confirms there is
-  none. A manually chosen mode stays selected while it can handle the audience. The picker waits
-  for missing route information and offers a retry after a failed check.
-- **Open** opens the full conversation for a single person or existing group. A person without a
-  conversation opens the composer with an eligible default route when one exists. A valid typed
-  email address opens the contact conversation page with an inline email composer for that
-  address, using the eligible default account when there is one. Stored matching mail is shown
-  within the active profile. A typed phone number
-  opens locally available history when available, or uses an eligible in-app sending account
-  such as paired Google Messages. The picker shows an error when a number has neither. **Add phone
-  recipient** explicitly adds or reuses a local recipient in mux for a Group or Blast. Sending
-  requires a separate action in the composer.
-- **Group** takes two or more people, or a copy of an existing group. It deduplicates known
-  members across people and copied groups. Unresolved members or distinct joined recipients
-  linked to one contact cannot be silently omitted. With one verified creation route and no
-  existing match or recipient identity choice, **Create group** goes directly from the picker.
-  **Next** opens **Select network** for exact existing groups, multiple creation routes, or a
-  recipient identity choice. Existing groups with the exact joined membership besides the user
-  appear first. A matching room has an unambiguous provider roster in the active profile and
-  shows the joined identity where it helps distinguish matches. **Open** checks the roster again
-  and opens that exact room, including when it belongs to a linked group. Creating a fresh group is
-  a separate choice, with compatible network accounts before faded unavailable
-  accounts. If a WhatsApp sender can reach a person through several identities, choose the
-  recipient identity under that sender. A verified phone and linked ID for the same WhatsApp
-  account share one choice. Changing the sender clears the recipient choices. A blank **Group
-  name** uses the short suggestion, which starts with the user's
-  verified name when available. The field becomes unavailable when the network sets the name.
-- **Blast** takes multiple recipients or one eligible existing group. A single person, email
-  address or phone number uses Conversation. When each recipient has one exact route and all
-  routes share one network, **Create blast** goes directly from the picker using a short
-  suggested name. Otherwise **Next** opens **Select network**, where the user can change the **Blast name**
-  and choose a preferred network or per-recipient route. **Automatic** restores the default for
-  people following the preference. A preference applies where available, and a person retains
-  their compatible choice when the preferred network cannot reach them. Tapping a recipient
-  opens their eligible routes. A selected existing group goes to one exact group chat.
-- A group is created only when the user taps **Create group**. **Create blast** saves the
-  audience locally and opens its composer. Only the review’s **Send** starts deliveries.
+**Continue** opens **Select network** and **Back** returns to the same search and
+selection. For a Group, compatible accounts and exact existing groups are
+shown, with recipient identity choices when needed. For a Blast, choose a
+preferred network and adjust each recipient's route as needed. A Group shares
+a conversation with all members. A Blast sends separately to each selected chat.
+Creating a Group requires **Create group**. **Create blast** saves its audience
+locally and opens the composer. Only the separate Send review starts deliveries.
 
 ### Pinning
 
@@ -1484,7 +1438,7 @@ Membership is decided per conversation:
 | Requests filter and its badge | The profile's requests (see [requests.md](requests.md#in-the-hub-and-the-rail)) |
 | Search | The profile. **All** searches across profiles (see [Search and filters](#search-and-filters)) |
 | Pins, labels, archive, reminders, drafts, mute | Global state. A pinned thread shows pinned in every profile it is in |
-| New chat and new Blast audiences | Search and route checks use the active profile |
+| New conversations and Blast audiences | Search and route checks use the active profile |
 | Person view, contact profile, its shared groups and All activity | Only the profile's conversations |
 | Forward and Send receipts now | Only chats in the profile |
 | Broadcasts history | Global history |
@@ -2109,14 +2063,19 @@ while the app runs. A section with nothing to show is not there at all.
    person. The graph's connections and avatar reads stay with the open profile across scrolling
    and collapsing. Changes to contacts, Graph or source access refresh the connections, and
    a changed avatar refreshes its picture.
-2. **About**: other names, dates, bio, status, language, notes and custom fields. A fact shows its
+2. **Map**: one cached preview for this contact, immediately after Connections. It fits the
+   saved places from visible sources, including individually labelled addresses and Find device
+   observations. Each device keeps its provider, saved time and reported last-seen time. A
+   device's position is separate from the contact's addresses. An active live share shows a
+   green **Live** marker. **Open Map** opens the interactive Map focused on the contact.
+3. **About**: other names, dates, bio, status, language, notes and custom fields. A fact shows its
    type on the left, with its values stacked on the right and source icons at the end of each value.
    Tapping the icons explains the sources. The section keeps review actions and
    shows **Life events** and **Keep in touch** when available. If the details cannot load,
    the section says "Couldn’t load details."
-3. **Contact info**: phones, email addresses and websites from the visible sources.
-4. **Work**: employers, titles, workspace and professional activity. The GitHub section stays here.
-5. **Profiles & chats**: profile links and handles, connected-since dates, identities, and send routes.
+4. **Contact info**: phones, email addresses and websites from the visible sources.
+5. **Work**: employers, titles, workspace and professional activity. The GitHub section stays here.
+6. **Profiles & chats**: profile links and handles, connected-since dates, identities, and send routes.
    - one compact row per identity: the network glyph, the display name, and the handle (a phone
      number, an email address, or the network's user name or ID) when that identity's handle has no
      sourced entry above it. The row keeps why it belongs to the person and how it is known.
@@ -2136,11 +2095,10 @@ while the app runs. A section with nothing to show is not there at all.
    - the networks where the person is known but has no conversation yet, each with **Message** (see
      [directory.md](directory.md));
    **All activity** is available in the contact menu.
-6. **Photos**: known photo history with source, a thumbnail strip, separate potential matches and
+7. **Photos**: known photo history with source, a thumbnail strip, separate potential matches and
    one **See all** link.
-7. **Recent places together**: saved addresses and cities, inferred locations, and places from
-   photos with their dates, counts and evidence. Its map preview uses cached tiles and local
-   data. **Open Map** opens the interactive Map focused on this person.
+8. **Recent places together**: saved addresses and cities, inferred locations, and places from
+   photos with their dates, counts and evidence.
 
 ### Layout
 
@@ -2436,6 +2394,8 @@ The device chat shows the provider and account, saved status, when the status wa
 last seen when supplied. Previous status changes appear as timeline entries. Each entry is a saved
 observation. **Account settings** opens the device account to update its saved details.
 **Show on map** opens the [Devices layer](graph.md#layers) at that device's saved coordinates.
+The marker is visible on arrival. If the device loses its saved position before the Map opens,
+the Map explains that the saved position is unavailable.
 
 **Open in Google Find Hub** or **Open in Apple Find My** opens the provider dashboard, where the user selects
 the device and can use the provider's Play Sound action if available. **Link paired device** lets the
@@ -4065,7 +4025,7 @@ in the hub's top bar, beside the "…" menu (one tap).
   | GitHub, Reddit profile links | opens the browser or app | none | the profile | none | unverified |
   | Matrix `matrix.to/#/<Matrix ID>` | opens a Matrix client that claims matrix.to links, else matrix.to's page listing clients | not documented | the user | none | unverified |
   | `tel:`, `mailto:` | offers to call or write | none | the dialer or a draft | never dials or sends by itself | unverified |
-  | Google Chat address (bare email) | shows the text, may offer to write an email | Google Chat has no scanner | nothing by itself; `mux`'s scanner offers Message on Google Chat | the other person types it into New chat | no link: docs; camera: unverified |
+  | Google Chat address (bare email) | shows the text, may offer to write an email | Google Chat has no scanner | nothing by itself; `mux`'s scanner offers Message on Google Chat | the other person types it into **New chat** | no link: docs; camera: unverified |
 - **Sharing a contact.** **Share** on a contact profile opens the same screen in share mode: its
   title is the person's name, and the chips and codes are built the same way from that person's
   identities (phones, emails, usernames and network IDs), with the same card, wrapping chips and

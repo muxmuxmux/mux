@@ -2,6 +2,7 @@ package io.most.shared
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -112,9 +113,15 @@ internal fun PersonSearchRow(
     enabled: Boolean = true,
     modifier: Modifier = Modifier,
     trailing: (@Composable () -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
+    onLongClickLabel: String? = null,
 ) {
-    val action = if (selected == null) Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-    else Modifier.toggleable(selected, enabled = enabled, role = Role.Checkbox, onValueChange = { onClick() })
+    val action = when {
+        selected != null -> Modifier.toggleable(selected, enabled = enabled, role = Role.Checkbox, onValueChange = { onClick() })
+        onLongClick != null -> Modifier.combinedClickable(enabled = enabled, role = Role.Button, onClick = onClick,
+            onLongClick = onLongClick, onLongClickLabel = onLongClickLabel)
+        else -> Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+    }
     Row(
         modifier.fillMaxWidth().then(action).padding(start = 12.dp, end = 16.dp, top = 9.dp, bottom = 9.dp),
         verticalAlignment = Alignment.CenterVertically,

@@ -51,7 +51,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
-internal data class HostedHubPage(val key: String, val chrome: HubChrome, val destination: Boolean = false)
+internal data class HostedHubPage(
+    val key: String,
+    val chrome: HubChrome,
+    val destination: Boolean = false,
+    val searchOnly: Boolean = false,
+)
 
 internal val LocalHostedHubPage = compositionLocalOf<HostedHubPage?> { null }
 internal val LocalHomeSidebarLabels = compositionLocalOf { 1f }

@@ -184,6 +184,7 @@ type snapshot struct {
 	// markedRefs are the identities the user marked as their own (people.md "Marking yourself");
 	// Account login refs are tracked separately.
 	markedRefs  map[Ref]bool
+	finderSelf  map[Ref]bool
 	ownMuxChats map[string]bool
 	// marketplaceOnly holds the identities that take part only in Marketplace chats (people.md).
 	marketplaceOnly map[int64]bool
@@ -340,6 +341,9 @@ func (e *Engine) loadSuggestionInputs(ctx context.Context) (*snapshot, error) {
 	if snap.markedRefs, err = loadSelfMarks(ctx, db); err != nil {
 		return nil, err
 	}
+	if snap.finderSelf, err = e.appleFinderSelfRefs(ctx, snap); err != nil {
+		return nil, err
+	}
 	if snap.ownMuxChats, err = e.ownMuxChats(ctx); err != nil {
 		return nil, err
 	}
@@ -350,8 +354,9 @@ func (e *Engine) loadSuggestionInputs(ctx context.Context) (*snapshot, error) {
 		ref := identity.Ref
 		marked := snap.markedRefs[selfKey(ref.Network, ref.NativeID)]
 		ownChat := ref.Network == muxChatIdentityNetwork && snap.ownMuxChats[ref.NativeID]
-		snap.members[i].Self = snap.selfRefs[ref] || marked || ownChat
-		snap.members[i].Marked = (marked || ownChat) && !snap.selfRefs[ref]
+		own := marked || ownChat || snap.finderSelf[ref]
+		snap.members[i].Self = snap.selfRefs[ref] || own
+		snap.members[i].Marked = own && !snap.selfRefs[ref]
 	}
 	return snap, nil
 }
@@ -1052,8 +1057,9 @@ func pickName(snap *snapshot, ids []int) string {
 			continue
 		}
 		c := cand{name: name, card: IsContactNetwork(id.Ref.Network), phone: looksLikePhone(name),
-			device: snap.members[i].Marked && (id.Ref.Network == "kdeconnect" || id.Ref.Network == "localsend" || id.Ref.Network == muxChatIdentityNetwork),
-			words:  len(strings.Fields(name)), runes: len([]rune(name)), rank: rank(nameOrder, id.Ref.Network)}
+			device: snap.finderSelf[id.Ref] || snap.members[i].Marked &&
+				(id.Ref.Network == "kdeconnect" || id.Ref.Network == "localsend" || id.Ref.Network == muxChatIdentityNetwork),
+			words: len(strings.Fields(name)), runes: len([]rune(name)), rank: rank(nameOrder, id.Ref.Network)}
 		if !found || better(c, best) {
 			best, found = c, true
 		}
@@ -1082,7 +1088,7 @@ func pickAvatar(snap *snapshot, ids []int, available func(string) bool) string {
 	best, bestRank := "", 1<<30
 	for _, i := range ids {
 		id := snap.idents[i]
-		if id.Avatar == "" {
+		if id.Avatar == "" || snap.finderSelf[id.Ref] {
 			continue
 		}
 		r := avatarRank(id.Ref.Network)
@@ -1267,7 +1273,9 @@ func (e *Engine) writePersons(ctx context.Context, snap *snapshot, g *grouping, 
 		for _, i := range p.members {
 			ident := snap.idents[i].ID
 			source := "auto"
-			if g.manual[i] {
+			if snap.finderSelf[snap.idents[i].Ref] {
+				source = store.AppleFinderSelfSource
+			} else if g.manual[i] {
 				source = "manual"
 			} else if g.contactLinked[i] {
 				source = "contacts"
@@ -1282,7 +1290,7 @@ func (e *Engine) writePersons(ctx context.Context, snap *snapshot, g *grouping, 
 			if _, err = tx.ExecContext(ctx, `INSERT INTO most_person_identity (person_id, identity_id, source) VALUES (?, ?, ?)`, p.id, ident, source); err != nil {
 				return false, err
 			}
-			if len(cur) != 1 || cur[0].person != p.id {
+			if len(cur) != 1 || cur[0].person != p.id || source == store.AppleFinderSelfSource || cur[0].source == store.AppleFinderSelfSource {
 				changed = true
 			}
 		}

@@ -168,7 +168,8 @@ The user's own identities belong to one canonical self person, shared by **My pr
 [hub search](views.md#hub-search), and the Graph You node. Existing self groups converge on the
 earliest existing self profile when People recomputes. Saved identity links and histories stay
 with their original identities. The hub's **Me** thread gathers verified self-to-self chats and
-the exact chats of paired KDE Connect or verified LocalSend devices marked as yours. Each chat
+the exact chats of paired KDE Connect or verified LocalSend devices marked as yours, as well as
+Apple Find My devices verified as yours. Each chat
 keeps its account and recipient. Removing the device mark returns its chat to the device's
 ordinary person thread. Groups and other chats keep their own threads.
 
@@ -189,6 +190,13 @@ old address, their own contact card. Until marked, each shows up as another pers
   marks on that person's marked identities, as Remove does in My addresses. Identities that come
   from accounts cannot be unmarked: when the person holds any, the menu shows "From your accounts:
   can't be undone" as an item that cannot be tapped, next to This isn't me when it has both.
+- **My Apple devices.** Mux groups an Apple Find My device into My profile when the latest verified
+  roster identifies it as owned and the exact Apple Account address matches a connected Gmail or
+  Outlook login already in My profile. That address must be available in each scope of the Find My
+  account. A device name or a saved contact address supplies no proof of ownership. Each device
+  keeps its original account and channel, and the Find My observation stays in that account's
+  profile scopes. **Remove** in My addresses keeps that device separate across refreshes. If it had
+  a manual contact link before, that link resumes when the device leaves My profile.
 - **What a mark does.** A marked identity counts as the user's own, like an account's login: the
   canonical person is flagged `is_self`. Verified self-to-self chats are shown together under **Me**.
   The self person is never in merge suggestions, never offered in the directory or a new
@@ -281,6 +289,11 @@ calls, messages, contacts, account readiness or linked identities change.
 - A LocalSend device's reviewed alias can contribute to merge suggestions only after the user
   compares the exact peer certificate and chooses **Mark verified**. Its alias is never used for
   automatic linking. Unverified LocalSend devices remain available for manual linking.
+- **Apple Find My devices.** Mux can suggest a device reported as belonging to the signed-in
+  Apple Account in the latest successful device refresh. The verified Apple Account email must
+  exactly match one saved contact. Devices with the same label on that account are kept for
+  manual linking. Family-shared devices, devices without an ownership signal and the self person
+  never qualify. Accepting the suggestion groups the contact and keeps the original device channel.
 - Every suggestion says why, in plain words: "Similar names", or "Name in your contacts" when the
   matching name is a contact card's.
 - **GitHub profiles.** A GitHub identity's profile adds a suggestion, never an automatic link:

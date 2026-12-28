@@ -31,6 +31,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Button
@@ -139,11 +140,21 @@ internal fun SearchAudienceBar(
     onCancel: () -> Unit,
     onContinue: () -> Unit,
 ) {
+    var showExplanation by remember { mutableStateOf(false) }
     Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for (mode in listOf(NewChatMode.Group, NewChatMode.Blast)) {
             FilterChip(selected = selection?.mode == mode, onClick = { onMode(mode) }, label = { Text(mode.label) })
         }
+        IconButton(onClick = { showExplanation = true }) {
+            Icon(MenuGlyphs.Info, contentDescription = "Explain groups and Blasts", modifier = Modifier.size(20.dp))
+        }
     }
+    if (showExplanation) AlertDialog(
+        onDismissRequest = { showExplanation = false },
+        title = { Text("Group or Blast?") },
+        text = { Text("In a group, everyone shares one chat. A Blast sends a separate message to each selected chat.") },
+        confirmButton = { TextButton(onClick = { showExplanation = false }) { Text("Done") } },
+    )
     if (selection == null) return
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("${selection.picks.size} selected", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
@@ -191,13 +202,26 @@ internal fun UnifiedSearchResults(
     modifier: Modifier = Modifier,
     audience: SearchAudienceSelection? = null,
     onSelectRecipient: ((ChatPick) -> Unit)? = null,
+    searchChatScope: SearchChatScope? = null,
+    onOpenChatEntry: ((ChatPick) -> Unit)? = null,
+    chatEntryBusy: Boolean = false,
 ) {
+    val chatEntry = searchChatScope?.takeIf {
+        onOpenChatEntry != null && type == null && rail == null && it.profileId == (profileId ?: EverythingProfileId)
+    }
+    if (query.isBlank() && chatEntry != null && onOpenChatEntry != null) {
+        SearchChatRoster(api, chatEntry, audience, onOpenChatEntry, onSelectRecipient,
+            modifier.dismissSearchOnSwipe(dismissSwipe, onSwipeDismiss).moveWithSearchSwipe(dismissSwipe), chatEntryBusy)
+        return
+    }
+    val literal = if (chatEntry == null) SearchLiteral()
+        else key(chatEntry) { rememberSearchLiteral(api, query, chatEntry.profileId, audience != null) }
     val (res, live) = rememberPeopleSearch(api, query, "hub", profileId, listOfNotNull(type), rail)
     val scope = rememberCoroutineScope()
     val openItem: (Item) -> Unit = { item -> scope.launch {
         api.conversationToOpen(item.conversationId)?.let(onOpenConversation)
     } }
-    if (res == null && destinations.isEmpty()) {
+    if (res == null && destinations.isEmpty() && literal.description.isEmpty()) {
         Box(modifier.fillMaxSize().dismissSearchOnSwipe(dismissSwipe, onSwipeDismiss).moveWithSearchSwipe(dismissSwipe)) {
             SearchNote("Searching…")
         }
@@ -216,7 +240,7 @@ internal fun UnifiedSearchResults(
     val networkStatuses = if (res != null && type == null && audience == null) live.results.values.filter { it.state != "done" }.sortedBy { it.accountId }
         else emptyList()
     val networkPending = res != null && type == null && audience == null && live.pending.isNotEmpty()
-    if (res?.partial != true && res?.failed != true && destinations.isEmpty() && rows.isEmpty() && !networkPending && networkStatuses.isEmpty()) {
+    if (res?.partial != true && res?.failed != true && destinations.isEmpty() && literal.description.isEmpty() && rows.isEmpty() && !networkPending && networkStatuses.isEmpty()) {
         SearchEmpty(query, type, modifier.dismissSearchOnSwipe(dismissSwipe, onSwipeDismiss).moveWithSearchSwipe(dismissSwipe), browsingContacts)
         return
     }
@@ -236,6 +260,18 @@ internal fun UnifiedSearchResults(
     LazyColumn(modifier.fillMaxSize().moveWithSearchSwipe(dismissSwipe), state = listState, contentPadding = PaddingValues(bottom = 88.dp)) {
         items(destinations, key = { "destination-${it.key}" }) { destination ->
             HubSearchDestinationRow(destination) { onOpenDestination(destination.target) }
+        }
+        if (literal.description.isNotEmpty()) item(key = "direct-address") {
+            val pick = literal.pick
+            if (pick == null) SearchNote(literal.description)
+            else {
+                val phoneRecipient = audience?.phoneRecipients?.get(pick.phone)
+                val row = phoneRecipient ?: pick
+                PersonSearchRow(api, row.title, row.avatar, row.networks,
+                    onClick = { if (phoneRecipient == null) onOpenChatEntry?.invoke(pick) else onSelectRecipient?.invoke(phoneRecipient) },
+                    selected = phoneRecipient?.let { it.threadId in selectedIds },
+                    description = if (phoneRecipient == null) literal.description else pick.title, enabled = !chatEntryBusy)
+            }
         }
         for (section in SearchSection.entries) {
             val entries = sections[section].orEmpty()

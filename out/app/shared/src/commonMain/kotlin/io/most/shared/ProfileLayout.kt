@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 /** The profile's sections, in the order they show (views.md "Sections"). */
 enum class ProfileSection(val title: String) {
     Connections("Connections"),
+    Map("Map"),
     About("About"),
     Contact("Contact info"),
     Work("Work"),
@@ -68,13 +69,13 @@ data class ProfileContent(
 fun profileSections(c: ProfileContent): List<ProfileSection> = ProfileSection.entries.filter { s ->
     when (s) {
         ProfileSection.Channels -> c.identityRows > 0 || c.reachable > 0 || s in c.contactFields || c.channelFacts
-        // Graph's sections are absent for the user's own person, except About (graph.md "On the profile").
         ProfileSection.About -> c.showContactLanguage || c.identityRows > 0 || c.aboutFacts > 0 || (c.graphOn && !c.isSelf)
         ProfileSection.Photos -> c.googlePhotos && !c.isSelf
         ProfileSection.Contact -> s in c.contactFields
         ProfileSection.Work -> s in c.contactFields || c.github || c.workFacts
-        ProfileSection.Places -> s in c.contactFields || c.places > 0 || c.graphOn && !c.isSelf && c.hasMap
+        ProfileSection.Places -> s in c.contactFields || c.places > 0
         ProfileSection.Connections -> c.graphOn && !c.isSelf
+        ProfileSection.Map -> c.graphOn && c.hasMap
     }
 }
 

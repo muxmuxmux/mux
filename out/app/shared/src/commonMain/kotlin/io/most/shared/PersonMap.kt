@@ -30,6 +30,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
@@ -206,29 +207,31 @@ internal fun fitPersonMap(
 
 internal data class ProfileMapFrame(val camera: GeoCamera, val places: List<PersonMapPlace>, val photos: List<GPhotosPersonPhoto>)
 
-internal fun profileMapFrame(focus: PersonMapFocus, width: Double, height: Double, tile: Double, margin: Double): ProfileMapFrame? {
+internal fun profileMapFrame(focus: PersonMapFocus, width: Double, height: Double, tile: Double, margin: Double,
+    observations: List<MapPoint> = emptyList(),
+): ProfileMapFrame? {
     val places = focus.markerPlaces.filter { it.lat.isFinite() && it.lon.isFinite() }
     val photos = focus.photos.filter { it.lat.isFinite() && it.lon.isFinite() }
-    fun fit(pins: List<PersonMapPlace>, pictures: List<GPhotosPersonPhoto>) = fitPersonMap(
-        pins.map { MapPoint(it.lat, it.lon) } + pictures.map { MapPoint(it.lat, it.lon) },
+    fun fit(pictures: List<GPhotosPersonPhoto>) = fitPersonMap(
+        places.map { MapPoint(it.lat, it.lon) } + observations + pictures.map { MapPoint(it.lat, it.lon) },
         width, height, tile, margin, singleZoom = 11.0,
     )
-    val camera = fit(places, photos) ?: return null
+    val camera = fit(photos) ?: return null
     if (camera.zoom >= 4.0) return ProfileMapFrame(camera, places, photos)
-    // At country scale keep the area around the contact's home, or their latest photo on a
-    // photo-only profile. Open Map can fit the full library and any faraway places.
+    // A distant photo does not shrink the preview. Every saved place and device point stays
+    // in the frame. Open Map can fit the photo library.
     val home = places.firstOrNull { it.primary } ?: places.firstOrNull()
     val latest = photos.maxByOrNull { it.taken }
-    val anchor = home?.let { MapPoint(it.lat, it.lon) } ?: latest?.let { MapPoint(it.lat, it.lon) } ?: return null
+    val anchor = home?.let { MapPoint(it.lat, it.lon) } ?: observations.firstOrNull()
+        ?: latest?.let { MapPoint(it.lat, it.lon) } ?: return null
     val regional = GeoCamera(anchor.lat, anchor.lon, 4.0)
     val projection = MapProjection(regional, tile, width, height)
     fun within(lat: Double, lon: Double): Boolean {
         val (x, y) = projection.point(lat, lon)
         return x in margin..(width - margin) && y in margin..(height - margin)
     }
-    val localPlaces = places.filter { it == home || within(it.lat, it.lon) }
     val localPhotos = photos.filter { (home == null && it == latest) || within(it.lat, it.lon) }
-    return ProfileMapFrame(fit(localPlaces, localPhotos) ?: regional, localPlaces, localPhotos)
+    return ProfileMapFrame(fit(localPhotos) ?: regional, places, localPhotos)
 }
 
 internal data class MapLocationDetail(val title: String, val description: String, val target: MapsTarget)
@@ -357,18 +360,27 @@ internal fun PersonMapPins(
 }
 
 @Composable
-internal fun ProfileMapPreview(api: Api, focus: PersonMapFocus, onOpenMap: () -> Unit) {
+internal fun ProfileMapPreview(api: Api, focus: PersonMapFocus, devices: List<FinderDeviceSummary>,
+    live: List<LivePosition>, onOpenDeviceMap: (Long) -> Unit, onOpenMap: () -> Unit,
+) {
     val density = LocalDensity.current
     val opens = rememberMapsOpener()
     var note by remember(focus.personId) { mutableStateOf<String?>(null) }
     var activePlaceId by remember(focus.personId) { mutableStateOf<String?>(null) }
     var activePhoto by remember(focus.personId) { mutableStateOf<GPhotosPersonPhoto?>(null) }
+    var selectedDevices by remember(focus.personId) { mutableStateOf(emptyList<Long>()) }
+    val accounts = LocalAccounts.current
+    val observations = remember(devices, live) { devices.mapNotNull { it.savedMapPoint() } + live.map { MapPoint(it.lat, it.lng) } }
+    if (selectedDevices.isNotEmpty()) {
+        FinderMapSelection(devices.filter { it.conversationId in selectedDevices },
+            onOpen = { id, _ -> onOpenDeviceMap(id) }, onClose = { selectedDevices = emptyList() })
+    }
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         BoxWithConstraints(Modifier.fillMaxWidth().height(205.dp).clip(RoundedCornerShape(12.dp))) {
-            val frame = remember(focus, maxWidth, maxHeight, density) {
+            val frame = remember(focus, observations, maxWidth, maxHeight, density) {
                 with(density) {
                     profileMapFrame(focus, maxWidth.toPx().toDouble(), maxHeight.toPx().toDouble(),
-                        256.dp.toPx().toDouble(), 32.dp.toPx().toDouble())
+                        256.dp.toPx().toDouble(), 32.dp.toPx().toDouble(), observations)
                 }
             }
             if (frame != null) {
@@ -384,10 +396,29 @@ internal fun ProfileMapPreview(api: Api, focus: PersonMapFocus, onOpenMap: () ->
                     activePlaceId = it.id
                     activePhoto = null
                 }, modifier = Modifier.matchParentSize(), compact = true)
+                FinderMapPins(api, devices, frame.camera, onSelect = { selectedDevices = it }, modifier = Modifier.matchParentSize())
+                LiveRingsOverlay(api, live, frame.camera, onPerson = { onOpenMap() }, modifier = Modifier.matchParentSize())
             }
         }
-        val detail = activePhoto?.mapLocationDetail() ?: focus.places.firstOrNull { it.id == activePlaceId }?.detail()
+        val activePlace = focus.places.firstOrNull { it.id == activePlaceId }
+        val detail = activePhoto?.mapLocationDetail() ?: activePlace?.detail()
         if (detail != null) MapLocationRow(detail) { note = opens.show(detail.target) }
+        for (place in focus.places.filter { it.addressSources.isNotEmpty() }) {
+            Text(place.address.ifBlank { place.label }, style = MaterialTheme.typography.bodyMedium)
+            for (source in place.addressSources) Text(source.description(), style = MaterialTheme.typography.bodySmall)
+        }
+        for (device in devices) key(device.conversationId) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(device.name, style = MaterialTheme.typography.bodyMedium)
+                    Text(networkWithAccount(accounts, device.provider, device.accountId), style = MaterialTheme.typography.bodySmall)
+                    if (device.source == "manual") Text("Saved manually", style = MaterialTheme.typography.bodySmall)
+                    FinderObservationTimes(device.recordedAt, device.lastSeenAt)
+                }
+                TextButton(onClick = { onOpenDeviceMap(device.conversationId) }) { Text("Show on map") }
+            }
+        }
         note?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         TextButton(onClick = onOpenMap, modifier = Modifier.align(Alignment.End)) { Text("Open Map") }
     }

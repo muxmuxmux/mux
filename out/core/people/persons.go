@@ -743,8 +743,8 @@ type PersonDetail struct {
 	Channels []*Channel `json:"channels"`
 	// ReplyConversationID is the channel last used 1:1 with the person (views.md).
 	ReplyConversationID int64 `json:"reply_conversation_id,omitempty"`
-	// SelfMarked are the identities of a self person that the user marked as their own: This isn't
-	// me removes these marks (people.md "Marking yourself"); the others come from accounts.
+	// SelfMarked are removable identities of the self person, including verified Apple devices
+	// automatically associated with My profile (people.md "Marking yourself").
 	SelfMarked []int64     `json:"self_marked,omitempty"`
 	NameChoice *NameChoice `json:"name_choice,omitempty"`
 }
@@ -789,7 +789,7 @@ func (e *Engine) Person(ctx context.Context, personID int64) (*PersonDetail, err
 			return nil, err
 		}
 		for _, ii := range d.Identities {
-			if marks[selfKey(ii.Network, ii.NativeID)] {
+			if ii.Source == store.AppleFinderSelfSource || marks[selfKey(ii.Network, ii.NativeID)] {
 				d.SelfMarked = append(d.SelfMarked, ii.ID)
 			}
 		}

@@ -11,7 +11,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Text
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -42,12 +44,11 @@ import kotlinx.serialization.Serializable
 import kotlin.time.TimeSource
 import kotlinx.coroutines.withTimeoutOrNull
 
-// The hub's floating buttons (views.md "Hub buttons"): a stack at the bottom right, from the corner
-// upward, all one size.
+// The hub's floating buttons (views.md "Hub buttons") share the trailing edge.
 
 /** One of the hub's floating buttons. */
 internal enum class HubButton(val label: String) {
-    Search("Search"), New("New conversation"), DialPad("Dial pad"),
+    Search("Search and add"), DialPad("Dial pad"),
 }
 
 /** The standard floating button size every hub button uses. */
@@ -60,11 +61,10 @@ internal val HubButtonGap = 12.dp
 internal val HubButtonMargin = 16.dp
 
 /**
- * The hub's buttons from the bottom up: Search, + and the dial pad where something can dial.
+ * The hub's buttons from the bottom up: Search and add, then the dial pad where available.
  */
 internal fun hubButtons(canDial: Boolean): List<HubButton> = buildList {
     add(HubButton.Search)
-    add(HubButton.New)
     if (canDial) add(HubButton.DialPad)
 }
 
@@ -140,11 +140,15 @@ internal fun HubButtonStack(
                 verticalArrangement = Arrangement.spacedBy(HubButtonGap), horizontalAlignment = Alignment.End) {
                 for (button in buttons.asReversed()) {
                     val placed = if (onPlaced == null) Modifier else Modifier.onGloballyPositioned { onPlaced(button, it.boundsInRoot()) }
-                    FloatingActionButton(onClick = { onClick(button) }, modifier = placed.size(HubButtonSize), shape = CircleShape) {
-                        when (button) {
-                            HubButton.Search -> Icon(Glyphs.Search, contentDescription = button.label, modifier = Modifier.size(24.dp))
-                            HubButton.New -> Icon(Glyphs.Add, contentDescription = button.label, modifier = Modifier.size(24.dp))
-                            HubButton.DialPad -> Icon(Glyphs.DialPad, contentDescription = button.label, modifier = Modifier.size(24.dp))
+                    if (button == HubButton.Search) {
+                        ExtendedFloatingActionButton(
+                            onClick = { onClick(button) }, modifier = placed, shape = CircleShape,
+                            icon = { Icon(Glyphs.Search, contentDescription = null, modifier = Modifier.size(24.dp)) },
+                            text = { Text(button.label) },
+                        )
+                    } else {
+                        FloatingActionButton(onClick = { onClick(button) }, modifier = placed.size(HubButtonSize), shape = CircleShape) {
+                            Icon(Glyphs.DialPad, contentDescription = button.label, modifier = Modifier.size(24.dp))
                         }
                     }
                 }

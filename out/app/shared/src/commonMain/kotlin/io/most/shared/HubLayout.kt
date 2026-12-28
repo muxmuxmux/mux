@@ -183,9 +183,14 @@ class SnapReveal(
  * "Preferences"). The scroll position and everything else stay with the hub screen, which stays
  * alive under the other screens (views.md "Opening screens").
  */
-class HubChrome(private val api: Api, private val scope: CoroutineScope) {
+class HubChrome(
+    private val api: Api,
+    private val scope: CoroutineScope,
+    /** The query and audience survive when a temporary search viewport is rebuilt. */
+    val searchSession: SearchSession = SearchSession(),
+) {
     val rail = SnapReveal()
-    val search = SnapReveal(stiffness = Spring.StiffnessMedium)
+    val search = SnapReveal(initiallyOpen = searchSession.searching, stiffness = Spring.StiffnessMedium)
     var filter by mutableStateOf(HubFilter())
     private var chatPaging: Pair<HubFilter, HubThreadPaging>? = null
 
@@ -194,8 +199,6 @@ class HubChrome(private val api: Api, private val scope: CoroutineScope) {
         if (current != null && current.first == filter) return current.second
         return HubThreadPaging().also { chatPaging = filter to it }
     }
-    /** Search mode, the query and the type chip (views.md "Search and filters"). */
-    val searchSession = SearchSession()
     var channel by mutableStateOf<RailChannel?>(null)
         private set
     /** A selection change resets scrolling. Loading or updating the selected entry leaves it alone. */
