@@ -4,6 +4,7 @@ package io.most.shared
 // Dates come from the recorded package version codes at the cited revisions.
 // Archived entries have versioned build notes but no retained delivery evidence used by this catalog.
 internal val muxReleaseHistory = ReleaseHistory(listOf(
+    release("1.0.144", "2026-12-28", "Keep renewed Apple Find My sessions through temporary device-list failures.", "Copy or rule out verification codes from Android message notifications, and use Android SMS Autofill during Apple verification."),
     release("1.0.143", "2026-12-28", "Keep renewed Apple Find My sessions through temporary device-list failures.", "Copy or rule out verification codes from Android message notifications, and use Android SMS Autofill during Apple verification."),
     release("1.0.142", "2026-12-28", "See the latest Find My device positions on contact maps, with Live on fresh reports.", "Try to renew an expired Apple Find My session during refresh before asking you to sign in again.", "Apply received WhatsApp live location updates when they match one original share."),
     release("1.0.141", "2026-12-28", "Expand a network row to see all its accounts. A single account opens directly.", "Remove the Google Find Hub browser shortcut from Accounts."),
