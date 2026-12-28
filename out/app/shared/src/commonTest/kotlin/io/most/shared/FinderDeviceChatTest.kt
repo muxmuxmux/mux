@@ -59,9 +59,10 @@ class FinderDeviceChatTest {
     }
 
     @Test
-    fun mapClustersOnlySavedPositionsAndKeepsBothDeviceThreads() {
+    fun contactMarkerLayoutKeepsTwoNearbyObservationsAndAnOrdinaryContact() {
         val snapshot = MostJson.decodeFromString<FinderDeviceSummary>(
             """{"provider":"applefindmy","account_id":"applefindmy:1","device_id":"one","name":"Tablet",
+                "person_id":3,"map_contact":{"id":3,"name":"Alice","avatar":"mxc://fixture/avatar"},
                 "conversation_id":7,"location":{"lat":45.4,"lng":-75.7}}""",
         )
         val devices = listOf(
@@ -69,16 +70,37 @@ class FinderDeviceChatTest {
             snapshot.copy(conversationId = 8, deviceId = "two", name = "Headphones"),
             snapshot.copy(conversationId = 9, deviceId = "three", location = null),
             snapshot.copy(conversationId = 10, deviceId = "four", location = snapshot.location?.copy(lat = 100.0)),
+            snapshot.copy(conversationId = 11, deviceId = "five", mapContact = null),
         )
+        val ordinary = GraphMapPerson(id = 4, name = "Bob", lat = 45.4, lon = -75.7)
+        val markers = finderContactMarkers(devices, 0) + (ordinary.stableKey to ordinary)
         val projection = MapProjection(GeoCamera(45.4, -75.7, 13), 256.0, 400.0, 400.0)
-        assertEquals(listOf(7L, 8L), finderMapMarkers(devices, projection, 40f).single().devices.map { it.conversationId })
+        val placed = MapPeopleLayout(markers.values, exact = false, zoom = 13.0, tilePx = 256.0, density = 1f)
+            .visible(projection, mapPersonDp(13.0), margin = 0f)
+        assertEquals(setOf("Alice", "Bob"), placed.map { it.person.name }.toSet())
+        assertEquals(setOf(0L, 7L, 8L), placed.map { it.person.observationId }.toSet())
+        assertEquals(3, placed.map { it.slot }.distinct().size)
+        assertEquals(setOf("mxc://fixture/avatar"), placed.filter { it.person.id == 3L }.map { it.person.avatar }.toSet())
     }
 
     @Test
-    fun openingAnExactDeviceEnablesOnlyThatMapsDevicesLayerByDefault() {
-        assertFalse(finderMapLayerOn(target = null, choice = null))
-        assertTrue(finderMapLayerOn(target = 7, choice = null))
-        assertFalse(finderMapLayerOn(target = 7, choice = false))
+    fun onlyFreshProviderLocationIsLiveAndAnUpdateRetainsItsMarker() {
+        val device = FinderDeviceSummary(
+            accountId = "fixture-account", deviceId = "device", provider = "applefindmy", name = "Tablet",
+            conversationId = 7, personId = 3, mapContact = FinderMapContact(3, "Alice"), source = "provider",
+            location = FinderLocation(45.4, -75.7, current = true), recordedAt = 950_000, lastSeenAt = 900_000,
+        )
+        val fresh = checkNotNull(device.contactMapMarker(1_000_000))
+        assertTrue(fresh.observationLive)
+        assertFalse(device.hasLiveLocation(899_999))
+        assertFalse(device.hasLiveLocation(1_200_000))
+        assertFalse(device.copy(recordedAt = 1_200_000).hasLiveLocation(1_200_000))
+        assertFalse(device.copy(source = "manual").hasLiveLocation(1_000_000))
+        assertFalse(device.copy(location = device.location?.copy(current = false)).hasLiveLocation(1_000_000))
+        val moved = checkNotNull(device.copy(location = FinderLocation(45.0, -75.0, current = true),
+            lastSeenAt = 1_001_000).contactMapMarker(1_001_100))
+        assertEquals(fresh.stableKey, moved.stableKey)
+        assertEquals(45.0, moved.lat)
     }
 
     @Test
@@ -86,8 +108,8 @@ class FinderDeviceChatTest {
         val device = FinderDeviceSummary(
             accountId = "fixture-account", deviceId = "fixture-device", provider = "applefindmy", name = "Tablet", conversationId = 7,
         )
-        assertEquals("This device no longer has a saved location", FinderDevicesState(listOf(device)).mapNotice(focused = true))
-        assertEquals("This device is unavailable in the active profile", FinderDevicesState().mapNotice(focused = true))
+        assertEquals("This device has no reported location", FinderDevicesState(listOf(device)).focusNotice(mineOnly = false))
+        assertEquals("This device is unavailable in the active profile", FinderDevicesState().focusNotice(mineOnly = false))
     }
 
     @Test
@@ -95,12 +117,13 @@ class FinderDeviceChatTest {
         val device = FinderDeviceSummary(
             accountId = "fixture-account", deviceId = "device", provider = "applefindmy", name = "Tablet",
             conversationId = 7, personId = 1, relationship = "owned",
+            mapContact = FinderMapContact(1, "Tablet"), location = FinderLocation(45.4, -75.7),
         )
         val mine = device.copy(conversationId = 8, inMyProfile = true)
         val shared = device.copy(conversationId = 9, relationship = "family_shared")
         val state = FinderDevicesState(listOf(device, mine, shared))
-        assertEquals(listOf(7L, 8L, 9L), state.visibleOnMap(false).devices.map { it.conversationId })
-        assertEquals(listOf(8L), state.visibleOnMap(true).devices.map { it.conversationId })
+        assertEquals(listOf(7L, 8L, 9L), state.visibleOnMap(false).map { it.conversationId })
+        assertEquals(listOf(8L), state.visibleOnMap(true).map { it.conversationId })
     }
 
     @Test

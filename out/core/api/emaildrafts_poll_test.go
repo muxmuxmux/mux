@@ -50,6 +50,9 @@ func TestDraftImportFollowsThePollPolicy(t *testing.T) {
 	if d := c.wakeDecision(); d.PollMode != wakepolicy.PollOnWake {
 		t.Fatalf("poll mode = %s (%s)", d.PollMode, d.PollReason)
 	}
+	// Let the timer loop finish any pass admitted before polls were held before making a draft due.
+	c.wakeReminderLoop()
+	f.waitFor("the timer loop to finish its prior pass", func() bool { return len(c.reminderWake) == 0 })
 	f.holdImports()
 	f.addGmailDraft("Lunch")
 	due := batteryWallNow().Add(-time.Second)

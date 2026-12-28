@@ -1,7 +1,8 @@
 package io.most.shared
 
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.ui.Modifier
+import androidx.compose.material3.Text
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonElement
@@ -16,15 +17,15 @@ import kotlin.test.assertTrue
 
 class FinderMapReadOffscreenTest {
     @Test
-    fun theFocusedMapReadsTheExactDeviceInProfileAndExplainsWhenItsPositionIsGone() = runTest {
+    fun aFinderEventMovesTheSameContactMarkerAndClearsItWhenItsPositionIsGone() = runTest {
         val events = MutableSharedFlow<JsonObject>(extraBufferCapacity = 1)
         var device = FinderDeviceSummary(
             accountId = "fixture-account", deviceId = "fixture-device",
             name = "Tablet", status = "unknown", conversationId = 7, provider = "applefindmy",
-            location = FinderLocation(45.4, -75.7),
+            location = FinderLocation(45.4, -75.7), personId = 3, mapContact = FinderMapContact(3, "Alice"),
         )
         var reads = 0
-        var selected = emptyList<Long>()
+        var shownMarker: GraphMapPerson? = null
         val api = Api(object : CoreClient {
             override val events = events
             override suspend fun call(method: String, params: JsonObject): JsonElement {
@@ -32,6 +33,7 @@ class FinderMapReadOffscreenTest {
                 assertEquals(buildJsonObject {
                     put("conversation_id", 7L)
                     put("profile_id", "fixture-profile")
+                    put("with_map_contact", true)
                 }, params)
                 reads++
                 return MostJson.encodeToJsonElement(device)
@@ -39,21 +41,65 @@ class FinderMapReadOffscreenTest {
         })
         buttonScene({
             val state = rememberFinderDevices(
-                api, "fixture-profile", enabled = finderMapLayerOn(7, null), conversationId = 7,
+                api, "fixture-profile", enabled = true, conversationId = 7, withMapContact = true,
             )
-            FinderMapPins(api, state.devices, GeoCamera(45.4, -75.7, 13), { selected = it }, Modifier.fillMaxSize())
-            state.mapNotice(focused = true)?.let { androidx.compose.material3.Text(it) }
+            val markers = finderContactMarkers(state.visibleOnMap(mineOnly = false), 0)
+            state.focusNotice(mineOnly = false)?.let { Text(it) }
+            val marker = markers.values.singleOrNull()
+            SideEffect { shownMarker = marker }
+            marker?.let { Text(it.name) }
         }) {
             assertEquals(1, reads)
-            assertTrue(shows("Tablet · Apple Find My"))
-            press("Tablet · Apple Find My")
-            assertEquals(listOf(7L), selected)
+            assertTrue(shows("Alice"))
+            val first = checkNotNull(shownMarker)
+            assertEquals(45.4, first.lat)
+            assertEquals(7L, first.observationId)
+
+            device = device.copy(location = FinderLocation(45.5, -75.7))
+            assertTrue(events.tryEmit(buildJsonObject { put("type", "finder.devices.changed") }))
+            frame()
+            val moved = checkNotNull(shownMarker)
+            assertEquals(2, reads)
+            assertEquals(first.stableKey, moved.stableKey)
+            assertEquals(first.observationId, moved.observationId)
+            assertEquals(45.5, moved.lat)
+
             device = device.copy(location = null)
             assertTrue(events.tryEmit(buildJsonObject { put("type", "finder.devices.changed") }))
             frame()
-            assertEquals(2, reads)
-            assertFalse(shows("Tablet · Apple Find My"))
-            assertTrue(shows("This device no longer has a saved location"))
+            assertEquals(3, reads)
+            assertFalse(shows("Alice"))
+            assertTrue(shows("This device has no reported location"))
+        }
+    }
+
+    @Test
+    fun normalContactCardOpensTheSelectedObservationInItsExactDeviceChat() = runTest {
+        val first = FinderDeviceSummary(accountId = "fixture-one", provider = "applefindmy", deviceId = "one", name = "Tablet",
+            conversationId = 7, personId = 3, mapContact = FinderMapContact(3, "Alice"),
+            location = FinderLocation(45.4, -75.7))
+        val second = first.copy(accountId = "fixture-two", deviceId = "two", conversationId = 8)
+        val observations = listOf(first, second)
+        val marker = finderContactMarkers(observations, 0).values.single { it.observationId == second.conversationId }
+        val selection = MapCardSelection.Observation(marker.observationId)
+        var openedPerson: Long? = null
+        var openedDevice: Long? = null
+        val api = Api(object : CoreClient {
+            override val events = MutableSharedFlow<JsonObject>()
+            override suspend fun call(method: String, params: JsonObject): JsonElement = error("Unexpected call: $method")
+        })
+        buttonScene({
+            PersonMapCard(api, MapPersonCard(marker.id, marker.name, marker.avatar, "", MapsTarget()),
+                focus = null, fallback = null, selection = selection, bodyHeight = 168.dp, evidenceRevision = 0,
+                onProfile = { openedPerson = marker.id }, onPhotos = {}, onSelectPlace = {}, onClose = {}, onExternal = {},
+                observations = observations,
+                selectedObservation = observations.single { it.conversationId == selection.id },
+                onOpenObservation = { openedDevice = it.conversationId })
+        }) {
+            press("Alice")
+            press("Open device chat")
+            assertEquals(3L, openedPerson)
+            assertEquals(8L, openedDevice)
         }
     }
 }

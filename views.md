@@ -2398,9 +2398,8 @@ to manage the link.
 The device chat shows the provider and account, saved status, when the status was recorded, and
 last seen when supplied. Previous status changes appear as timeline entries. Each entry is a saved
 observation. **Account settings** opens the device account to update its saved details.
-**Show on map** opens the [Devices layer](graph.md#layers) at that device's saved coordinates.
-The marker is visible on arrival. If the device loses its saved position before the Map opens,
-the Map explains that the saved position is unavailable.
+**Show on map** opens the [Map](graph.md#layers) centered on the device's latest recorded
+position under its contact. If the position is unavailable, the Map explains why.
 
 **Open in Google Find Hub** or **Open in Apple Find My** opens the provider dashboard, where the user selects
 the device and can use the provider's Play Sound action if available. **Link paired device** lets the

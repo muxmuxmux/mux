@@ -266,6 +266,19 @@ func (c *Core) readFinderDevices(ctx context.Context, connection *finderConnecti
 		}
 	} else {
 		devices, err = connection.session.Refresh(ctx)
+		if errors.Is(err, finder.ErrSignIn) {
+			if resumer, ok := connection.session.(interface {
+				Resume(context.Context) (finder.Session, error)
+			}); ok {
+				replacement, resumeErr := resumer.Resume(ctx)
+				if resumeErr != nil {
+					return resumeErr
+				}
+				_ = connection.session.Close()
+				connection.session = replacement
+				devices, err = replacement.Devices()
+			}
+		}
 		if err != nil {
 			return err
 		}
@@ -336,7 +349,9 @@ func (c *Core) projectFinderDevices(ctx context.Context, account *store.Account,
 			observation.Relationship = "owned"
 		}
 		if source.Position != nil {
-			observation.Location = &store.FinderPosition{Lat: source.Position.Lat, Lng: source.Position.Lng}
+			observation.Location = &store.FinderPosition{
+				Lat: source.Position.Lat, Lng: source.Position.Lng, Current: source.Position.Current && seen > 0,
+			}
 		}
 		device, err := c.Store.ObserveFinderDevice(ctx, store.FinderDevice{
 			AccountID: account.ID, Provider: account.Network, DeviceID: id, Name: name, FinderObservation: observation,

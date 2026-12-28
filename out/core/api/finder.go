@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"most/core/graph"
 	"most/core/people"
 	"most/core/store"
 )
@@ -34,8 +35,9 @@ func finderAccount(a *store.Account) bool {
 
 type finderDeviceView struct {
 	*store.FinderDevice
-	ProviderURL  string `json:"provider_url"`
-	CanPlaySound bool   `json:"can_play_sound,omitempty"`
+	ProviderURL  string        `json:"provider_url"`
+	CanPlaySound bool          `json:"can_play_sound,omitempty"`
+	MapContact   *graph.Person `json:"map_contact,omitempty"`
 }
 
 func viewFinderDevice(device *store.FinderDevice) *finderDeviceView {
@@ -82,6 +84,7 @@ type finderScope struct {
 	ProfileID      string `json:"profile_id"`
 	ConversationID int64  `json:"conversation_id"`
 	PersonID       int64  `json:"person_id"`
+	WithMapContact bool   `json:"with_map_contact"`
 }
 
 type finderSaveParams struct {
@@ -116,18 +119,29 @@ func (c *Core) handleFinder(ctx context.Context, method string, raw json.RawMess
 			return nil, err
 		}
 		defer release()
-		switch method {
-		case "finder.accounts.list":
+		if method == "finder.accounts.list" {
 			return listFinderAccounts(ctx, reader, p.ProfileID)
-		case "finder.devices.thread":
+		}
+		if method == "finder.devices.thread" {
 			device, err := finderDeviceThread(ctx, reader, p)
-			if device != nil && device.Source == "provider" {
+			if err != nil || device == nil {
+				return device, err
+			}
+			if device.Source == "provider" {
 				device.CanPlaySound = c.finderCanPlaySound(device.AccountID, device.DeviceID)
 			}
+			if p.WithMapContact {
+				release()
+				err = c.addFinderMapContacts(ctx, []*finderDeviceView{device})
+			}
 			return device, err
-		default:
-			return listFinderDevices(ctx, reader, p)
 		}
+		devices, err := listFinderDevices(ctx, reader, p)
+		if err == nil && p.WithMapContact {
+			release()
+			err = c.addFinderMapContacts(ctx, devices)
+		}
+		return devices, err
 	case "finder.routes.list", "finder.routes.set", "finder.routes.open", "finder.routes.ping":
 		return c.handleFinderRoutes(ctx, method, raw)
 	case "finder.accounts.refresh", "finder.devices.play_sound":
@@ -135,6 +149,27 @@ func (c *Core) handleFinder(ctx context.Context, method string, raw json.RawMess
 	default:
 		return nil, errors.New("unknown Find devices operation")
 	}
+}
+
+func (c *Core) addFinderMapContacts(ctx context.Context, devices []*finderDeviceView) error {
+	var ids []int64
+	seen := map[int64]bool{}
+	for _, device := range devices {
+		if device.Location != nil && !seen[device.PersonID] {
+			ids = append(ids, device.PersonID)
+			seen[device.PersonID] = true
+		}
+	}
+	contacts, err := c.graph.MapObservationPeople(ctx, ids)
+	if err != nil {
+		return err
+	}
+	for _, device := range devices {
+		if device.Location != nil {
+			device.MapContact = contacts[device.PersonID]
+		}
+	}
+	return nil
 }
 
 func finderName(raw string) (string, error) {

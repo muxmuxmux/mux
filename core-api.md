@@ -1031,6 +1031,9 @@ It also offers the actions the hub, person view and merge screens need:
   observations with `recorded_at` and source `manual` or `provider`. Apple observations include an
   optional `relationship` of `owned` or `family_shared` when Apple supplies it for that account.
   `in_my_profile` identifies a device with verified automatic membership in My profile.
+  Set `with_map_contact` on a list or thread read to include the device’s canonical contact for
+  Map display when permitted by Graph. A provider position can include `current` when the
+  provider identifies the point as current. Its report time is `last_seen_at`.
   The returned `provider_url` opens the
   first-party dashboard and does not address a device. The optional `history` array lists up to
   20 earlier status changes, most recent first, without position history.

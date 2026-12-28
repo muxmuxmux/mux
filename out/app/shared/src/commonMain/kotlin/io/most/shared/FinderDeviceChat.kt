@@ -50,7 +50,7 @@ internal fun FinderDeviceSummary.belongsTo(conversation: Conversation): Boolean 
     conversationId == conversation.id && accountId == conversation.accountId && provider == conversation.network
 
 private fun JsonObject.isFinderDeviceEvent(): Boolean = isPeopleEvent() ||
-    type() in setOf("finder.devices.changed", "account.changed", "account.removed", "profiles.changed", "core.ready")
+    type() in setOf("finder.devices.changed", "account.changed", "account.removed", "profiles.changed", "graph.changed", "discovery.changed", "core.ready")
 
 internal data class FinderDevicesState(
     val devices: List<FinderDeviceSummary> = emptyList(),
@@ -61,13 +61,13 @@ internal data class FinderDevicesState(
 @Composable
 internal fun rememberFinderDevices(
     api: Api, profileId: String, enabled: Boolean, personId: Long? = null, retry: Int = 0,
-    conversationId: Long? = null,
+    conversationId: Long? = null, withMapContact: Boolean = false,
 ): FinderDevicesState {
     if (!enabled) return FinderDevicesState()
     val foreground by AppForeground.visible.collectAsState()
     val active = LocalScreenActive.current && foreground
-    var state by remember(api, personId, profileId, conversationId) { mutableStateOf(FinderDevicesState(loading = true)) }
-    LaunchedEffect(api, personId, profileId, conversationId, active, retry) {
+    var state by remember(api, personId, profileId, conversationId, withMapContact) { mutableStateOf(FinderDevicesState(loading = true)) }
+    LaunchedEffect(api, personId, profileId, conversationId, withMapContact, active, retry) {
         if (!active) return@LaunchedEffect
         api.client.refreshOnEvents(JsonObject::isFinderDeviceEvent) {
             if (state.devices.isEmpty()) state = FinderDevicesState(loading = true)
@@ -76,11 +76,13 @@ internal fun rememberFinderDevices(
                     api.client.request<List<FinderDeviceSummary>>("finder.devices.list", buildJsonObject {
                         personId?.let { put("person_id", it) }
                         put("profile_id", profileId)
+                        if (withMapContact) put("with_map_contact", true)
                     })
                 } else {
                     listOfNotNull(api.client.request<FinderDeviceSummary?>("finder.devices.thread", buildJsonObject {
                         put("conversation_id", conversationId)
                         put("profile_id", profileId)
+                        if (withMapContact) put("with_map_contact", true)
                     }))
                 }
                 state = FinderDevicesState(devices.filter {

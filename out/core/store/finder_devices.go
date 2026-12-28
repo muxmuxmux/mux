@@ -16,8 +16,9 @@ const (
 var ErrFinderDeviceMissing = errors.New("this device is unavailable on the selected Find account")
 
 type FinderPosition struct {
-	Lat float64 `json:"lat"`
-	Lng float64 `json:"lng"`
+	Lat     float64 `json:"lat"`
+	Lng     float64 `json:"lng"`
+	Current bool    `json:"current,omitempty"`
 }
 
 type FinderStatus struct {

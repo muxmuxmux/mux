@@ -900,8 +900,8 @@ the source. The candidates are then combined into one place per person with one 
 ### Map filters
 
 **Mine only** keeps the device location and activities verified as yours, and hides other people’s
-markers, live positions, other Find device observations and person search results. When Devices
-is visible, it keeps only devices verified in My profile. The Photos layer
+markers, live positions, and person search results. For Find device observations, it keeps only
+devices verified in My profile. The Photos layer
 remains a separate choice.
 **Upcoming and recent** is the default activity view. **Past** shows older activities, with more
 available as the user loads older results. Both filters preserve the map’s position and zoom.
@@ -924,16 +924,14 @@ context, so the layers merge instead of piling up.
 - **Photos** is an icon toggle in the floating layer controls. Opening the Map
   from a profile's places, or from a photo's Show on map, shows Photos for that visit without
   changing the remembered choice.
-- **Devices** is an optional layer on the main Map. Turn it on to display coordinates explicitly
-  saved in Google Find Hub and Apple Find My accounts visible to the active profile. Tapping a
-  marker shows its device, provider, and time saved. Device markers use the same circle sizing as
-  person markers. They show the exact device identity's saved avatar or its device icon. Nearby
-  markers give a choice of devices. Each
-  opens its exact device chat. Devices are off by default, excluded from shared map images, and
-  never fill in a contact's address or live location. **Show on map** in a device chat opens the
-  Map with that device's saved position centered for this visit. It reads the exact device in the
-  active profile and leaves the normal Map's layer choices alone. If the point is unavailable
-  or hidden by a privacy setting, the Map says why.
+- **Device locations** appear as the ordinary pins of their contacts on the People layer. They use
+  the contact’s avatar, normal marker layout and contact card. Each location keeps its device,
+  provider, account and observation time. When a contact has multiple devices, each available
+  location has its own pin and exact device chat. Nearby devices and other contacts use the same
+  layout. Device locations are current or last reported positions alongside other contact
+  locations. They never supply a home address. They follow Graph and the active profile, and
+  are omitted in Incognito and shared map images. **Show on map** in a device chat centers its
+  latest available point. The Map explains if it cannot show that point.
 - **Loading photos.** Turning Photos on or changing its person filter shows its
   progress at once: a progress ring around Photos and a thin progress line along the top of the map,
   until the first photos are drawn. A failed read retries after 1, 2 and 4 seconds for the current

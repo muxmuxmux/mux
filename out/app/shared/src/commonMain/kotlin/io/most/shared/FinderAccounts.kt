@@ -43,7 +43,10 @@ internal enum class FinderProvider(val network: String, val label: String, val d
 }
 
 @Serializable
-internal data class FinderLocation(val lat: Double, val lng: Double)
+internal data class FinderLocation(val lat: Double, val lng: Double, val current: Boolean = false)
+
+@Serializable
+internal data class FinderMapContact(val id: Long, val name: String, val avatar: String = "")
 
 @Serializable
 internal data class FinderStatusObservation(val status: String = "unknown", val recordedAt: Long = 0, val lastSeenAt: Long = 0)
@@ -67,6 +70,7 @@ internal data class FinderDeviceSummary(
     val avatar: String = "",
     val relationship: String = "",
     val inMyProfile: Boolean = false,
+    val mapContact: FinderMapContact? = null,
 )
 
 internal fun FinderDeviceSummary.relationshipLabel(): String? = when {

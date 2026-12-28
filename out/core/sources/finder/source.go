@@ -27,7 +27,10 @@ type Device struct {
 	FamilyShared bool
 }
 
-type Position struct{ Lat, Lng float64 }
+type Position struct {
+	Lat, Lng float64
+	Current  bool
+}
 
 // Session is scoped to one verified provider account and one foreground context.
 type Session interface {

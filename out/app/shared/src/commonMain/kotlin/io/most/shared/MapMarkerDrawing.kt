@@ -69,6 +69,11 @@ internal fun DrawScope.drawMapPerson(marker: PlacedMapPerson, at: Offset, face: 
         }
         drawText(text, topLeft = Offset(at.x - text.size.width / 2f, at.y - text.size.height / 2f), alpha = style.alpha)
     }
+    if (marker.person.observationLive) {
+        val dot = at + Offset(radius * .72f, -radius * .72f)
+        drawCircle(Color.White.copy(alpha = opacity), 4f * d, dot)
+        drawCircle(LiveGreen.copy(alpha = opacity), 3f * d, dot)
+    }
 }
 
 internal fun DrawScope.drawMapAvatarFrame(at: Offset, face: Float, density: Float, accent: Color,
