@@ -68,3 +68,22 @@ func appleSignInFailure(stage, operation string, err error) *AppleSignInFailure 
 	}
 	return failure
 }
+
+// AppleRefreshFailure retains fixed diagnostics from Apple operations and unwraps
+// to the same safe error as the refresh path.
+type AppleRefreshFailure struct {
+	*AppleSignInFailure
+}
+
+func (failure *AppleRefreshFailure) Error() string { return failure.cause.Error() }
+
+func appleRefreshFailure(stage, operation string, err error) *AppleRefreshFailure {
+	failure := appleSignInFailure(stage, operation, err)
+	switch {
+	case errors.Is(err, ErrSignIn):
+		failure.Kind, failure.cause = "authentication-required", ErrSignIn
+	case failure.Kind == "unknown":
+		failure.Kind = "unavailable"
+	}
+	return &AppleRefreshFailure{failure}
+}

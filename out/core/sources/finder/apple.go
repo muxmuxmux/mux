@@ -268,11 +268,11 @@ func appleProof(result *icloud.NativeAuthResult) (*Verification, error) {
 	return &Verification{AccountID: AccountID(AppleNetwork, auth.AccountID), Label: result.State.AccountName, Credentials: credential}, nil
 }
 
-func (a *Apple) Open(ctx context.Context, accountID string, encoded []byte) (Session, error) {
+func (a *Apple) Open(ctx context.Context, accountID string, encoded []byte, save SaveRenewedSession) (Session, error) {
 	var credentials appleCredentials
 	if err := json.Unmarshal(encoded, &credentials); err != nil || credentials.AccountID == "" ||
 		AccountID(AppleNetwork, credentials.AccountID) != accountID {
-		return nil, ErrSignIn
+		return nil, appleRefreshFailure("saved_session", "OpenFindMySession", ErrSignIn)
 	}
 	session, err := a.open(ctx, credentials)
 	if err == nil {
@@ -280,7 +280,7 @@ func (a *Apple) Open(ctx context.Context, accountID string, encoded []byte) (Ses
 	}
 	mapped := appleFailure(err)
 	if !errors.Is(mapped, ErrSignIn) {
-		return nil, mapped
+		return nil, appleRefreshFailure("open", "OpenFindMySession", err)
 	}
 	var updates []icloud.ResponseMetadata
 	var failure *icloud.ClientError
@@ -289,13 +289,13 @@ func (a *Apple) Open(ctx context.Context, accountID string, encoded []byte) (Ses
 			CookieScopeURL: failure.CookieScopeURL(), StatusCode: failure.StatusCode(), Headers: failure.ResponseHeaders(),
 		})
 	}
-	return a.resume(ctx, credentials, updates)
+	return a.resume(ctx, credentials, updates, save)
 }
 
 func (a *Apple) open(ctx context.Context, credentials appleCredentials) (*appleSession, error) {
-	origin, err := url.Parse(credentials.FindMyServiceURL)
-	if err != nil || !appleServiceURL(origin) {
-		return nil, ErrUnavailable
+	origin, err := appleFindMyOrigin(credentials.FindMyServiceURL)
+	if err != nil {
+		return nil, err
 	}
 	capture := appleRosterCapture{host: origin.Hostname()}
 	session, err := a.sdk.OpenFindMySession(context.WithValue(ctx, appleRosterKey{}, &capture),
@@ -306,16 +306,26 @@ func (a *Apple) open(ctx context.Context, credentials appleCredentials) (*appleS
 	}
 	result := &appleSession{FindMySession: session, rosterHost: capture.host, apple: a, credentials: credentials}
 	result.updateRosterEvidence(&capture, true)
+	result.rememberSessionResponses(ctx)
 	return result, nil
+}
+
+func appleFindMyOrigin(service string) (*url.URL, error) {
+	origin, err := url.Parse(service)
+	if err != nil || !appleServiceURL(origin) {
+		return nil, errAppleUntrustedOrigin
+	}
+	return origin, nil
 }
 
 type appleSession struct {
 	*icloud.FindMySession
-	apple       *Apple
-	credentials appleCredentials
-	rosterHost  string
-	rosterMu    sync.Mutex
-	duplicates  map[string]bool
+	apple         *Apple
+	credentialsMu sync.Mutex
+	credentials   appleCredentials
+	rosterHost    string
+	rosterMu      sync.Mutex
+	duplicates    map[string]bool
 }
 
 func (s *appleSession) Devices() ([]Device, error) {
@@ -331,8 +341,9 @@ func (s *appleSession) Refresh(ctx context.Context) ([]Device, error) {
 	snapshot, err := s.FindMySession.Refresh(context.WithValue(ctx, appleRosterKey{}, &capture), icloud.RefreshFindMyRequest{Locate: true})
 	s.updateRosterEvidence(&capture, err == nil)
 	if err != nil {
-		return nil, appleFailure(err)
+		return nil, appleRefreshFailure("refresh", "RefreshFindMy", err)
 	}
+	s.rememberSessionResponses(ctx)
 	return s.devices(snapshot), nil
 }
 
@@ -391,9 +402,7 @@ func appleDevice(device *icloud.FindMyDeviceDescription) Device {
 }
 
 func (s *appleSession) Credentials() ([]byte, error) {
-	credentials := s.credentials
-	credentials.AuthContext = s.Authentication()
-	return json.Marshal(credentials)
+	return json.Marshal(s.savedCredentials())
 }
 
 func (s *appleSession) PlaySound(ctx context.Context, deviceID string) error {

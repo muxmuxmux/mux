@@ -41,7 +41,9 @@ two minutes while Mux is on screen. Cancelling sign-in or leaving Mux closes it.
 rejects a code, choose from its refreshed verification methods. Restart sign-in if the prompt expires.
 If Apple offers SMS, choose a trusted phone number to ask Apple to send one text.
 Only masked numbers are shown. Mux permits one text request to the phone you choose and blocks
-SMS delivery requests made during initial sign-in. Apple verifies the code.
+SMS delivery requests made during initial sign-in. On Android, the verification field for a
+requested text can use the system Autofill service's SMS code suggestion. You can paste or enter
+the code yourself, and you still choose **Continue** to have Apple verify it.
 Mux uses the verification choices already returned by Apple during this sign-in and fetches a
 challenge only if one has not been returned. If sign-in stops, the form explains what happened
 and offers to open Apple Find My in the external browser. Sign-in diagnostics record the step,
@@ -49,11 +51,15 @@ SDK operation, error class and HTTP status when available. Provider replies and 
 are excluded from these diagnostics.
 The local encrypted credential store holds the resulting session and its provider-issued renewal
 details. If Apple rejects a session during a foreground refresh, Mux makes one attempt to resume
-the saved session and open the Find My service Apple returns for the same account. A temporary
-failure or unavailable service leaves the saved session available for a later permitted attempt. If Apple requires verification or rejects
-the saved credentials, sign in again in the account settings. Mux leaves terms acceptance to Apple’s
-site. The password and code are not retained. Mux reads Apple Find My Devices using the pinned open-source go-icloud SDK. Apple controls
-sign-in and device access. For a security key, legacy two-step verification, or a sign-in with no
+the saved session and open the Find My service Apple returns for the same account. Mux saves a
+trusted same-account renewal with a verified Apple Find My service before reading the device list.
+If the list is temporarily unavailable, the next permitted attempt uses that saved renewal.
+A temporary failure before renewal leaves the previously saved session available.
+If Apple requires verification or rejects the saved credentials, sign in again in account settings.
+Mux leaves terms acceptance to Apple’s site. Mux saves valid session updates Apple returns during
+successful Find My reads. The password and code are not retained. Mux reads Apple Find My Devices
+using the pinned open-source go-icloud SDK. Apple controls sign-in and device access. For a security
+key, legacy two-step verification, or a sign-in with no
 supported method, use [Apple Find My](https://www.icloud.com/find) in your browser to access your devices.
 Find My network items outside the authorized device list are not queried. Apple controls whether a
 shared device's location is included. Mux shows a shared device without a map position when no position is available.
@@ -61,6 +67,9 @@ Signing in again from an account's settings requires that same Apple Account and
 
 Provider refreshes run while Mux is on screen. Each account gets one refresh attempt per
 15 minutes at most, and provider Retry-After and failure backoff can extend that interval.
+A failed refresh records its phase, error class and HTTP status when available. A temporary
+error reading the encrypted credential store keeps the account connected and follows the same
+backoff. A missing saved session requires signing in again.
 If the provider is still loading family devices, Mux allows one additional roster request within that attempt.
 Leaving the app cancels provider requests and closes the foreground session. Account removal clears the session, device observations
 and channels on this device.

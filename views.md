@@ -3011,28 +3011,24 @@ code where it can be used at once. The research and the options weighed are in
   name, the email's sender), shown with the source: "Revolut · SMS".
 - **Expiry:** the validity the message states ("valid for 10 minutes", "platný 5 minút"), or 10
   minutes. After it, the code is no longer offered; the message stays.
-- **The notification:** a code gets its own heads-up notification on the "One-time codes" channel,
-  in place of the message's usual one: the code in large type ("123 456"), the issuer and source,
-  "Expires in 9 min", and the actions **Copy 123 456** and **Not a code** (see
-  [apps.md](apps.md#android-notifications)). Tapping the notification opens the chat. A held or
-  silent delivery shows it silently.
-- **In the app:** while `mux` is open, a banner slides in at the top of every screen instead of
-  the notification: the code in large monospace type, "Revolut · SMS · Expires in 9 min",
-  **Copy**, **Not a code** and **✕**. Tapping the text opens the chat. It goes away when
-  the code is copied, dismissed, ruled out or expired, and the same code is never offered twice.
-- **Not a code** opens rule choices from the banner or an Android notification. It offers what to rule out: **This sender** (the address or number), **This domain**
-  (emails only), **This subject** ("Emails starting “Updated invitation”", emails only) and **This
-  chat**. Choosing one stores the rule, withdraws the notification and banner, and says what was
-  ruled out.
+- **On Android:** the fresh code and its issuer appear in the source message notification,
+  with **Copy code** and **Not a code** (see [apps.md](apps.md#android-notifications)).
+  Tapping the notification opens the conversation. The notification follows the conversation's
+  alert and privacy settings.
+- **On Mac:** while `mux` is open, a banner slides in with the code, source, expiry,
+  **Copy**, **Not a code** and **✕**. Tapping the text opens the chat. The banner goes away when
+  the code is copied, dismissed, ruled out or expired.
+- **Not a code** opens rule choices. It offers what to rule out: **This sender** (the address or
+  number), **This domain** (emails only), **This subject** ("Emails starting “Updated invitation”",
+  emails only) and **This chat**. Choosing one stores the rule, removes the offer and says what
+  was ruled out. The source message stays.
 - **Copying** marks the copy sensitive, so Android's copy preview and the keyboard's clipboard
-  suggestion show dots. Copying changes nothing else: the message is not marked read, no read
-  receipt is sent and email is not marked `\Seen`, whatever the Incognito mode. Opening the chat
-  later follows the receipt policy as always.
-- **Copy codes automatically** (off by default) copies high-confidence codes as they arrive, but
-  only while the phone is unlocked and never Telegram's own login code. A code ruled out by a user
-  rule or below the threshold is never copied. The banner and the notification then say "Copied".
-  `mux` does not clear the clipboard afterwards: it cannot tell from the background whether the
-  user copied something since. Android clears it on its own.
+  suggestion show dots. Copying changes nothing else: it leaves the message and its read state
+  as they were. Opening the chat later follows the receipt policy.
+- **Copy codes automatically** (off by default) tries to copy high-confidence codes as they arrive
+  while Mux has focus and the phone is unlocked. Telegram's own login code and codes ruled out
+  by the user or below the threshold are excluded. The notification says **Copied** after the
+  clipboard write is verified. Android manages how long its clipboard entry stays available.
 - On Mac, the same switch enables automatic copying for eligible live SMS received through
   [Device Sync](sync.md#live-sms). Mux marks the copy transient and concealed. On expiry it
   clears only the clipboard entry it wrote, leaving any subsequent copy alone.

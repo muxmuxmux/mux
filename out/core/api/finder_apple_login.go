@@ -70,14 +70,16 @@ func appleFinderStep(prompt *finder.AppleVerificationPrompt, problem string) *br
 		}
 	} else if prompt != nil {
 		step.StepID = "most.applefindmy.code"
+		codeType := bridgev2.LoginInputFieldTypePassword
 		step.Instructions = "If you have a six-digit code from a trusted Apple device, enter it here. Otherwise, open icloud.com/find in your browser to sign in."
 		if prompt.TextCodeRequested {
+			codeType = bridgev2.LoginInputFieldType2FACode
 			step.Instructions = "Apple accepted the text request. Enter the six-digit code when it arrives."
 		} else if prompt.TrustedDevicePromptRequested {
 			step.Instructions = "Apple accepted the prompt request. Check your trusted Apple devices and enter the six-digit code when it appears."
 		}
 		step.UserInputParams.Fields = []bridgev2.LoginInputDataField{
-			{ID: "code", Name: "Verification code", Type: bridgev2.LoginInputFieldTypePassword},
+			{ID: "code", Name: "Verification code", Type: codeType},
 		}
 	}
 	if problem != "" {

@@ -41,8 +41,11 @@ type Session interface {
 	Close() error
 }
 
+// SaveRenewedSession stores a verified renewal before opening the provider's device list.
+type SaveRenewedSession func([]byte) error
+
 type Connector interface {
-	Open(context.Context, string, []byte) (Session, error)
+	Open(context.Context, string, []byte, SaveRenewedSession) (Session, error)
 }
 
 type Verification struct {

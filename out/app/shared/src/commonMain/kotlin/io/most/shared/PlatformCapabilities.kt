@@ -13,6 +13,7 @@ internal data class PlatformCapabilities(
     /** A Refresh button in the hub's top bar, where pull-to-refresh is not a gesture. */
     val refreshButton: Boolean = false,
     val inPaneEmailReader: Boolean = false,
+    val nativeCodeNotifications: Boolean = false,
 )
 
 internal expect val platformCapabilities: PlatformCapabilities
