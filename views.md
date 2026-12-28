@@ -856,8 +856,9 @@ scrolling page.
 ### Hub buttons
 
 - Floating controls share the hub's trailing edge with 12 dp between them. From the bottom:
-  1. **Search and add** opens search with the field focused. It finds existing chats and starts
-     [new conversations](#new-conversation), Groups, and Blasts.
+  1. The round search-and-add icon opens search with the field focused. Its accessibility label
+     is **Search and add**. Search finds existing chats and starts [new conversations](#new-conversation),
+     Groups, and Blasts.
   2. **Dial pad** opens `mux`'s dial pad in search while `mux` is the phone app (see
      [phone.md](phone.md#default-phone-app)). Otherwise on Android it opens the phone's dialer with
      no number. It is absent where nothing can dial, such as the Mac.
@@ -1091,18 +1092,22 @@ neither exists. Email and phone routes use the active profile. Incognito still
 allows saved contacts and direct address entry, with the normal chat privacy
 settings. Opening a result does not send a message.
 
-Choose **Group** or **Blast**, or long-press an eligible result, to select
-recipients. Selected rows keep their checkmarks as the query changes and can be
-removed from the selection bar. Use **Add phone recipient** to explicitly add
-or reuse a typed phone number as a local recipient. Changing the profile, rail
-or content filter clears the selection. Incognito pauses recipient selection.
-**New blast** in Broadcasts opens the same search in Blast mode.
+Tap the **Select contacts** icon next to the search field, or long-press an
+eligible result, to select recipients. Tap rows to select or deselect them.
+Selected rows keep their checkmarks as the query changes and can be removed
+from the selection bar. Use **Add phone recipient** to explicitly add or reuse
+a typed phone number as a local recipient. **Cancel** or **Back** leaves
+selection mode and keeps the query. Changing the profile, rail or content
+filter clears the selection. Incognito pauses recipient selection.
+**New blast** in Broadcasts opens search with recipient selection active for a Blast.
 
-**Continue** opens **Select network** and **Back** returns to the same search and
-selection. For a Group, compatible accounts and exact existing groups are
-shown, with recipient identity choices when needed. For a Blast, choose a
-preferred network and adjust each recipient's route as needed. A Group shares
-a conversation with all members. A Blast sends separately to each selected chat.
+Select at least two people or an existing group to show **Group** and **Blast**.
+The Broadcasts entry shows only **Blast**. Each opens **Select network**, and
+**Back** from that review returns to the same search and selection. For a Group,
+compatible accounts and exact existing groups are shown, with recipient identity
+choices when needed. For a Blast, choose a preferred network and adjust each
+recipient's route as needed. A Group shares a conversation with all members.
+A Blast sends separately to each selected chat.
 Creating a Group requires **Create group**. **Create blast** saves its audience
 locally and opens the composer. Only the separate Send review starts deliveries.
 
@@ -3607,7 +3612,7 @@ A search field filters the list by name or licence.
 | Suggestions | Settings → People & contacts → **Merge suggestions** |
 | Merge contacts | Settings → People & contacts → **Search everyone**: select people in the directory and tap **Merge**, or start from a person's Edit screen |
 | Labels | Settings → Messaging → **Labels** |
-| Broadcasts | Settings → Messaging, and New conversation → **Blast** |
+| Broadcasts | Settings → Messaging, or **Blast** after selecting recipients in Search |
 | Accounts | Settings → Accounts (also the channel rail's **+**) |
 | Voice and translation | Settings → Messaging → **Voice and translation** |
 | Logs | Settings → Developer → Logs |

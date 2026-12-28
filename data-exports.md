@@ -35,7 +35,7 @@ account opens its existing import page. The email's links remain in the original
 
 ## Mux archives
 
-**Settings → Accounts → Mux** is the same entry on Android and Mac. It contains two sections,
+**Settings → Accounts → Imports → Mux** is the same entry on Android and Mac. It contains two sections,
 **Import** and **Export**. Each offers one one-off action and a schedule control beneath it.
 **Import** opens a file picker and a single review flow. **Export** asks for the destination
 before preparing the archive. On Android, choose a folder for a newly named archive. On Mac,

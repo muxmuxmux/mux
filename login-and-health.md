@@ -227,11 +227,13 @@ Telegram accounts.
 ## Accounts page
 
 The Accounts page (reached from Settings → Accounts, the hub's "…" menu and the channel rail's **+**)
-groups saved accounts by type, with headings such as **Chats**, **Email**, **Calendar** and
-**Photos**. It shows only populated groups. Within each group, accounts are sorted by network
-name and then account name. Disconnected accounts stay in the list with their status. Each account row opens its settings, where recovery
-actions are available. Networks with no saved accounts appear in the add picker. **Global settings**
-opens the default chat history and GitHub inbox sync controls.
+groups saved accounts by type, with expandable sections such as **Chats**, **Email**, **Calendar**
+and **Photos**. Only populated sections are shown. Sections start collapsed and show their row
+count. A section also indicates if any of its accounts need attention. Within each section,
+accounts are sorted by network name and then account name. Disconnected accounts stay in the
+section with their status. Each account row opens its settings, where recovery actions are
+available. Networks with no saved accounts appear in the add picker. **Global settings** opens the
+default chat history and GitHub inbox sync controls.
 
 A verified paired copy of the same provider account appears as a history source below its local
 account. The local row opens its settings. Each history source opens that device's saved history
@@ -242,15 +244,20 @@ combine the rows.
 For Google Chat, Instagram and LinkedIn, a uniquely matching imported setup row can also
 list that paired history source. The setup row still shows **Needs sign-in** and the source
 still opens its read-only history status.
-Back or Close from account settings or paired history returns to the same Accounts list position.
-This applies to the standalone page and the Accounts section of wide Settings.
+Back or Close from account settings or paired history keeps the expanded sections and returns to
+the same Accounts list position. This applies to the standalone page and the Accounts section of
+wide Settings.
 
-The **Imports** section holds supported provider imports, earlier standalone file imports, Google
-Photos Takeout and **Import from Mux**. Each provider import opens the importer for its owning
-account and identifies that account when several rows share a provider. The importer offers guided
+The expandable **Imports** section holds supported provider imports, earlier standalone file
+imports, Google Photos Takeout and **Mux** archive import and export. Each provider import opens
+the importer for its owning account and identifies that account when several rows share a
+provider. The importer offers guided
 browser setup, file selection and recovery. The row displays its current status, such as **Not set
 up** or **Watching export folder**. **Settings → Import** also opens initial Takeout setup and Mux
 archive restore.
+
+If device setup is unfinished, expand **Finish setting up this device** to see its remaining
+steps.
 
 - The floating **Add account** button puts networks with no configured accounts first. Both
   groups are sorted by network name and show their configured account counts. Choosing a network

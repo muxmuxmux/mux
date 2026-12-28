@@ -41,6 +41,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -52,8 +53,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -69,6 +72,7 @@ fun AccountsScreen(
     val active = LocalScreenActive.current
     val profile = LocalProfiles.current?.active
     val listState = key(profile) { rememberLazyListState() }
+    var expandedSections by key(profile) { rememberSaveable { mutableStateOf(emptyList<String>()) } }
     var accounts by remember { mutableStateOf<List<Account>>(emptyList()) }
     var accountsLoaded by remember { mutableStateOf(false) }
     var nets by remember { mutableStateOf<List<NetworkInfo>>(emptyList()) }
@@ -86,6 +90,10 @@ fun AccountsScreen(
     // Accounts still to link or sign in to on this device (core-api.md `logins.checklist`).
     var loginChecklist by remember { mutableStateOf<List<LoginItem>>(emptyList()) }
     val scope = rememberCoroutineScope()
+
+    fun toggleSection(section: String) {
+        expandedSections = if (section in expandedSections) expandedSections - section else expandedSections + section
+    }
 
     LaunchedEffect(api, active) {
         if (!active) return@LaunchedEffect
@@ -200,36 +208,65 @@ fun AccountsScreen(
                 SettingsRow(SettingsSection.AccountsGlobal.title, SettingsSection.AccountsGlobal.summary,
                     icon = MenuGlyphs.Settings, onClick = onGlobalSettings)
             }
-            item(key = "mux-account") {
-                SettingsRow("Mux", "Import and export archives",
-                    icon = if (NetworkLogos.colour) MuxLogo else networkGlyph(MuxAINetwork),
-                    iconTint = if (NetworkLogos.colour) Color.Unspecified else MaterialTheme.colorScheme.onSurface,
-                    onClick = onMuxAccount)
-            }
             item(key = "open-google-find-hub") {
                 SettingsRow("Open Google Find Hub", "Manage devices in your browser",
                     icon = networkGlyph(FinderProvider.Google.network), onClick = { openingGoogleFindHub = true })
             }
-            if (loginChecklist.isNotEmpty()) {
-                item(key = "login-checklist") { AccountsGroupHeading("Finish setting up this device") }
-                val plan = loginChecklistPlan(loginChecklist, accounts, nowMillis())
-                items(plan, key = { "login:${it.item.network}:${it.item.account}" }) { step ->
-                    val row = step.item
-                    val net = netById[row.network]
-                    // One tap: the recommended sign-in, or the network's own setup when it needs one first.
-                    val signIn: (() -> Unit)? = net?.takeIf { step.canSignIn }?.let { n ->
-                        val flow = loginChecklistFlow(n)
-                        if (n.needsConfig.isNotEmpty() || n.id == MuxAINetwork || flow == null) { { add(n) } }
-                        else { { onLogin(n.id, flow) } }
+            val importsExpanded = "imports" in expandedSections
+            item(key = "group:imports") {
+                AccountsDisclosure("Imports", layout.imports.size + 1, importsExpanded,
+                    needsAttention = layout.imports.any { it.owner.attention?.isProviderImportAttention() == true },
+                    onToggle = { toggleSection("imports") })
+            }
+            if (importsExpanded) {
+                item(key = "mux-account") {
+                    SettingsRow("Mux", "Import and export archives",
+                        icon = if (NetworkLogos.colour) MuxLogo else networkGlyph(MuxAINetwork),
+                        iconTint = if (NetworkLogos.colour) Color.Unspecified else MaterialTheme.colorScheme.onSurface,
+                        onClick = onMuxAccount)
+                }
+                items(layout.imports, key = { "import:${it.owner.id}" }) { entry ->
+                    val owner = entry.owner
+                    if (entry.provider == GPhotosNetwork) {
+                        AccountImportEntry("Takeout import", entry.ownerLabel, icon = { NetworkIcon(GPhotosNetwork, 20) }, onOpen = { open(owner) })
+                    } else {
+                        val guide = linkedProviderExportGuide(owner, entry.provider)
+                        val openBrowser = AccountExportBrowserHook.open
+                        FileImportRow(api, owner, entry.provider, entry.ownerLabel) { status ->
+                            if (guide != null && openBrowser != null) {
+                                runCatching { openBrowser(guide, owner.id, owner.remoteName, providerImportEntryMode(status)) }
+                                    .onFailure { error = "Couldn’t open the ${guide.provider} export page" }
+                            } else importAccountId = owner.id
+                        }
                     }
-                    LoginChecklistRow(row, step.waitUntilMs, waitingForMeta = !step.canSignIn && row.network in MetaLoginNetworks,
-                        onSignIn = signIn,
-                        onDismiss = {
-                            scope.launch {
-                                try { loginChecklist = pendingLoginChecklist(api.loginsChecklistDismiss(row)) }
-                                catch (e: Exception) { e.rethrowCancellation(); error = e.message }
-                            }
-                        })
+                }
+            }
+            if (loginChecklist.isNotEmpty()) {
+                val setupExpanded = "setup" in expandedSections
+                item(key = "login-checklist") {
+                    AccountsDisclosure("Finish setting up this device", loginChecklist.size, setupExpanded,
+                        onToggle = { toggleSection("setup") })
+                }
+                if (setupExpanded) {
+                    val plan = loginChecklistPlan(loginChecklist, accounts, nowMillis())
+                    items(plan, key = { "login:${it.item.network}:${it.item.account}" }) { step ->
+                        val row = step.item
+                        val net = netById[row.network]
+                        // One tap opens the recommended sign-in or the network's setup.
+                        val signIn: (() -> Unit)? = net?.takeIf { step.canSignIn }?.let { n ->
+                            val flow = loginChecklistFlow(n)
+                            if (n.needsConfig.isNotEmpty() || n.id == MuxAINetwork || flow == null) { { add(n) } }
+                            else { { onLogin(n.id, flow) } }
+                        }
+                        LoginChecklistRow(row, step.waitUntilMs, waitingForMeta = !step.canSignIn && row.network in MetaLoginNetworks,
+                            onSignIn = signIn,
+                            onDismiss = {
+                                scope.launch {
+                                    try { loginChecklist = pendingLoginChecklist(api.loginsChecklistDismiss(row)) }
+                                    catch (e: Exception) { e.rethrowCancellation(); error = e.message }
+                                }
+                            })
+                    }
                 }
             }
             error?.let { e -> item(key = "error") { Text(e, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp)) } }
@@ -239,7 +276,12 @@ fun AccountsScreen(
             }
             for (group in AccountGroup.entries) {
                 val members = layout.groups[group] ?: continue
-                item(key = "group:${group.name}") { AccountsGroupHeading(group.title) }
+                val expanded = group.name in expandedSections
+                item(key = "group:${group.name}") {
+                    AccountsDisclosure(group.title, members.size, expanded,
+                        needsAttention = members.any(::accountFailing), onToggle = { toggleSection(group.name) })
+                }
+                if (!expanded) continue
                 items(members, key = { "acct:${it.id}" }) { acc ->
                     Column {
                         AccountListRow(acc, nativeState = nativeStates[acc.network].takeUnless { acc.isPeerOnly },
@@ -258,23 +300,6 @@ fun AccountsScreen(
                 Text("No saved accounts",
                     modifier = Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            item(key = "group:imports") { AccountsGroupHeading("Imports") }
-            items(layout.imports, key = { "import:${it.owner.id}" }) { entry ->
-                val owner = entry.owner
-                if (entry.provider == GPhotosNetwork) {
-                    AccountImportEntry("Takeout import", entry.ownerLabel, icon = { NetworkIcon(GPhotosNetwork, 20) }, onOpen = { open(owner) })
-                } else {
-                    val guide = linkedProviderExportGuide(owner, entry.provider)
-                    val openBrowser = AccountExportBrowserHook.open
-                    FileImportRow(api, owner, entry.provider, entry.ownerLabel) { status ->
-                        if (guide != null && openBrowser != null) {
-                            runCatching { openBrowser(guide, owner.id, owner.remoteName, providerImportEntryMode(status)) }
-                                .onFailure { error = "Couldn’t open the ${guide.provider} export page" }
-                        } else importAccountId = owner.id
-                    }
-                }
-            }
-
         }
     }
     if (pickingNetwork) ModalBottomSheet(onDismissRequest = { pickingNetwork = false }) {
@@ -348,9 +373,29 @@ internal fun AccountSetupPickerRow(choice: AccountSetupChoice, enabled: Boolean,
 }
 
 @Composable
-private fun AccountsGroupHeading(title: String) {
-    Text(title, style = MaterialTheme.typography.titleSmall,
-        modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp).semantics { heading() })
+private fun AccountsDisclosure(title: String, count: Int, expanded: Boolean, needsAttention: Boolean = false,
+    onToggle: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .clickable(role = Role.Button, onClickLabel = if (expanded) "Collapse $title" else "Expand $title", onClick = onToggle)
+            .semantics {
+                heading()
+                stateDescription = if (expanded) "Expanded" else "Collapsed"
+            }
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            if (needsAttention) Text("Needs attention", style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error)
+        }
+        Text(count.toString(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.width(8.dp))
+        Icon(SettingsGlyphs.Chevron, contentDescription = null,
+            modifier = Modifier.size(18.dp).rotate(if (expanded) -90f else 90f),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }
 
 /** An indicator's colour: red or amber. */

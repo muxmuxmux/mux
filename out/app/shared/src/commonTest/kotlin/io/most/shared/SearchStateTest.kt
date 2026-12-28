@@ -16,13 +16,17 @@ class SearchStateTest {
         val session = SearchSession()
         val filter = HubFilter()
         assertNull(session.chatEntryScope("work", incognito = true, rail = null, filter = filter))
+        assertNull(session.audienceScope("work", rail = null, incognito = false))
         session.open()
         assertEquals(SearchChatScope("work", false), session.chatEntryScope("work", false, null, filter))
         assertEquals(SearchChatScope("work", true), session.chatEntryScope("work", true, null, filter))
+        assertEquals(SearchAudienceScope("work", null), session.audienceScope("work", null, incognito = false))
+        assertNull(session.audienceScope("work", null, incognito = true))
         session.edit("+16135550102")
         assertEquals(SearchChatScope("work", true), session.chatEntryScope("work", true, null, filter))
         session.chooseType("photo")
         assertNull(session.chatEntryScope("work", true, null, filter))
+        assertNull(session.audienceScope("work", null, incognito = false))
     }
 
     @Test
@@ -52,17 +56,18 @@ class SearchStateTest {
         val bob = ChatPick(8, "Bob Example")
         session.open()
         session.toggleAudienceRecipient(work, alice)
-        assertFalse(session.audienceFor(work)!!.canContinue)
+        assertFalse(session.audienceFor(work)!!.canReview(NewChatMode.Group))
+        assertFalse(session.audienceFor(work)!!.canReview(NewChatMode.Blast))
         session.edit("Bob")
         session.toggleAudienceRecipient(work, bob)
         assertEquals(listOf(alice, bob), session.audienceFor(work)!!.picks)
-        assertEquals(NewChatMode.Group, session.audienceFor(work)!!.mode)
-        assertTrue(session.audienceFor(work)!!.canContinue)
+        assertTrue(session.audienceFor(work)!!.canReview(NewChatMode.Group))
+        assertTrue(session.audienceFor(work)!!.canReview(NewChatMode.Blast))
+        assertFalse(session.audienceFor(work)!!.canReview(NewChatMode.Conversation))
 
         session.toggleAudienceRecipient(work, alice.copy(networks = listOf("signal")))
         assertEquals(listOf(bob), session.audienceFor(work)!!.picks, "A ranked row and its preview share one selection")
-        session.chooseAudienceMode(work, NewChatMode.Blast)
-        assertEquals(NewChatMode.Blast, session.audienceFor(work)!!.mode)
+        session.beginAudience(work)
         session.clear()
         assertEquals(listOf(bob), session.audienceFor(work)!!.picks)
 
@@ -87,13 +92,15 @@ class SearchStateTest {
 
     @Test fun addingAPhoneRecipientKeepsTheAudienceAndRejectsLateResults() {
         val work = SearchAudienceScope("work", null)
-        val session = SearchSession().apply { open(); chooseAudienceMode(work, NewChatMode.Group) }
+        val session = SearchSession().apply { open(); beginAudience(work) }
         val phone = ChatPick(0, "613 555 0102", phone = "6135550102")
         val alice = ChatPick(2, "Alice Example")
         val bob = ChatPick(3, "Bob Example")
         session.toggleAudienceRecipient(work, alice)
         val original = checkNotNull(session.audienceFor(work))
-        session.chooseAudienceMode(work, NewChatMode.Blast)
+        session.cancelAudience()
+        session.beginAudience(work)
+        session.toggleAudienceRecipient(work, alice)
         session.addAudiencePhone(original, phone, bob)
         assertEquals(listOf(alice), session.audienceFor(work)?.picks)
         session.addAudiencePhone(checkNotNull(session.audienceFor(work)), phone, bob)

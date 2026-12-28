@@ -520,8 +520,8 @@ fun App(
                     onOpenSearchChat = ::openHubConversation,
                     onOpenInboxSearch = { push(it) },
                     onDismissInboxSearch = if (hostedHome?.searchOnly == true) ::pop else null,
-                    onReviewSearchAudience = {
-                        val review = SearchAudienceReview(it.scope.profileId, it.mode, it.picks)
+                    onReviewSearchAudience = { audience, mode ->
+                        val review = SearchAudienceReview(audience.scope.profileId, mode, audience.picks)
                         if (stack.top.screen != review) push(review)
                     },
                     onOpenFollowUp = { openHubConversation(Screen.FollowUpDetail(it)) },

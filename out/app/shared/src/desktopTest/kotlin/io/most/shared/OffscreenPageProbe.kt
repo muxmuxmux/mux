@@ -81,6 +81,10 @@ internal class OffscreenPageProbe(private val test: TestScope, width: Int = 600,
     /** Whether the control that shows [text] takes a tap. */
     fun enabled(text: String): Boolean = nodes().any { it.takesTap(text) }
 
+    fun hasClickAction(label: String): Boolean = nodes().any {
+        it.config.getOrNull(SemanticsActions.OnClick)?.label == label
+    }
+
     fun close() {
         scene.close()
         surface.close()

@@ -11,9 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.Text
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -140,16 +138,12 @@ internal fun HubButtonStack(
                 verticalArrangement = Arrangement.spacedBy(HubButtonGap), horizontalAlignment = Alignment.End) {
                 for (button in buttons.asReversed()) {
                     val placed = if (onPlaced == null) Modifier else Modifier.onGloballyPositioned { onPlaced(button, it.boundsInRoot()) }
-                    if (button == HubButton.Search) {
-                        ExtendedFloatingActionButton(
-                            onClick = { onClick(button) }, modifier = placed, shape = CircleShape,
-                            icon = { Icon(Glyphs.Search, contentDescription = null, modifier = Modifier.size(24.dp)) },
-                            text = { Text(button.label) },
-                        )
-                    } else {
-                        FloatingActionButton(onClick = { onClick(button) }, modifier = placed.size(HubButtonSize), shape = CircleShape) {
-                            Icon(Glyphs.DialPad, contentDescription = button.label, modifier = Modifier.size(24.dp))
-                        }
+                    val icon = when (button) {
+                        HubButton.Search -> Glyphs.SearchAdd
+                        HubButton.DialPad -> Glyphs.DialPad
+                    }
+                    FloatingActionButton(onClick = { onClick(button) }, modifier = placed.size(HubButtonSize), shape = CircleShape) {
+                        Icon(icon, contentDescription = button.label, modifier = Modifier.size(24.dp))
                     }
                 }
             }

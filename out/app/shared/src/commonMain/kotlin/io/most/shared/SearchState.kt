@@ -38,7 +38,7 @@ internal class TemporaryHubSearch(private val startInBlast: Boolean) {
         val search = SearchSession().apply {
             if (opening) open() else focused()
             if (startInBlast && !access.incognito) {
-                chooseAudienceMode(SearchAudienceScope(access.profileId, null), NewChatMode.Blast)
+                beginAudience(SearchAudienceScope(access.profileId, null), blastOnly = true)
             }
         }
         current = access to search
@@ -52,11 +52,13 @@ internal fun inboxSearchFromFilter(rail: HubFilter?, filter: HubFilter): Screen.
 
 internal data class SearchAudienceSelection(
     val scope: SearchAudienceScope,
-    val mode: NewChatMode,
+    val blastOnly: Boolean = false,
     val picks: List<ChatPick> = emptyList(),
     val phoneRecipients: Map<String, ChatPick> = emptyMap(),
 ) {
-    val canContinue: Boolean get() = picks.isNotEmpty() && chatSelectionProblem(mode, picks) == null
+    fun canReview(mode: NewChatMode): Boolean =
+        (mode == NewChatMode.Blast || mode == NewChatMode.Group && !blastOnly) &&
+            picks.isNotEmpty() && chatSelectionProblem(mode, picks) == null
 }
 
 /** The hub's search mode, kept by [HubChrome] so it survives opening a thread. */
@@ -79,16 +81,19 @@ class SearchSession {
     internal fun chatEntryScope(profileId: String, incognito: Boolean, rail: HubFilter?, filter: HubFilter): SearchChatScope? =
         if (searching && type == null && inboxSearchFromFilter(rail, filter) == null) SearchChatScope(profileId, incognito) else null
 
+    internal fun audienceScope(profileId: String, rail: HubFilter?, incognito: Boolean): SearchAudienceScope? =
+        if (searching && type == null && !incognito) SearchAudienceScope(profileId, rail) else null
+
     internal fun audienceFor(scope: SearchAudienceScope?): SearchAudienceSelection? = audience?.takeIf { it.scope == scope }
 
-    internal fun chooseAudienceMode(scope: SearchAudienceScope, mode: NewChatMode) {
-        if (!searching || type != null || mode == NewChatMode.Conversation) return
-        audience = audienceFor(scope)?.copy(mode = mode) ?: SearchAudienceSelection(scope, mode)
+    internal fun beginAudience(scope: SearchAudienceScope, blastOnly: Boolean = false) {
+        if (!searching || type != null || audienceFor(scope) != null) return
+        audience = SearchAudienceSelection(scope, blastOnly)
     }
 
     internal fun toggleAudienceRecipient(scope: SearchAudienceScope, pick: ChatPick) {
         if (!searching || type != null || pick.id <= 0 || pick.literal) return
-        val current = audienceFor(scope) ?: SearchAudienceSelection(scope, NewChatMode.Group)
+        val current = audienceFor(scope) ?: SearchAudienceSelection(scope)
         val picks = if (current.picks.any { it.threadId == pick.threadId }) current.picks.filterNot { it.threadId == pick.threadId }
             else current.picks + pick
         audience = current.copy(picks = picks)
