@@ -37,10 +37,13 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalComposeUiApi::class, InternalComposeUiApi::class, ExperimentalCoroutinesApi::class)
 class AccountsScrollOffscreenTest {
     @Test
-    fun importsAndAccountRowsOpenFromSeparateSections() = runTest {
+    fun importsAndNetworkAccountsOpenFromSeparateSections() = runTest {
         val accounts = listOf(
             Account("messenger:fixture", network = "messenger", remoteName = "Fixture Messenger", state = "CONNECTED"),
+            Account("messenger:work", network = "messenger", remoteName = "Work sign-in", state = "LOGGED_OUT",
+                attention = AccountAttention("logged_out", "Logged out", "relogin")),
             Account("fbexport:fixture", network = "fbexport", remoteName = "Fixture earlier file", state = "CONNECTED"),
+            Account("discord:fixture", network = "discord", remoteName = "Fixture Discord", state = "CONNECTED"),
         )
         val api = Api(object : CoreClient {
             override val events = MutableSharedFlow<JsonObject>()
@@ -56,27 +59,32 @@ class AccountsScrollOffscreenTest {
             AccountsScreen(api, onBack = {}, onLogin = { _, _ -> }, onTelegramSetup = {},
                 onMuxAccount = { archiveOpens++ }, onAccount = { accountOpened = it })
         }) {
-            awaitText("Chats")
-            assertTrue(enabled("Open Google Find Hub"))
+            val messenger = accountNetworkLabel("messenger")
+            awaitText(messenger)
+            assertFalse(shows("Open Google Find Hub"))
             assertFalse(shows("Mux"))
             assertFalse(shows("Fixture Messenger"))
+            assertFalse(shows("Work sign-in"))
+            assertTrue(shows("2"))
+            assertTrue(shows("Needs attention"))
+            click("Fixture Discord")
+            assertEquals("discord:fixture", accountOpened)
 
             click("Imports")
             assertTrue(shows("Facebook Import"))
             assertTrue(shows("Earlier Facebook Import"))
             assertTrue(shows("Fixture Messenger"), "The provider import identifies its owner")
-            assertFalse(hasClickAction("Open account settings"), "Expanding Imports keeps Chats collapsed")
+            assertTrue(hasClickAction("Expand $messenger"), "Expanding Imports keeps the network collapsed")
             click("Mux")
             assertEquals(1, archiveOpens)
             click("Imports")
             assertFalse(shows("Facebook Import"))
             assertFalse(shows("Mux"))
 
-            click("Chats")
-            assertTrue(hasClickAction("Open account settings"))
+            click(messenger)
+            assertTrue(shows("Work sign-in"))
             click("Fixture Messenger")
             assertEquals("messenger:fixture", accountOpened)
-            assertTrue(enabled("Open Google Find Hub"))
         }
     }
 
@@ -160,7 +168,7 @@ class AccountsScrollOffscreenTest {
                     }
                     settle()
                     if (!wide) click("Accounts")
-                    click("Chats")
+                    click("Signal")
                     val scroll = nodes().firstNotNullOfOrNull { node ->
                         node.config.getOrNull(SemanticsActions.ScrollBy)?.action?.takeIf { !wide || node.boundsInRoot.left >= 300f }
                     }
@@ -202,7 +210,7 @@ class AccountsScrollOffscreenTest {
                     }
                     click("Accounts")
                     assertFalse(nodes().any { it.shows("Fixture account 01") }, "A fresh Accounts section starts collapsed")
-                    click("Chats")
+                    click("Signal")
                     assertTrue(nodes().any { it.shows("Fixture account 01") }, "A fresh Accounts section starts at the first account")
                 } finally {
                     scene.close()

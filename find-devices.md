@@ -6,12 +6,6 @@ status and last-seen time the provider reports. A provider position appears on t
 source and time when known. Previously saved entries remain available with their manual source
 and their original recorded and last-seen times. They can be viewed, edited and removed.
 
-In **Accounts**, choose **Open Google Find Hub**. Mux shows the Google account addresses it knows
-for the active profile, when available. **Choose account in Google** opens Google's account chooser
-in the system browser, where you can use an existing browser sign-in or sign in with Google. Google
-shows your devices, locations and controls on its own Find Hub page. This action creates no Mux
-account and imports no device data.
-
 Devices are keyed within an account. Two devices with the same name stay separate, and a device
 visible in two accounts keeps an observation in each, with the sharing relationship for each account.
 The account's device list and device channel label confirmed owned and family-shared observations.

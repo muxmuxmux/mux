@@ -20,41 +20,10 @@ internal fun accountsInDisplayOrder(accounts: List<Account>): List<Account> =
         { it.id },
     ))
 
-internal enum class AccountGroup(val title: String) {
-    Chats("Chats"), Email("Email"), Contacts("Contacts"), Calendar("Calendar"), Photos("Photos"),
-    Code("Code"), Nearby("Nearby"), Local("Local"), Devices("Devices"), Other("Other"), PairedHistory("Paired device history"),
-}
-
-private fun accountGroup(account: Account): AccountGroup {
-    val network = networkSpec(account.network)?.kind
-    if (network == NetworkKind.Nearby) return AccountGroup.Nearby
-    return when (account.kind) {
-        "email" -> AccountGroup.Email
-        "contacts" -> AccountGroup.Contacts
-        "calendar" -> AccountGroup.Calendar
-        "photos" -> AccountGroup.Photos
-        "code" -> AccountGroup.Code
-        "finder" -> AccountGroup.Devices
-        "phone", "calls", "tracking", "files" -> AccountGroup.Local
-        "sms" -> AccountGroup.Chats
-        else -> when (account.network) {
-            "maccontacts", "androidcontacts" -> AccountGroup.Contacts
-            "maccalendar", "androidcalendar" -> AccountGroup.Calendar
-            else -> when (network) {
-                NetworkKind.Chat -> AccountGroup.Chats
-                NetworkKind.Email -> AccountGroup.Email
-                NetworkKind.Photos -> AccountGroup.Photos
-                NetworkKind.Code -> AccountGroup.Code
-                NetworkKind.Phone -> AccountGroup.Local
-                else -> if (account.kind == "chat") AccountGroup.Chats else AccountGroup.Other
-            }
-        }
-    }
-}
-
 internal data class AccountImportRow(val owner: Account, val provider: String, val ownerLabel: String?)
 internal data class AccountsLayout(
-    val groups: Map<AccountGroup, List<Account>>,
+    // A null network holds paired history from providers this device does not recognize.
+    val groups: Map<String?, List<Account>>,
     val imports: List<AccountImportRow>,
     val pairedHistoryByAccount: Map<String, List<Account>>,
 )
@@ -69,8 +38,8 @@ internal fun accountsLayout(accounts: List<Account>): AccountsLayout {
         (local ?: imported)?.let { it.id to peer }
     }
     val attachedIds = pairedHistory.mapTo(mutableSetOf()) { (_, peer) -> peer.id }
-    val groups = visible.filterNot { it.id in attachedIds }.groupBy {
-        if (it.isPeerOnly && networkSpec(it.network) == null) AccountGroup.PairedHistory else accountGroup(it)
+    val groups = visible.filterNot { it.id in attachedIds }.groupBy { account ->
+        account.network.takeUnless { account.isPeerOnly && networkSpec(it) == null }
     }
     val byProvider = ordered.filterNot { it.isPeerOnly }.mapNotNull { owner ->
         val provider = fileImportNetwork(owner.network) ?: owner.network.takeIf { it == GPhotosNetwork }
@@ -92,7 +61,9 @@ internal fun accountsLayout(accounts: List<Account>): AccountsLayout {
             AccountImportRow(owner, provider, label)
         }
     }
-    return AccountsLayout(groups, imports, pairedHistory.groupBy({ it.first }, { it.second }))
+    val unknownHistory = groups[null]
+    val orderedGroups = if (unknownHistory == null) groups else (groups - null) + (null to unknownHistory)
+    return AccountsLayout(orderedGroups, imports, pairedHistory.groupBy({ it.first }, { it.second }))
 }
 
 internal data class AccountSetupChoice(val network: String, val accountCount: Int, val unavailable: String? = null)
