@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"math"
 	"net/http"
@@ -26,7 +27,41 @@ func NewApple() (*Apple, error) {
 	return &Apple{sdk: sdk}, nil
 }
 
-type AppleChallenge struct{ state icloud.NativeAuthState }
+type AppleChallenge struct {
+	state        icloud.NativeAuthState
+	options      []appleVerificationOption
+	selected     *appleVerificationOption
+	smsAttempted bool
+}
+
+type appleVerificationOption struct {
+	label string
+	phone *icloud.TrustedPhoneNumberID
+}
+
+const appleTrustedDeviceOption = "Use a code from a trusted Apple device"
+
+// AppleVerificationPrompt is the part of a verification challenge the sign-in form can show.
+type AppleVerificationPrompt struct {
+	Options           []string
+	TextCodeRequested bool
+}
+
+func (c *AppleChallenge) Prompt() *AppleVerificationPrompt {
+	if c == nil {
+		return nil
+	}
+	if c.AwaitingCode() {
+		return &AppleVerificationPrompt{TextCodeRequested: c.selected.phone != nil}
+	}
+	prompt := &AppleVerificationPrompt{Options: make([]string, len(c.options))}
+	for i, option := range c.options {
+		prompt.Options[i] = option.label
+	}
+	return prompt
+}
+
+func (c *AppleChallenge) AwaitingCode() bool { return c.selected != nil }
 
 // Authenticate starts the SDK's ordinary Apple sign-in without accepting terms or enrolling a
 // key. Mux holds an incomplete challenge only in the existing login session.
@@ -56,19 +91,110 @@ func (a *Apple) Authenticate(ctx context.Context, name, password string) (*Verif
 	if challenge.SecurityKeyChallenge != nil || len(challenge.SecurityKeyNames) > 0 {
 		return nil, nil, errors.New("Apple requires a security key. Open icloud.com/find in your browser to sign in with it.")
 	}
-	if !challenge.HasTrustedDevices {
-		return nil, nil, errors.New("Apple did not offer a trusted-device code. Open icloud.com/find in your browser for Apple’s other verification options.")
+	pending := &AppleChallenge{state: result.State, options: appleVerificationOptions(challenge)}
+	if len(pending.options) == 0 {
+		return nil, nil, errors.New("Apple did not offer a verification method Mux can use. Open icloud.com/find in your browser to sign in.")
 	}
-	result, err = a.sdk.UseExistingTrustedDeviceCode(ctx, icloud.NativeAuthRequest{
-		Auth: result.State.Auth, State: result.State,
+	if len(pending.options) == 1 && challenge.HasTrustedDevices {
+		if err := a.SelectVerification(ctx, pending, appleTrustedDeviceOption); err != nil {
+			return nil, nil, err
+		}
+	}
+	return nil, pending, nil
+}
+
+func appleVerificationOptions(challenge icloud.NativeAuthChallenge) []appleVerificationOption {
+	var options []appleVerificationOption
+	if challenge.HasTrustedDevices {
+		options = append(options, appleVerificationOption{label: appleTrustedDeviceOption})
+	}
+	if challenge.Mode != "" && challenge.Mode != "sms" {
+		return options
+	}
+	for i := range challenge.PhoneNumbers {
+		phone := &challenge.PhoneNumbers[i]
+		if phone.PushMode != "sms" && !(phone.PushMode == "" && challenge.Mode == "sms") {
+			continue
+		}
+		if identifier, err := json.Marshal(phone.ID); err != nil || string(identifier) == "null" || string(identifier) == `""` {
+			continue
+		}
+		label := fmt.Sprintf("Text a code to trusted phone %d", i+1)
+		digits := strings.Map(func(r rune) rune {
+			if r >= '0' && r <= '9' {
+				return r
+			}
+			return -1
+		}, phone.Number)
+		if len(digits) >= 2 {
+			label += " ending in " + digits[max(0, len(digits)-4):]
+		}
+		options = append(options, appleVerificationOption{label: label, phone: &phone.ID})
+	}
+	return options
+}
+
+func (a *Apple) SelectVerification(ctx context.Context, challenge *AppleChallenge, label string) error {
+	if challenge.AwaitingCode() {
+		return errors.New("Enter the verification code to continue.")
+	}
+	for i := range challenge.options {
+		option := &challenge.options[i]
+		if option.label != label {
+			continue
+		}
+		if err := a.selectAppleVerification(ctx, challenge, option); err != nil {
+			return err
+		}
+		challenge.selected = option
+		return nil
+	}
+	return errors.New("Choose a verification method Apple offered.")
+}
+
+func (a *Apple) selectAppleVerification(ctx context.Context, challenge *AppleChallenge, option *appleVerificationOption) error {
+	state := challenge.state
+	if option.phone == nil {
+		result, err := a.sdk.UseExistingTrustedDeviceCode(ctx, icloud.NativeAuthRequest{Auth: state.Auth, State: state})
+		if err != nil {
+			return appleFailure(err)
+		}
+		if result.State.DeliveryMethod != icloud.TwoFactorDeliveryTrustedDevice {
+			return ErrUnavailable
+		}
+		challenge.state = result.State
+		return nil
+	}
+	if challenge.smsAttempted {
+		return errors.New("A text was already requested for this sign-in. Check your messages or restart sign-in to request another code.")
+	}
+	phone, err := json.Marshal(option.phone)
+	if err != nil {
+		return ErrUnavailable
+	}
+	challenge.smsAttempted = true
+	ctx = context.WithValue(ctx, appleSMSPermissionKey{}, &appleSMSPermission{phone: phone})
+	result, err := a.sdk.RequestTwoFactorCode(ctx, icloud.RequestTwoFactorCodeRequest{
+		Auth: state.Auth, State: state, PhoneNumberID: option.phone,
 	})
 	if err != nil {
-		return nil, nil, appleFailure(err)
+		err = appleFailure(err)
+		if errors.Is(err, ErrUnavailable) {
+			return errors.New("Mux couldn’t confirm that Apple sent a text. Check your messages or restart sign-in.")
+		}
+		return err
 	}
-	return nil, &AppleChallenge{state: result.State}, nil
+	if !result.Success || !result.State.CodeRequested || result.State.DeliveryMethod != icloud.TwoFactorDeliverySMS {
+		return errors.New("Apple didn’t confirm a text request. Open icloud.com/find in your browser for other verification options.")
+	}
+	challenge.state = result.State
+	return nil
 }
 
 func (a *Apple) Verify(ctx context.Context, challenge *AppleChallenge, code string) (*Verification, error) {
+	if !challenge.AwaitingCode() {
+		return nil, errors.New("Choose a verification method before entering a code.")
+	}
 	result, err := a.sdk.VerifyTwoFactorCode(ctx, icloud.VerifyTwoFactorCodeRequest{
 		Auth: challenge.state.Auth, State: challenge.state, Code: code,
 	})
@@ -208,6 +334,12 @@ func (t appleTransport) RoundTrip(request *http.Request) (*http.Response, error)
 		strings.HasSuffix(host, ".icloud.com") || strings.HasSuffix(host, ".apple.com") || strings.HasSuffix(host, ".icloud.com.cn")
 	if u.Scheme != "https" || u.User != nil || !allowed || u.Port() != "" && u.Port() != "443" {
 		return nil, ErrUnavailable
+	}
+	if appleSMSDeliveryRequest(request) && !allowedAppleSMS(request) {
+		// The SDK treats a refused send as a pending challenge. Preserve that genuine
+		// challenge without sending anything or supplying provider credentials or success.
+		return &http.Response{Status: "403 Forbidden", StatusCode: http.StatusForbidden, Body: http.NoBody,
+			Header: http.Header{"X-Mux-Local-Policy": {"sms-delivery-requires-selection"}}, Request: request}, nil
 	}
 	ctx, cancel := context.WithTimeout(request.Context(), 25*time.Second)
 	response, err := t.base.RoundTrip(request.Clone(ctx))

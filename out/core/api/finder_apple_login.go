@@ -31,7 +31,7 @@ func (c *Core) appleFinderNetwork() *NetworkInfo {
 		info.Running = true
 		info.State = "RUNNING"
 		info.Flows = []LoginFlow{{ID: appleFinderFlow, Name: "Sign in to Apple Account",
-			Description: "Use your Apple Account and a verification code from a trusted Apple device.",
+			Description: "Sign in with your Apple Account and an Apple verification code.",
 			Recommended: true}}
 	}
 	return info
@@ -41,14 +41,14 @@ func (l *appleFinderLogin) Start(context.Context) (*bridgev2.LoginStep, error) {
 	if l.core.finderForeground() == nil {
 		return nil, errors.New("Open Mux to sign in to Apple Find My.")
 	}
-	return appleFinderStep(false, ""), nil
+	return appleFinderStep(nil, ""), nil
 }
 
 func (l *appleFinderLogin) Cancel() {}
 
 func (l *appleFinderLogin) FinderAccountID() string { return l.accountID }
 
-func appleFinderStep(code bool, problem string) *bridgev2.LoginStep {
+func appleFinderStep(prompt *finder.AppleVerificationPrompt, problem string) *bridgev2.LoginStep {
 	step := &bridgev2.LoginStep{
 		Type: bridgev2.LoginStepTypeUserInput, StepID: "most.applefindmy.account",
 		Instructions: "Sign in to Apple to connect the devices in Find My.",
@@ -57,9 +57,18 @@ func appleFinderStep(code bool, problem string) *bridgev2.LoginStep {
 			{ID: "password", Name: "Apple Account password", Type: bridgev2.LoginInputFieldTypePassword},
 		}},
 	}
-	if code {
+	if prompt != nil && len(prompt.Options) > 0 {
+		step.StepID = "most.applefindmy.method"
+		step.Instructions = "Choose how to verify your Apple Account. Choose a trusted phone and continue to ask Apple to send one text."
+		step.UserInputParams.Fields = []bridgev2.LoginInputDataField{
+			{ID: "method", Name: "Verification method", Type: bridgev2.LoginInputFieldTypeSelect, Options: prompt.Options},
+		}
+	} else if prompt != nil {
 		step.StepID = "most.applefindmy.code"
-		step.Instructions = "Get a verification code from a trusted Apple device, then enter it here."
+		step.Instructions = "If you have a six-digit code from a trusted Apple device, enter it here. Otherwise, open icloud.com/find in your browser to sign in."
+		if prompt.TextCodeRequested {
+			step.Instructions = "Apple accepted the text request. Enter the six-digit code when it arrives."
+		}
 		step.UserInputParams.Fields = []bridgev2.LoginInputDataField{
 			{ID: "code", Name: "Verification code", Type: bridgev2.LoginInputFieldTypePassword},
 		}
@@ -81,15 +90,21 @@ func (l *appleFinderLogin) SubmitUserInput(ctx context.Context, input map[string
 	defer stop()
 	var proof *finder.Verification
 	var err error
-	if l.challenge == nil {
+	switch {
+	case l.challenge == nil:
 		proof, l.challenge, err = l.source.Authenticate(request, strings.TrimSpace(input["email"]), input["password"])
 		if l.challenge != nil && err == nil {
-			return appleFinderStep(true, ""), nil
+			return appleFinderStep(l.challenge.Prompt(), ""), nil
 		}
-	} else {
+	case !l.challenge.AwaitingCode():
+		err = l.source.SelectVerification(request, l.challenge, input["method"])
+		if err == nil {
+			return appleFinderStep(l.challenge.Prompt(), ""), nil
+		}
+	default:
 		code := strings.ReplaceAll(strings.TrimSpace(input["code"]), " ", "")
 		if len(code) != 6 || strings.ContainsFunc(code, func(ch rune) bool { return ch < '0' || ch > '9' }) {
-			return appleFinderStep(true, "Enter the six-digit Apple verification code."), nil
+			return appleFinderStep(l.challenge.Prompt(), "Enter the six-digit Apple verification code."), nil
 		}
 		proof, err = l.source.Verify(request, l.challenge, code)
 	}
@@ -97,7 +112,7 @@ func (l *appleFinderLogin) SubmitUserInput(ctx context.Context, input map[string
 		if errors.Is(err, finder.ErrSignIn) && l.challenge == nil {
 			err = errors.New("Apple did not accept this sign-in. Check your account and password.")
 		}
-		return appleFinderStep(l.challenge != nil, err.Error()), nil
+		return appleFinderStep(l.challenge.Prompt(), err.Error()), nil
 	}
 	if request.Err() != nil || !l.core.appVisible() || proof == nil {
 		return nil, finder.ErrUnavailable
@@ -105,7 +120,7 @@ func (l *appleFinderLogin) SubmitUserInput(ctx context.Context, input map[string
 	if err = l.core.saveFinderVerification(request, store.AppleFindMyNetwork, l.profileID, l.reconnectID, proof); err != nil {
 		if errors.Is(err, errAppleFinderAccountMismatch) {
 			l.challenge = nil
-			return appleFinderStep(false, err.Error()), nil
+			return appleFinderStep(nil, err.Error()), nil
 		}
 		return nil, err
 	}

@@ -20,8 +20,11 @@ func (transport appleFixtureTransport) RoundTrip(req *http.Request) (*http.Respo
 
 type appleVerificationFixture struct {
 	icloud.Client
-	result     icloud.NativeAuthResult
-	challenges int
+	result       icloud.NativeAuthResult
+	challenges   int
+	smsRequests  int
+	smsPhoneID   int
+	smsConfirmed bool
 }
 
 func (f *appleVerificationFixture) Authenticate(context.Context, icloud.AuthenticateRequest) (*icloud.NativeAuthResult, error) {
@@ -40,8 +43,25 @@ func (f *appleVerificationFixture) UseExistingTrustedDeviceCode(_ context.Contex
 	return &icloud.NativeAuthResult{State: state}, nil
 }
 
+func (f *appleVerificationFixture) RequestTwoFactorCode(_ context.Context, request icloud.RequestTwoFactorCodeRequest) (*icloud.NativeAuthResult, error) {
+	f.smsRequests++
+	var err error
+	f.smsPhoneID, err = request.PhoneNumberID.AsTrustedPhoneNumberID0()
+	if err != nil {
+		return nil, err
+	}
+	state := request.State
+	state.DeliveryMethod = icloud.TwoFactorDeliverySMS
+	state.CodeRequested = f.smsConfirmed
+	return &icloud.NativeAuthResult{Success: true, State: state}, nil
+}
+
 func (f *appleVerificationFixture) VerifyTwoFactorCode(_ context.Context, request icloud.VerifyTwoFactorCodeRequest) (*icloud.NativeAuthResult, error) {
-	if request.State.DeliveryMethod != icloud.TwoFactorDeliveryTrustedDevice || request.Auth.AccountID != "fixture-owner" {
+	expected := icloud.TwoFactorDeliveryTrustedDevice
+	if f.smsConfirmed {
+		expected = icloud.TwoFactorDeliverySMS
+	}
+	if request.State.DeliveryMethod != expected || request.Auth.AccountID != "fixture-owner" {
 		return nil, errors.New("wrong fixture verification route or account")
 	}
 	state := request.State
@@ -64,12 +84,94 @@ func TestAppleFindMyModernVerificationAcceptsBothSDKFlags(t *testing.T) {
 	if err != nil || proof != nil || challenge == nil || fixture.challenges != 1 {
 		t.Fatalf("modern MFA did not return a trusted-device challenge: %v", err)
 	}
+	if !challenge.AwaitingCode() || challenge.Prompt().TextCodeRequested || fixture.smsRequests != 0 {
+		t.Fatal("trusted-device verification implied text delivery")
+	}
 	if proof, err = apple.Verify(t.Context(), challenge, "000000"); err == nil || proof != nil {
 		t.Fatal("a rejected verification code produced a session")
 	}
 	proof, err = apple.Verify(t.Context(), challenge, "123456")
 	if err != nil || proof == nil || proof.AccountID != AccountID(AppleNetwork, "fixture-owner") || len(proof.Credentials) == 0 {
 		t.Fatalf("accepted verification did not produce the exact account session: %v", err)
+	}
+}
+
+func appleSMSFixture(t *testing.T, confirmed bool) *appleVerificationFixture {
+	t.Helper()
+	phones := []icloud.TrustedPhoneNumber{
+		{Number: "+1 613 555 0101", PushMode: "sms"},
+		{Number: "+1 613 555 0102", PushMode: "sms"},
+		{Number: "+1 613 555 0103", PushMode: "voice"},
+	}
+	for i := range phones {
+		if err := phones[i].ID.FromTrustedPhoneNumberID0(i + 41); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return &appleVerificationFixture{smsConfirmed: confirmed, result: icloud.NativeAuthResult{
+		RequiresTwoFactor: true, RequiresTwoStep: true,
+		State: icloud.NativeAuthState{RequiresMFA: true, AccountName: "apple@example.com",
+			Auth:      icloud.AuthContext{AccountID: "fixture-owner", FindMyServiceURL: "https://fixture.icloud.com"},
+			Challenge: icloud.NativeAuthChallenge{PhoneNumbers: phones}},
+	}}
+}
+
+func TestAppleFindMyRequestsTextOnlyForSelectedTrustedPhone(t *testing.T) {
+	fixture := appleSMSFixture(t, true)
+	apple := &Apple{sdk: fixture}
+	proof, challenge, err := apple.Authenticate(t.Context(), "apple@example.com", "fixture-password")
+	if err != nil || proof != nil || challenge == nil || challenge.AwaitingCode() || fixture.smsRequests != 0 {
+		t.Fatalf("Apple SMS should wait for a choice: %v", err)
+	}
+	options := challenge.Prompt().Options
+	if len(options) != 2 || !strings.HasSuffix(options[0], "0101") || !strings.HasSuffix(options[1], "0102") ||
+		strings.Contains(strings.Join(options, " "), "613") {
+		t.Fatalf("unexpected masked phone options: %v", options)
+	}
+	if err := apple.SelectVerification(t.Context(), challenge, "unknown phone"); err == nil || fixture.smsRequests != 0 {
+		t.Fatal("an unoffered phone could request a code")
+	}
+	if err := apple.SelectVerification(t.Context(), challenge, options[1]); err != nil ||
+		fixture.smsRequests != 1 || fixture.smsPhoneID != 42 || !challenge.Prompt().TextCodeRequested {
+		t.Fatalf("selected phone did not request exactly one Apple SMS: %v", err)
+	}
+	if err := apple.SelectVerification(t.Context(), challenge, options[0]); err == nil || fixture.smsRequests != 1 {
+		t.Fatal("a second choice requested another SMS")
+	}
+	proof, err = apple.Verify(t.Context(), challenge, "123456")
+	if err != nil || proof == nil || proof.AccountID != AccountID(AppleNetwork, "fixture-owner") {
+		t.Fatalf("the SMS verification did not return the exact verified account: %v", err)
+	}
+}
+
+func TestAppleFindMyDoesNotConfirmOrRepeatUnconfirmedText(t *testing.T) {
+	fixture := appleSMSFixture(t, false)
+	apple := &Apple{sdk: fixture}
+	_, challenge, err := apple.Authenticate(t.Context(), "apple@example.com", "fixture-password")
+	if err != nil || challenge == nil {
+		t.Fatalf("missing Apple challenge: %v", err)
+	}
+	phone := challenge.Prompt().Options[0]
+	if err := apple.SelectVerification(t.Context(), challenge, phone); err == nil || challenge.AwaitingCode() || fixture.smsRequests != 1 {
+		t.Fatal("SMS needed explicit delivery confirmation from Apple")
+	}
+	if err := apple.SelectVerification(t.Context(), challenge, phone); err == nil || fixture.smsRequests != 1 {
+		t.Fatal("an unconfirmed SMS request was repeated")
+	}
+}
+
+func TestAppleFindMyVerificationWithoutUsableRouteDirectsToApple(t *testing.T) {
+	for _, challenge := range []icloud.NativeAuthChallenge{
+		{}, // Apple did not offer a trusted device or a text.
+		{SecurityKeyNames: []string{"Fixture key"}, HasTrustedDevices: true},
+	} {
+		fixture := appleSMSFixture(t, true)
+		fixture.result.State.Challenge = challenge
+		apple := &Apple{sdk: fixture}
+		proof, pending, err := apple.Authenticate(t.Context(), "apple@example.com", "fixture-password")
+		if err == nil || !strings.Contains(err.Error(), "icloud.com/find") || proof != nil || pending != nil || fixture.smsRequests != 0 {
+			t.Fatalf("unsupported verification should direct the user to Apple: %v", err)
+		}
 	}
 }
 

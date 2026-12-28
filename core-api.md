@@ -1032,9 +1032,11 @@ It also offers the actions the hub, person view and merge screens need:
   first-party dashboard and does not address a device. The optional `history` array lists up to
   20 earlier status changes, most recent first, without position history.
 - Apple Find My uses `login.start` with network `applefindmy` and the originating `profile_id`,
-  then ordinary user input login steps. For sign-in again, the optional `account_id` binds the
-  session to the exact existing connected account in that profile. A verified account's devices are marked with source
-  `provider`. The app can request an
+  then ordinary user input login steps. When Apple offers SMS, a method picker exposes masked
+  trusted phone choices. Submitting a phone choice requests one Apple SMS per sign-in. A trusted-device
+  choice uses an existing code. For sign-in again, the optional `account_id` binds the session
+  to the exact existing connected account in that profile. A verified account's devices are marked
+  with source `provider`. The app can request an
   immediate check with `finder.accounts.refresh` only when the account is due and visible.
   `finder.devices.play_sound` takes the exact device conversation and active profile. Core checks
   the current verified account, exact discovered device, capability and action cooldown before
