@@ -223,13 +223,13 @@ class DeviceSyncSettingsTest {
     }
 
     @Test
-    fun peerAccountAppearsInItsProvidersCategoryAndKeepsLocalSetup() {
+    fun peerAccountAppearsInItsNetworkAndKeepsLocalSetup() {
         val peer = Account("fake-account", network = MacMessagesNetwork, state = "DISCONNECTED",
             peerDeviceId = "fake-device", peerDeviceName = "My Mac")
         assertTrue(peer.isPeerOnly)
         assertEquals("From My Mac", peer.peerSourceLabel())
         assertEquals("Device disconnected", peer.peerConnectionLabel())
-        assertEquals(listOf(peer), accountsLayout(listOf(peer)).groups[AccountGroup.Chats])
+        assertEquals(listOf(peer), accountsLayout(listOf(peer)).groups[MacMessagesNetwork])
         val accounts = accountsWithNativeSetup(listOf(peer), mapOf(MacMessagesNetwork to "stopped"))
         assertTrue(accounts.any { it.id == setupAccountId(MacMessagesNetwork) && !it.isPeerOnly })
     }

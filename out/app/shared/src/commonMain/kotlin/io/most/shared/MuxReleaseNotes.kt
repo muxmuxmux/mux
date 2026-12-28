@@ -4,6 +4,7 @@ package io.most.shared
 // Dates come from the recorded package version codes at the cited revisions.
 // Archived entries have versioned build notes but no retained delivery evidence used by this catalog.
 internal val muxReleaseHistory = ReleaseHistory(listOf(
+    release("1.0.141", "2026-12-28", "Expand a network row to see all its accounts. A single account opens directly.", "Remove the Google Find Hub browser shortcut from Accounts."),
     release("1.0.140", "2026-12-27", "Expand grouped accounts and imports as needed, and see alerts on the group headings.", "Use the Search and add icon to find people or select recipients, then choose Group or Blast."),
     release("1.0.139", "2026-12-27", "See Apple Find My family devices, group verified own devices in My profile, and use available actions in device chats.", "See saved addresses, device locations and active live shares in contact maps.", "Start chats, groups and blasts from Search and add. Back restores the search and selected recipients."),
     release("1.0.138", "2026-12-27", "Request an Apple Find My verification prompt on trusted Apple devices when Apple offers it.", "See clearer Apple Find My sign-in errors and open Find My in your browser when needed.", "Open Google Find Hub through Google's account chooser in your browser."),

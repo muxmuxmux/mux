@@ -211,7 +211,7 @@ Telegram accounts.
 - People grouping sees one identity per network user, whichever account saw it, so the same
   contact writing to both accounts is one person with two conversations. Each account's own user is
   the user, like a single account's: both count as self.
-- Accounts groups saved accounts by type (see [Accounts page](#accounts-page)). Each
+- Accounts groups saved accounts by network (see [Accounts page](#accounts-page)). Each
   network's **Add account** opens its sign-in methods. Logging in a different account adds it beside
   the existing ones and never logs them out (see [safety.md](safety.md)). Logging in the same account
   again replaces this device's link to it, which the sheet says. The Meta pacing rule still
@@ -227,24 +227,23 @@ Telegram accounts.
 ## Accounts page
 
 The Accounts page (reached from Settings → Accounts, the hub's "…" menu and the channel rail's **+**)
-groups saved accounts by type, with expandable sections such as **Chats**, **Email**, **Calendar**
-and **Photos**. Only populated sections are shown. Sections start collapsed and show their row
-count. A section also indicates if any of its accounts need attention. Within each section,
-accounts are sorted by network name and then account name. Disconnected accounts stay in the
-section with their status. Each account row opens its settings, where recovery actions are
+lists saved accounts by network name. A network with multiple entries appears as one collapsed row
+with its logo and count. Expand it to see each account name and status, including disconnected
+accounts. A network row indicates if any of its accounts need attention. A single account is
+available directly in the list. Each account opens its settings, where recovery actions are
 available. Networks with no saved accounts appear in the add picker. **Global settings** opens the
 default chat history and GitHub inbox sync controls.
 
 A verified paired copy of the same provider account appears as a history source below its local
 account. The local row opens its settings. Each history source opens that device's saved history
 status and Device Sync settings. A history source with a recognized provider and no verified local
-match has its own read-only row in that provider's category. **Paired device history** lists
+match has its own read-only row under that network. **Paired device history** lists
 sources with unrecognized providers. A matching name, email address or phone contact alone cannot
 combine the rows.
 For Google Chat, Instagram and LinkedIn, a uniquely matching imported setup row can also
 list that paired history source. The setup row still shows **Needs sign-in** and the source
 still opens its read-only history status.
-Back or Close from account settings or paired history keeps the expanded sections and returns to
+Back or Close from account settings or paired history keeps the expanded networks and returns to
 the same Accounts list position. This applies to the standalone page and the Accounts section of
 wide Settings.
 
@@ -277,10 +276,7 @@ steps.
 ### Device locator accounts
 
 **Add account** includes Apple Find My. It connects the devices listed for your Apple Account.
-**Open Google Find Hub** on the Accounts page opens Google's own account chooser in the system
-browser. Select your Google account there to view and manage its devices. The sheet shows known
-Google account addresses from the active Mux profile as a reference. This browser action does not
-add an account or sync devices in Mux. See [Find devices](find-devices.md).
+See [Find devices](find-devices.md).
 
 Previously saved manual devices keep their reported status, optional map point and saved time.
 A saved point is a snapshot. The provider page is where you check the device's current location

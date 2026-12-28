@@ -82,7 +82,6 @@ fun AccountsScreen(
     var addingLocalSend by remember { mutableStateOf(false) }
     var addingKdeConnect by remember { mutableStateOf(false) }
     var addingMuxAI by remember { mutableStateOf(false) }
-    var openingGoogleFindHub by remember(profile) { mutableStateOf(false) }
     var addingPhoneSource by remember { mutableStateOf<String?>(null) }
     var importAccountId by rememberSaveable { mutableStateOf<String?>(null) }
     // Whether the core has Tracking, which is added from here rather than signed in to (tracking.md).
@@ -208,10 +207,6 @@ fun AccountsScreen(
                 SettingsRow(SettingsSection.AccountsGlobal.title, SettingsSection.AccountsGlobal.summary,
                     icon = MenuGlyphs.Settings, onClick = onGlobalSettings)
             }
-            item(key = "open-google-find-hub") {
-                SettingsRow("Open Google Find Hub", "Manage devices in your browser",
-                    icon = networkGlyph(FinderProvider.Google.network), onClick = { openingGoogleFindHub = true })
-            }
             val importsExpanded = "imports" in expandedSections
             item(key = "group:imports") {
                 AccountsDisclosure("Imports", layout.imports.size + 1, importsExpanded,
@@ -274,16 +269,19 @@ fun AccountsScreen(
             for (net in nets.filter { it.startError.isNotBlank() }) item(key = "start:${net.id}") {
                 IssueRow("${net.displayName.ifBlank { accountNetworkLabel(net.id) }} failed to start")
             }
-            for (group in AccountGroup.entries) {
-                val members = layout.groups[group] ?: continue
-                val expanded = group.name in expandedSections
-                item(key = "group:${group.name}") {
-                    AccountsDisclosure(group.title, members.size, expanded,
-                        needsAttention = members.any(::accountFailing), onToggle = { toggleSection(group.name) })
+            for ((network, members) in layout.groups) {
+                val grouped = network == null || members.size > 1
+                if (grouped) {
+                    val section = network?.let { "network:$it" } ?: "paired-history"
+                    val expanded = section in expandedSections
+                    item(key = section) {
+                        AccountsDisclosure(network?.let(::accountNetworkLabel) ?: "Paired device history", members.size, expanded,
+                            needsAttention = members.any(::accountFailing), network = network, onToggle = { toggleSection(section) })
+                    }
+                    if (!expanded) continue
                 }
-                if (!expanded) continue
                 items(members, key = { "acct:${it.id}" }) { acc ->
-                    Column {
+                    Column(Modifier.padding(start = if (grouped) 16.dp else 0.dp)) {
                         AccountListRow(acc, nativeState = nativeStates[acc.network].takeUnless { acc.isPeerOnly },
                             unavailable = unavailableSetup[acc.network].takeIf { acc.importedPlaceholder && !acc.isPeerOnly },
                             onClick = { open(acc) })
@@ -337,7 +335,6 @@ fun AccountsScreen(
     if (addingBitchat) BitchatSetupSheet(api, onDismiss = { addingBitchat = false }, onAdded = { addingBitchat = false })
     if (addingLocalSend) LocalSendSetupSheet(api, onDismiss = { addingLocalSend = false }, onAdded = { addingLocalSend = false })
     if (addingKdeConnect) KdeConnectSetupSheet(api, onDismiss = { addingKdeConnect = false }, onAdded = { addingKdeConnect = false })
-    if (openingGoogleFindHub) GoogleFindHubSheet(api, accounts, onDismiss = { openingGoogleFindHub = false })
     if (addingMuxAI) MuxAISetupSheet(api, onDismiss = { addingMuxAI = false }, onAdded = { conversationId ->
         addingMuxAI = false
         AppNavigation.request(NavRequest.Conversation(conversationId, MuxAIName))
@@ -374,7 +371,7 @@ internal fun AccountSetupPickerRow(choice: AccountSetupChoice, enabled: Boolean,
 
 @Composable
 private fun AccountsDisclosure(title: String, count: Int, expanded: Boolean, needsAttention: Boolean = false,
-    onToggle: () -> Unit) {
+    network: String? = null, onToggle: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 48.dp)
             .clickable(role = Role.Button, onClickLabel = if (expanded) "Collapse $title" else "Expand $title", onClick = onToggle)
@@ -385,6 +382,10 @@ private fun AccountsDisclosure(title: String, count: Int, expanded: Boolean, nee
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (network != null) {
+            NetworkIcon(network, 20)
+            Spacer(Modifier.width(14.dp))
+        }
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleSmall)
             if (needsAttention) Text("Needs attention", style = MaterialTheme.typography.bodySmall,

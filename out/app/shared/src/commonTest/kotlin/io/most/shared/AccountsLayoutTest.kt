@@ -72,32 +72,27 @@ class AccountsLayoutTest {
     }
 
     @Test
-    fun configuredAccountsUseNonemptyGroupsInDisplayOrder() {
+    fun configuredAccountsGroupByNetworkInDisplayOrder() {
         val accounts = listOf(
-            account("tg2", "telegram", "LOGGED_OUT", "Carol"),
+            account("discord-1", "discord", "LOGGED_OUT", "Alice"),
+            account("discord-4", "discord", name = "Drew"),
+            account("discord-3", "discord", name = "Carol"),
+            account("discord-2", "discord", name = "Bob"),
             account("gmail", "gmail").copy(kind = "email"),
             account("quick", ArrivalsNetwork).copy(kind = "files"),
-            account("tracking", TrackingNetwork).copy(kind = "tracking"),
             account("sms", PhoneSmsNetwork).copy(kind = "sms"),
-            account("tg1", "telegram", name = "Alice"),
             account("photos", GPhotosNetwork).copy(kind = "photos"),
-            account("calls", PhoneNetwork).copy(kind = "calls"),
-            account("code", "github").copy(kind = "code"),
-            account("phone-calendar", "androidcalendar").copy(kind = "calendar"),
-            account("phone-contacts", "androidcontacts").copy(kind = "contacts"),
             account("placeholder", "irc", "UNCONFIGURED"),
-        )
-        val layout = accountsLayout(accountsWithNativeSetup(accounts, mapOf("maccontacts" to "waiting", "maccalendar" to "denied")))
-        val groups = AccountGroup.entries.mapNotNull { group -> layout.groups[group]?.let { group to it.map(Account::id) } }
+        ) + (5 downTo 1).map { account("wa-$it", "whatsapp", name = "Sign-in $it") }
+        val layout = accountsLayout(accounts)
+        val groups = layout.groups.map { (network, members) -> network to members.map(Account::id) }
         assertEquals(listOf(
-            AccountGroup.Chats to listOf("sms", "tg1", "tg2"),
-            AccountGroup.Email to listOf("gmail"),
-            AccountGroup.Contacts to listOf("mac-source:maccontacts", "phone-contacts"),
-            AccountGroup.Calendar to listOf("mac-source:maccalendar", "phone-calendar"),
-            AccountGroup.Photos to listOf("photos"),
-            AccountGroup.Code to listOf("code"),
-            AccountGroup.Nearby to listOf("quick"),
-            AccountGroup.Local to listOf("calls", "tracking"),
+            "discord" to (1..4).map { "discord-$it" },
+            "gmail" to listOf("gmail"),
+            GPhotosNetwork to listOf("photos"),
+            PhoneSmsNetwork to listOf("sms"),
+            ArrivalsNetwork to listOf("quick"),
+            "whatsapp" to (1..5).map { "wa-$it" },
         ), groups)
     }
 
@@ -143,12 +138,15 @@ class AccountsLayoutTest {
             wrongImportProvider, wrongImportKind)
         val layout = accountsLayout(accounts)
 
-        assertEquals(setOf(local, different, archived, archivedMessages, differentPeer, unverifiedLinkedIn,
-            phoneMessages, archiveSummary, wrongProvider, wrongImportProvider, wrongImportKind), layout.groups[AccountGroup.Chats]?.toSet())
+        assertEquals(setOf(local, different, differentPeer, wrongImportKind), layout.groups["matrix"]?.toSet())
+        assertEquals(setOf(archived, unverifiedLinkedIn), layout.groups["linkedin"]?.toSet())
+        assertEquals(setOf(archivedMessages, phoneMessages, archiveSummary), layout.groups["gmessages"]?.toSet())
+        assertEquals(listOf(wrongProvider), layout.groups["googlechat"])
+        assertEquals(listOf(wrongImportProvider), layout.groups["instagram"])
         assertEquals(setOf(android, tablet), layout.pairedHistoryByAccount[local.id]?.toSet())
         assertEquals(listOf(importedLinkedIn), layout.pairedHistoryByAccount[archived.id])
         assertEquals(setOf(local.id, archived.id), layout.pairedHistoryByAccount.keys)
-        assertEquals(listOf(unknownProvider), layout.groups[AccountGroup.PairedHistory])
+        assertEquals(listOf(unknownProvider), layout.groups[null])
         assertEquals(layout, accountsLayout(accounts.reversed()))
     }
 
