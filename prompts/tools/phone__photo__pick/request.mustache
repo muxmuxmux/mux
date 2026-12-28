@@ -1,0 +1,22 @@
+{
+  "description": "Opens the system photo picker for still images. The user sees the picked photos and chooses whether to send them, downscaled and without metadata, to this session's model; otherwise only the count is returned.",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "kind": {
+        "type": "string",
+        "enum": [
+          "image"
+        ],
+        "default": "image"
+      },
+      "maxItems": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 3,
+        "default": 1
+      }
+    },
+    "additionalProperties": false
+  }
+}
