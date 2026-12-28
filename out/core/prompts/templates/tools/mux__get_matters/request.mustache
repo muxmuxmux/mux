@@ -1,0 +1,26 @@
+{
+  "description": "Open Matters by exact ID for the current revision, state, and authorized connections. Open one Matter at a time to also read bounded recent history and saved trigger details.",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "profile_id": {
+        "type": "string"
+      },
+      "ids": {
+        "type": "array",
+        "items": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "minItems": 1,
+        "maxItems": 8,
+        "uniqueItems": true
+      }
+    },
+    "required": [
+      "profile_id",
+      "ids"
+    ],
+    "additionalProperties": false
+  }
+}
