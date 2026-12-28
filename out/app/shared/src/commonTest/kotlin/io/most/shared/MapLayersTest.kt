@@ -2,6 +2,7 @@ package io.most.shared
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 // The Map's layers (graph.md "Layers"): lighting, order, preferences and exact pins.
@@ -10,7 +11,7 @@ class MapLayersTest {
     fun peopleAlwaysAbovePhotos() {
         assertTrue(MapLayerOrder.indexOf(MapLayer.People) > MapLayerOrder.indexOf(MapLayer.Photos))
         assertTrue(MapLayerOrder.indexOf(MapLayer.Photos) > MapLayerOrder.indexOf(MapLayer.Tiles))
-        assertEquals(MapLayer.Live, MapLayerOrder.last())
+        assertEquals(MapLayer.People, MapLayerOrder.last())
         assertEquals(MapLayer.entries.toSet(), MapLayerOrder.toSet())
     }
 
@@ -36,6 +37,26 @@ class MapLayersTest {
     @Test
     fun peopleAndLiveHaveNoSwitch() {
         // Every layer is always drawn; only Photos can be empty (its list is empty while off).
-        assertEquals(listOf(MapLayer.Tiles, MapLayer.Photos, MapLayer.People, MapLayer.Live), MapLayerOrder)
+        assertEquals(listOf(MapLayer.Tiles, MapLayer.Photos, MapLayer.People), MapLayerOrder)
+    }
+
+    @Test
+    fun theSameContactMarkerUsesOnePresenceLabelForEitherSignal() {
+        val person = GraphMapPerson(1, "Alice")
+        assertNull(person.mapPresenceLabel(false))
+        assertEquals("Online", person.mapPresenceLabel(true))
+        assertEquals("Live location", person.copy(observationLive = true).mapPresenceLabel(false))
+        assertEquals("Live location", person.copy(liveShare = true).mapPresenceLabel(true))
+    }
+
+    @Test
+    fun storyRingsOnlyRepresentScopedActivePersonalStories() {
+        val viewed = GraphStoryPerson(GraphPerson(id = 1), preview = GraphStoryPreview(key = "seen", expires = 200))
+        val unseen = viewed.copy(person = GraphPerson(id = 2), unseenTs = 10)
+        val expired = viewed.copy(person = GraphPerson(id = 3), preview = viewed.preview.copy(expires = 100))
+        val group = viewed.copy(person = GraphPerson(id = 4), groupId = 5)
+        val status = viewed.copy(person = GraphPerson(id = 6), preview = viewed.preview.copy(status = true))
+        assertEquals(mapOf(1L to false, 2L to true), activeMapStoryRings(listOf(viewed, unseen, expired, group, status), 100))
+        assertTrue(activeMapStoryRings(listOf(viewed, unseen), 200).isEmpty())
     }
 }

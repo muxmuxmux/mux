@@ -29,7 +29,8 @@ internal data class MuxAIMapViewport(val latitude: Double, val longitude: Double
 
 internal class MuxAIMapImage(val viewport: MuxAIMapViewport, val png: ByteArray)
 
-internal fun mapAIViewport(camera: GeoCamera, devicePositionVisible: Boolean) = MuxAIMapViewport(
+internal fun mapAIViewport(camera: GeoCamera, devicePositionVisible: Boolean,
+    protectedViewport: Boolean = false): MuxAIMapViewport? = if (protectedViewport) null else MuxAIMapViewport(
     if (devicePositionVisible) round(camera.lat * 100) / 100 else camera.lat,
     if (devicePositionVisible) round(camera.lng * 100) / 100 else camera.lng,
     camera.zoom,
@@ -79,8 +80,8 @@ internal fun rememberMuxAIMapCapture(layer: GraphicsLayer, enabled: Boolean): Mu
     return source
 }
 
-internal fun Modifier.muxAIMapFrame(capture: MuxAIMapCapture?, viewport: MuxAIMapViewport): Modifier =
-    if (capture == null) this else drawWithContent {
+internal fun Modifier.muxAIMapFrame(capture: MuxAIMapCapture?, viewport: MuxAIMapViewport?): Modifier =
+    if (capture == null || viewport == null) this else drawWithContent {
         drawContent()
         capture.drawn = viewport
     }

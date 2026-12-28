@@ -37,7 +37,7 @@ internal fun DrawScope.drawMapAnchor(start: Offset, anchor: Offset, density: Flo
 
 internal fun DrawScope.drawMapPerson(marker: PlacedMapPerson, at: Offset, face: Float, picture: ImageBitmap?,
     initials: MutableMap<String, TextLayoutResult>, density: Density, measurer: TextMeasurer, accent: Color,
-    onSurface: Color, opacity: Float = 1f) {
+    onSurface: Color, surface: Color, opacity: Float = 1f, presence: Boolean = false, storyUnseen: Boolean? = null) {
     val d = density.density
     val radius = face / 2f
     val baseStyle = faceStyle(marker.person.tier)
@@ -69,10 +69,12 @@ internal fun DrawScope.drawMapPerson(marker: PlacedMapPerson, at: Offset, face: 
         }
         drawText(text, topLeft = Offset(at.x - text.size.width / 2f, at.y - text.size.height / 2f), alpha = style.alpha)
     }
-    if (marker.person.observationLive) {
-        val dot = at + Offset(radius * .72f, -radius * .72f)
-        drawCircle(Color.White.copy(alpha = opacity), 4f * d, dot)
-        drawCircle(LiveGreen.copy(alpha = opacity), 3f * d, dot)
+    if (storyUnseen != null) drawContactStoryRing(at, radius + 1.5f * d, storyUnseen, opacity)
+    if (presence) {
+        val dot = at + Offset(-radius * .72f, radius * .72f)
+        val outer = (face * .14f).coerceIn(3.5f * d, 7f * d)
+        drawCircle(surface.copy(alpha = opacity), outer, dot)
+        drawCircle(OnlineGreen.copy(alpha = opacity), outer - 1.5f * d, dot)
     }
 }
 

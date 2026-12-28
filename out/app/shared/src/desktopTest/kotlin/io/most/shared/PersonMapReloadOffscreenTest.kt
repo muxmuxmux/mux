@@ -23,6 +23,7 @@ import kotlinx.serialization.json.put
 import org.jetbrains.skia.Surface
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** The profile's map preview reads the core once for the changes that arrive together. */
@@ -32,6 +33,7 @@ class PersonMapReloadOffscreenTest {
     fun changesDuringAReadOrInTheBackgroundShareTheNextOne() = runTest {
         val events = MutableSharedFlow<JsonObject>(extraBufferCapacity = 16)
         var reads = 0
+        var failRead = 0
         var gate: CompletableDeferred<Unit>? = CompletableDeferred()
         val api = Api(object : CoreClient {
             override val events = events
@@ -39,10 +41,11 @@ class PersonMapReloadOffscreenTest {
                 assertEquals("graph.map.person", method)
                 val read = ++reads
                 gate?.await()
+                if (read == failRead) error("Fixture read denied")
                 return MostJson.encodeToJsonElement(PersonMapFocus(1, name = "Alice $read"))
             }
         })
-        var shown: PersonMapFocus? = null
+        var shown = ProfileMapRead()
         fun changes() = repeat(5) { assertTrue(events.tryEmit(buildJsonObject { put("type", "graph.changed") })) }
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {
@@ -57,6 +60,7 @@ class PersonMapReloadOffscreenTest {
                     }
                     render()
                     assertEquals(1, reads)
+                    assertTrue(shown.loading)
                     changes()
                     render()
                     assertEquals(1, reads)
@@ -64,7 +68,8 @@ class PersonMapReloadOffscreenTest {
                     gate = null
                     render()
                     assertEquals(2, reads)
-                    assertEquals("Alice 2", shown?.name)
+                    assertEquals("Alice 2", shown.focus?.name)
+                    assertTrue(!shown.loading && !shown.failed)
 
                     AppForeground.set(false)
                     changes()
@@ -73,7 +78,24 @@ class PersonMapReloadOffscreenTest {
                     AppForeground.set(true)
                     render()
                     assertEquals(3, reads)
-                    assertEquals("Alice 3", shown?.name)
+                    assertEquals("Alice 3", shown.focus?.name)
+
+                    gate = CompletableDeferred()
+                    changes()
+                    render()
+                    assertEquals(4, reads)
+                    assertEquals("Alice 3", shown.focus?.name)
+                    assertTrue(events.tryEmit(buildJsonObject { put("type", "profiles.changed") }))
+                    render()
+                    assertNull(shown.focus)
+                    assertTrue(shown.loading)
+                    failRead = 5
+                    gate?.complete(Unit)
+                    gate = null
+                    render()
+                    assertEquals(5, reads)
+                    assertNull(shown.focus)
+                    assertTrue(shown.failed)
                 }
             } finally { scene.close() }
         } finally {

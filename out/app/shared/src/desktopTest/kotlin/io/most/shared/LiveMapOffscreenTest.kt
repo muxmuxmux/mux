@@ -1,7 +1,6 @@
 package io.most.shared
 
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.ui.Modifier
+import androidx.compose.material3.Text
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.test.advanceTimeBy
@@ -19,7 +18,7 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalCoroutinesApi::class)
 class LiveMapOffscreenTest {
     @Test
-    fun stoppedSharesLoseTheAccessibleLiveMarker() = runTest {
+    fun stoppedSharesLeaveTheContactMapMarkers() = runTest {
         val changes = MutableSharedFlow<JsonObject>(extraBufferCapacity = 1)
         val now = nowMillis()
         var shares = listOf(LivePosition(personId = 1, name = "Alice", lat = 45.4, lng = -75.7,
@@ -33,14 +32,16 @@ class LiveMapOffscreenTest {
             }
         })
         buttonScene({
-            LiveRingsOverlay(api, rememberLivePositions(api).positions, GeoCamera(45.4, -75.7, 13), {}, Modifier.fillMaxSize())
+            liveContactMarkers(rememberLivePositions(api).positions).values.forEach { marker ->
+                Text("${marker.name} · ${marker.mapPresenceLabel(online = false)}")
+            }
         }) {
-            assertTrue(shows("Alice · Live"))
+            assertTrue(shows("Alice · Live location"))
             shares = emptyList()
             assertTrue(changes.tryEmit(buildJsonObject { put("type", "item.changed") }))
             advanceTimeBy(2_100)
             frame()
-            assertFalse(shows("Alice · Live"))
+            assertFalse(shows("Alice · Live location"))
         }
     }
 }

@@ -726,7 +726,9 @@ A world map of where people live.
   you pan or zoom, background results leave the camera where you put it. A failed read retries
   after 1, 2 and 4 seconds while the map is open.
   A visibility change during a read restarts marker paging from the first page. A one-shot
-  Map overview or people search retries directly against the updated visibility.
+  Map overview or people search retries directly against the updated visibility. A change in
+  profile access clears previously loaded activities, focused places, live shares and Find device
+  positions in the Map and contact preview. A failed read leaves those results cleared.
 - **Tiles fill in while loading.** While a tile of the current level loads, the nearest wider
   level's tile that is already loaded stands in, scaled up to cover it; when zooming out, the
   closer level's four tiles stand in, scaled down. A visible tile that fails retries after 1, 2
@@ -903,13 +905,16 @@ the source. The candidates are then combined into one place per person with one 
 markers, live positions, and person search results. For Find device observations, it keeps only
 devices verified in My profile. The Photos layer
 remains a separate choice.
-**Upcoming and recent** is the default activity view. **Past** shows older activities, with more
-available as the user loads older results. Both filters preserve the map’s position and zoom.
+One circular **Map filters** button opens the choices for Photos, Guesses, Mine only and the
+activity period. **Upcoming and recent** is the default activity view. Choosing **Past** starts
+loading all eligible older results in pages. Results appear as they arrive. Leaving the map or
+changing the filter cancels the pending read. Both periods preserve the map’s position and zoom.
 See [Tracking on the Map](tracking.md#on-the-map) for ownership and the time windows.
 
 Tracking pins distinguish parcels, flights, rides and stays. Tapping a pin opens the Map’s detail
 pane with the activity’s date, its available points and its source. Pins that are close together
-offer each activity in that pane. When the two resolved endpoints differ, the map connects them
+keep their type icon, or a place icon for mixed types, and offer each activity in that pane. When
+the two resolved endpoints differ, the map connects them
 with a direct line. The line marks the endpoints, while the map offers the source conversation for
 the underlying itinerary or update. Shared map pictures omit these activities.
 
@@ -921,7 +926,7 @@ The Map shows **people** (where they live), **photos** (see
 context, so the layers merge instead of piling up.
 
 - **People and live locations always show**; they have no switch.
-- **Photos** is an icon toggle in the floating layer controls. Opening the Map
+- **Photos** is a toggle in the floating Map filters. Opening the Map
   from a profile's places, or from a photo's Show on map, shows Photos for that visit without
   changing the remembered choice.
 - **Device locations** appear as the ordinary pins of their contacts on the People layer. They use
@@ -933,7 +938,7 @@ context, so the layers merge instead of piling up.
   are omitted in Incognito and shared map images. **Show on map** in a device chat centers its
   latest available point. The Map explains if it cannot show that point.
 - **Loading photos.** Turning Photos on or changing its person filter shows its
-  progress at once: a progress ring around Photos and a thin progress line along the top of the map,
+  progress at once: a progress ring around Map filters and a thin progress line along the top of the map,
   until the first photos are drawn. A failed read retries after 1, 2 and 4 seconds for the current
   view. Photos already shown for the same person stay visible during a refresh.
   If a first read still fails, "Couldn't load photos" appears for a few seconds.
@@ -945,7 +950,7 @@ context, so the layers merge instead of piling up.
 - **Photo history.** The Map shows photos from all time. When opened for a person, **Photos
   with Alice ✕** at the top left shows that filter while Photos is on. Tapping it shows photos
   for everyone.
-- **Drawing order**, bottom to top: tiles, photos, people, live rings, then the controls.
+- **Drawing order**, bottom to top: tiles, photos, people, then the controls.
 - **Photo stacks.** Photos stay in their own layer, including at a place shared with people.
   Each stack shows up to three available thumbnails and a count. Tapping it opens the photos,
   each with its existing viewer action. Thumbnails enlarge gently with zoom.
@@ -957,9 +962,12 @@ context, so the layers merge instead of piling up.
     hairline edge in the surface colour and a subtle shadow;
   - **a likely place** (see [Where people live](#where-people-live)): a dashed ring around the
     face; **a guess**: the face slightly faded inside a wide, soft halo;
-  - **a live location**: a pulsing ring (see location-sharing.md).
-- A shared picture of the Map shows people only, each at their city: never photos, live rings or
-  exact homes, so a picture never says where someone lives.
+  - **online or live location**: one small green presence dot on the ordinary avatar marker, while
+    the person is online or the marker shows a current live location;
+  - **a story**: the contact’s usual colorful story ring while an active story is visible in the
+    current profile. The ring can appear with the green dot.
+- A shared picture of the Map shows people only, each at their city. It omits photos, live
+  positions, presence dots, story rings and exact homes.
 
 ### Exact addresses
 
@@ -1349,7 +1357,9 @@ The Graph page and the Map each have **Share**. It opens a **framing mode** over
   its shorter side, between 32 and 160 pixels), with no box behind them; a soft shadow keeps them
   readable on any picture. There is no other footer. A shared Map picture also carries the small
   "© OpenStreetMap contributors" attribution at its bottom left, as the tile licence asks. While
-  framing the Map, people are drawn at their city and photos, live rings and exact homes are hidden
+  framing the Map, people are drawn at their city and photos, live locations, presence dots,
+  story rings and exact homes are hidden. If a live share or a Find device positioned the current
+  camera, the share frame starts with the world view
   (see [Layers](#layers)).
 - Nothing is uploaded by `mux`; what the user shares it with is up to them.
 

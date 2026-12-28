@@ -33,6 +33,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -66,10 +68,17 @@ internal fun rememberFinderDevices(
     if (!enabled) return FinderDevicesState()
     val foreground by AppForeground.visible.collectAsState()
     val active = LocalScreenActive.current && foreground
-    var state by remember(api, personId, profileId, conversationId, withMapContact) { mutableStateOf(FinderDevicesState(loading = true)) }
-    LaunchedEffect(api, personId, profileId, conversationId, withMapContact, active, retry) {
+    val access = rememberMapLocationAccess(api, enabled = withMapContact)
+    val revision = access.value
+    var state by remember(api, personId, profileId, conversationId, withMapContact, revision) {
+        mutableStateOf(FinderDevicesState(loading = true))
+    }
+    LaunchedEffect(api, personId, profileId, conversationId, withMapContact, active, retry, revision) {
         if (!active) return@LaunchedEffect
-        api.client.refreshOnEvents(JsonObject::isFinderDeviceEvent) {
+        api.client.refreshOnEvents(changed = { event ->
+            (!withMapContact || event.type() != "profiles.changed") && event.isFinderDeviceEvent()
+        }) {
+            if (access.value != revision) return@refreshOnEvents
             if (state.devices.isEmpty()) state = FinderDevicesState(loading = true)
             try {
                 val devices = if (conversationId == null) {
@@ -85,6 +94,8 @@ internal fun rememberFinderDevices(
                         if (withMapContact) put("with_map_contact", true)
                     }))
                 }
+                currentCoroutineContext().ensureActive()
+                if (access.value != revision) return@refreshOnEvents
                 state = FinderDevicesState(devices.filter {
                     (personId == null || it.personId == personId) &&
                         (conversationId == null || it.conversationId == conversationId) &&
@@ -92,7 +103,7 @@ internal fun rememberFinderDevices(
                 })
             } catch (e: Exception) {
                 e.rethrowCancellation()
-                state = FinderDevicesState(failed = true)
+                if (access.value == revision) state = FinderDevicesState(failed = true)
             }
         }
     }

@@ -3,6 +3,7 @@ package tracking
 import (
 	"net/url"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 )
@@ -15,21 +16,22 @@ var (
 	amazonOrderRe = regexp.MustCompile(`\b(\d{3}-\d{7}-\d{7})\b`)
 	// subjectOrderRe is a known shop's subject naming its order bare: "Your order 1180012345 is
 	// confirmed!", "Your Example.ca order 1180012345 has shipped!".
-	subjectOrderRe = regexp.MustCompile(`(?i)\border\s+#?\s?(\d{6,14})\b`)
-	orderNumRe     = regexp.MustCompile(`(?i)\border\s*(?:#|number|no\.?|num\.?|id)\s*[:#]?\s*([A-Z0-9][A-Z0-9-]{4,19})\b`)
-	quotedItemRe   = regexp.MustCompile(`(?i)^(?:shipped|delivered|ordered|out for delivery|arriving[^:]*|delivery update|now arriving[^:]*):\s*[“"]([^”"]{2,})[”"]?(?:\s+and\s+(\d+)\s+more\s+items?)?`)
-	itemLineRe     = regexp.MustCompile(`(?im)^\s*(?:item|ordered|product)\s*:\s*(.{3,80})$`)
-	pnrRe          = regexp.MustCompile(`(?i:\b(?:booking\s+(?:reference|ref\.?|code|number)|confirmation\s+(?:code|number|#)|record\s+locator|reservation\s+(?:code|number)|pnr|airline\s+confirmation)(?:\s+(?:is|number|code))?)\s*[:#-]?\s*([A-Z0-9]{6})\b`)
-	seatRe         = regexp.MustCompile(`(?i)\bseats?\s*:?\s*(\d{1,2}[A-K])\b`)
-	terminalRe     = regexp.MustCompile(`(?i)\bterminal\s*:?\s*([0-9A-Z]{1,3})\b`)
-	gateRe         = regexp.MustCompile(`(?i)\bgate\s*:?\s*([A-Z]?\d{1,3}[A-Z]?)\b`)
-	passengerRe    = regexp.MustCompile(`(?im)^\s*(?:passenger|traveller|traveler)(?:\s+name)?s?\s*:\s*([A-Za-z][A-Za-z .,'\-]{2,60})$`)
-	baggageRe      = regexp.MustCompile(`(?i)\b(\d\s+(?:checked\s+)?bags?(?:\s+checked)?|(?:baggage|bags?)\s*:\s*[^\n]{2,40})`)
-	routeRe        = regexp.MustCompile(`\b([A-Z]{3})\s*(?:→|->|–|-|—|to|>)\s*([A-Z]{3})\b`)
-	parenCodeRe    = regexp.MustCompile(`\(([A-Z]{3})\)`)
-	referenceRe    = regexp.MustCompile(`(?i)\breference\s*(?:number|no\.?|#)?\s*(?:\(s\))?\s*[:#]?\s*#?([A-Z0-9][A-Z0-9-]{3,29})\b`)
-	shipperRe      = regexp.MustCompile(`(?im)^\s*(?:shipper|shipped by|shipped from|sender|from)\s*:?\s*\n?\s*([^\n:]{2,60})$`)
-	arrivingRe     = regexp.MustCompile(`(?i)\b(?:arriving|arrives|estimated delivery(?: date)?|expected delivery(?: date)?|delivery estimate|delivery by|guaranteed delivery)\s*:?\s*(?:on\s+|by\s+)?(today|tomorrow|[^\n.]{3,40})`)
+	subjectOrderRe   = regexp.MustCompile(`(?i)\border\s+#?\s?(\d{6,14})\b`)
+	orderNumRe       = regexp.MustCompile(`(?i)\border\s*(?:#|number|no\.?|num\.?|id)\s*[:#]?\s*([A-Z0-9][A-Z0-9-]{4,19})\b`)
+	quotedItemRe     = regexp.MustCompile(`(?i)^(?:shipped|delivered|ordered|out for delivery|arriving[^:]*|delivery update|now arriving[^:]*):\s*[“"]([^”"]{2,})[”"]?(?:\s+and\s+(\d+)\s+more\s+items?)?`)
+	itemLineRe       = regexp.MustCompile(`(?im)^\s*(?:item|ordered|product)\s*:\s*(.{3,80})$`)
+	pnrRe            = regexp.MustCompile(`(?i:\b(?:booking\s+(?:reference|ref\.?|code|number)|confirmation\s+(?:code|number|#)|record\s+locator|reservation\s+(?:code|number)|pnr|airline\s+confirmation)(?:\s+(?:is|number|code))?)\s*[:#-]?\s*([A-Z0-9]{6})\b`)
+	seatRe           = regexp.MustCompile(`(?i)\bseats?\s*:?\s*(\d{1,2}[A-K])\b`)
+	terminalRe       = regexp.MustCompile(`(?i)\bterminal\s*:?\s*([0-9A-Z]{1,3})\b`)
+	gateRe           = regexp.MustCompile(`(?i)\bgate\s*:?\s*([A-Z]?\d{1,3}[A-Z]?)\b`)
+	passengerRe      = regexp.MustCompile(`(?im)^\s*(?:passenger|traveller|traveler)(?:\s+name)?s?\s*:\s*([A-Za-z][A-Za-z .,'\-]{2,60})$`)
+	baggageRe        = regexp.MustCompile(`(?i)\b(\d\s+(?:checked\s+)?bags?(?:\s+checked)?|(?:baggage|bags?)\s*:\s*[^\n]{2,40})`)
+	routeRe          = regexp.MustCompile(`\b([A-Z]{3})\s*(?:→|->|–|-|—|to|>)\s*([A-Z]{3})\b`)
+	parenCodeRe      = regexp.MustCompile(`\(([A-Z]{3})\)`)
+	flightEndpointRe = regexp.MustCompile(`(?im)^[\t ]*(departure airport|arrival airport|origin|destination|from|to)[\t ]*:[\t ]*([^\r\n]{3,160})$`)
+	referenceRe      = regexp.MustCompile(`(?i)\breference\s*(?:number|no\.?|#)?\s*(?:\(s\))?\s*[:#]?\s*#?([A-Z0-9][A-Z0-9-]{3,29})\b`)
+	shipperRe        = regexp.MustCompile(`(?im)^\s*(?:shipper|shipped by|shipped from|sender|from)\s*:?\s*\n?\s*([^\n:]{2,60})$`)
+	arrivingRe       = regexp.MustCompile(`(?i)\b(?:arriving|arrives|estimated delivery(?: date)?|expected delivery(?: date)?|delivery estimate|delivery by|guaranteed delivery)\s*:?\s*(?:on\s+|by\s+)?(today|tomorrow|[^\n.]{3,40})`)
 )
 
 // stageOfText reads the delivery stage a piece of text states; "" when none.
@@ -240,6 +242,11 @@ func expectedDay(s string, in *Input) int64 {
 	return 0
 }
 
+type flightHit struct {
+	code, num string
+	pos, end  int
+}
+
 // flightRules finds flights in a message without markup.
 func flightRules(in *Input) []Finding {
 	text := in.Subject + "\n" + in.Text
@@ -255,11 +262,7 @@ func flightRules(in *Input) []Finding {
 	lower := strings.ToLower(text)
 	flightWord := flightWordNear(text)
 	var out []Finding
-	type hit struct {
-		code, num string
-		pos, end  int
-	}
-	var hits []hit
+	var hits []flightHit
 	for _, a := range Airlines {
 		// The airline's code and number, or "Flight 856" in the airline's own message.
 		re := airlineNumRes[a.Code]
@@ -278,24 +281,43 @@ func flightRules(in *Input) []Finding {
 			if num == "" {
 				continue
 			}
-			hits = append(hits, hit{a.Code, num, m[0], m[1]})
+			hits = append(hits, flightHit{a.Code, num, m[0], m[1]})
 		}
 		// "WestJet 655", "Air Canada flight 856", as agencies write them.
 		for _, m := range airlineNameNumRes[a.Code].FindAllStringSubmatchIndex(text, -1) {
 			// "Air Canada 2026" in a footer is a year, not a flight.
 			if num := strings.TrimLeft(text[m[2]:m[3]], "0"); num != "" && !(len(num) == 4 && (num[:2] == "19" || num[:2] == "20")) {
-				hits = append(hits, hit{a.Code, num, m[0], m[1]})
+				hits = append(hits, flightHit{a.Code, num, m[0], m[1]})
 			}
 		}
 		if senderAirline != nil && senderAirline.Code == a.Code {
 			for _, m := range flightWordNumRe.FindAllStringSubmatchIndex(text, -1) {
-				hits = append(hits, hit{a.Code, strings.TrimLeft(text[m[2]:m[3]], "0"), m[0], m[1]})
+				if num := strings.TrimLeft(text[m[2]:m[3]], "0"); num != "" {
+					hits = append(hits, flightHit{a.Code, num, m[0], m[1]})
+				}
 			}
 		}
 	}
 	if len(hits) == 0 {
 		return nil
 	}
+	sort.SliceStable(hits, func(i, j int) bool {
+		if hits[i].pos != hits[j].pos {
+			return hits[i].pos < hits[j].pos
+		}
+		return hits[i].end > hits[j].end
+	})
+	distinctHits := hits[:0]
+	for _, h := range hits {
+		if len(distinctHits) > 0 {
+			prev := distinctHits[len(distinctHits)-1]
+			if prev.code == h.code && prev.num == h.num && h.pos < prev.end {
+				continue
+			}
+		}
+		distinctHits = append(distinctHits, h)
+	}
+	hits = distinctHits
 	// One finding per distinct flight number and date.
 	pnr := ""
 	if m := pnrRe.FindStringSubmatch(text); m != nil && hasLetter(m[1]) {
@@ -303,14 +325,14 @@ func flightRules(in *Input) []Finding {
 	}
 	dates := findDates(text, in.TS)
 	clocks := findClocks(text)
-	seen := map[string]bool{}
-	for _, h := range hits {
-		f := Finding{Method: MethodRules}
-		f.Kind = KindFlight
-		f.Airline, f.Number = h.code, h.num
-		if a := AirlineByCode(h.code); a != nil {
-			f.AirlineName = a.Name
-		}
+	type leg struct {
+		date   *dateHit
+		headed bool
+		key    string
+	}
+	legs := make([]leg, len(hits))
+	routes := make(map[string]flightAirportEvidence)
+	for i, h := range hits {
 		date, headed := segmentDate(dates, clocks, nil, h.pos, h.end)
 		if date == nil {
 			// A check-in or change notice often names the date only in its subject.
@@ -318,30 +340,33 @@ func flightRules(in *Input) []Finding {
 				date = &dateHit{pos: -1, end: -1, date: sd[0].date}
 			}
 		}
-		// Airports: a route near the number, else codes in parentheses after it, else, in a
-		// segment headed by its date, the airport codes between the date and the number.
-		seg := window(text, h.pos, h.end, 300)
-		if m := routeRe.FindStringSubmatch(seg); m != nil && knownAirport(m[1]) && knownAirport(m[2]) {
-			f.From.Code, f.To.Code = m[1], m[2]
-		} else {
-			var codes []string
-			for _, m := range parenCodeRe.FindAllStringSubmatch(text[h.pos:min(len(text), h.end+400)], -1) {
-				if knownAirport(m[1]) {
-					codes = append(codes, m[1])
-				}
-			}
-			if len(codes) < 2 && headed {
-				codes = codes[:0]
-				for _, m := range bareCodeRe.FindAllString(text[date.end:h.pos], -1) {
-					if knownAirport(m) && (len(codes) == 0 || codes[len(codes)-1] != m) {
-						codes = append(codes, m)
-					}
-				}
-			}
-			if len(codes) >= 2 {
-				f.From.Code, f.To.Code = codes[0], codes[1]
-			}
+		key := h.code + h.num + "/"
+		if date != nil {
+			key += date.date.Format("2006-01-02")
 		}
+		legs[i] = leg{date, headed, key}
+		route, dateHeaded := flightRouteSection(text, hits, i, dates, clocks, date, headed)
+		evidence := routes[key]
+		evidence.merge(flightAirports(route, dateHeaded))
+		routes[key] = evidence
+	}
+	seen := map[string]bool{}
+	for i, h := range hits {
+		leg := legs[i]
+		if seen[leg.key] {
+			continue
+		}
+		seen[leg.key] = true
+		f := Finding{Method: MethodRules}
+		f.Kind = KindFlight
+		f.Airline, f.Number = h.code, h.num
+		if a := AirlineByCode(h.code); a != nil {
+			f.AirlineName = a.Name
+		}
+		date, headed := leg.date, leg.headed
+		seg := window(text, h.pos, h.end, 300)
+		route := routes[leg.key]
+		f.From.Code, f.To.Code = route.origin.code, route.destination.code
 		if date != nil {
 			f.Date = date.date.Format("2006-01-02")
 			// Times after the date: departure, then arrival.
@@ -373,11 +398,6 @@ func flightRules(in *Input) []Finding {
 			}
 		}
 		f.PNR = pnr
-		k := f.Airline + f.Number + f.Date
-		if seen[k] {
-			continue
-		}
-		seen[k] = true
 		if m := seatRe.FindStringSubmatch(text); m != nil {
 			f.Seats = []string{strings.ToUpper(m[1])}
 		}
@@ -414,6 +434,119 @@ func flightRules(in *Input) []Finding {
 }
 
 var bareCodeRe = regexp.MustCompile(`\b[A-Z]{3}\b`)
+
+func flightRouteSection(text string, hits []flightHit, i int, dates []dateHit, clocks []clockHit, date *dateHit, headed bool) (string, bool) {
+	h := hits[i]
+	lineStart := func(at int) int { return strings.LastIndexByte(text[:at], '\n') + 1 }
+	start := lineStart(h.pos)
+	if i > 0 && lineStart(hits[i-1].pos) == start || i+1 < len(hits) && lineStart(hits[i+1].pos) == start {
+		return "", false
+	}
+	if headed && (i == 0 || hits[i-1].end <= date.end) {
+		return text[date.end:h.end], true
+	}
+	if len(hits) == 1 {
+		start = max(0, h.pos-300)
+	}
+	end := min(len(text), h.end+400)
+	if i+1 < len(hits) {
+		next := hits[i+1]
+		end = min(end, lineStart(next.pos))
+		if d, before := segmentDate(dates, clocks, nil, next.pos, next.end); before && d.pos >= h.end {
+			end = min(end, d.pos)
+		}
+		if end > h.end {
+			if boundary := strings.Index(text[h.end:end], "\n\n"); boundary >= 0 {
+				end = h.end + boundary
+			}
+		}
+	}
+	return text[start:end], false
+}
+
+type flightAirportRole struct {
+	code      string
+	ambiguous bool
+}
+
+func (role *flightAirportRole) merge(other flightAirportRole) {
+	if role.ambiguous || other.ambiguous || role.code != "" && other.code != "" && role.code != other.code {
+		*role = flightAirportRole{ambiguous: true}
+	} else if other.code != "" {
+		role.code = other.code
+	}
+}
+
+type flightAirportEvidence struct {
+	origin, destination flightAirportRole
+}
+
+func (route *flightAirportEvidence) merge(other flightAirportEvidence) {
+	route.origin.merge(other.origin)
+	route.destination.merge(other.destination)
+}
+
+func flightAirports(section string, headed bool) (route flightAirportEvidence) {
+	// The larger bundled Map table also recognizes explicitly stated airports whose time
+	// zone is unavailable. Bare codes use the narrower table to avoid ordinary prose.
+	explicit := func(code string) bool {
+		_, ok := AirportMapPoint(code)
+		return knownAirport(code) || ok
+	}
+	var labeled bool
+	for _, m := range flightEndpointRe.FindAllStringSubmatch(section, -1) {
+		labeled = true
+		var airport flightAirportRole
+		for _, code := range bareCodeRe.FindAllString(m[2], -1) {
+			if explicit(code) {
+				airport.merge(flightAirportRole{code: code})
+			}
+		}
+		switch strings.ToLower(m[1]) {
+		case "departure airport", "origin", "from":
+			route.origin.merge(airport)
+		default:
+			route.destination.merge(airport)
+		}
+	}
+	for _, m := range routeRe.FindAllStringSubmatch(section, -1) {
+		if !explicit(m[1]) && !explicit(m[2]) {
+			continue
+		}
+		labeled = true
+		if m[1] == m[2] {
+			continue
+		}
+		if explicit(m[1]) {
+			route.origin.merge(flightAirportRole{code: m[1]})
+		}
+		if explicit(m[2]) {
+			route.destination.merge(flightAirportRole{code: m[2]})
+		}
+	}
+	if labeled {
+		return route
+	}
+	var codes []string
+	addCode := func(code string) {
+		if knownAirport(code) && (len(codes) == 0 || codes[len(codes)-1] != code) {
+			codes = append(codes, code)
+		}
+	}
+	for _, m := range parenCodeRe.FindAllStringSubmatch(section, -1) {
+		addCode(m[1])
+	}
+	if len(codes) < 2 && headed {
+		codes = codes[:0]
+		for _, code := range bareCodeRe.FindAllString(section, -1) {
+			addCode(code)
+		}
+	}
+	if len(codes) == 2 {
+		route.origin.code, route.destination.code = codes[0], codes[1]
+	}
+	return route
+}
 
 // segmentDate picks a flight number's date (tracking.md "Known senders without markup"): a date
 // right after the number ("AC 856 Fri 12 Dec"); else, in an itinerary whose segments start with

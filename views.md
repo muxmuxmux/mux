@@ -2061,7 +2061,8 @@ After Forget, the profile and any view of the person close. A snackbar says "For
 
 Under the header come the sections, always in this order. Each is a rounded card with its title;
 tapping the title collapses or expands it, and a collapsed section stays collapsed on every profile
-while the app runs. A section with nothing to show is not there at all.
+while the app runs. A section with nothing to show is not there at all, except for an eligible Map
+that is loading or has no available locations.
 
 1. **Connections**: the connections graph (see [graph.md](graph.md#connections)), directly after
    the header actions. **Open Graph** at the lower right opens the main Graph focused on this
@@ -2071,8 +2072,9 @@ while the app runs. A section with nothing to show is not there at all.
 2. **Map**: one cached preview for this contact, immediately after Connections. It fits the
    saved places from visible sources, including individually labelled addresses and Find device
    observations. Each device keeps its provider, saved time and reported last-seen time. A
-   device's position is separate from the contact's addresses. An active live share shows a
-   green **Live** marker. **Open Map** opens the interactive Map focused on the contact.
+   device's position is separate from the contact's addresses. An active live share shows the
+   contact's avatar with the same small green dot used for online presence. **Open Map** opens
+   the interactive Map focused on the contact.
 3. **About**: other names, dates, bio, status, language, notes and custom fields. A fact shows its
    type on the left, with its values stacked on the right and source icons at the end of each value.
    Tapping the icons explains the sources. The section keeps review actions and

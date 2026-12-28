@@ -7,7 +7,7 @@ import kotlin.math.pow
 // The Map's layers (graph.md "Layers"): query visible cells and place photos under people.
 
 /** The Map's layers, bottom to top. People are the subject, so they are always above photos. */
-enum class MapLayer { Tiles, Photos, People, Live }
+enum class MapLayer { Tiles, Photos, People }
 
 /**
  * Whether the Photos layer shows: the Map screen's own choice when it has one (a tap on the Photos
@@ -49,7 +49,7 @@ fun photoCellQuery(camera: GeoCamera, tilePx: Double, width: Double, height: Dou
 }
 
 /** The order the Map draws its layers in. */
-val MapLayerOrder: List<MapLayer> = listOf(MapLayer.Tiles, MapLayer.Photos, MapLayer.People, MapLayer.Live)
+val MapLayerOrder: List<MapLayer> = listOf(MapLayer.Tiles, MapLayer.Photos, MapLayer.People)
 
 /** Thumbnails stay smaller than the people markers at every zoom. */
 fun photoThumbDp(zoom: Double): Float = mapPersonDp(zoom) * 0.75f

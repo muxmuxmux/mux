@@ -1770,8 +1770,10 @@ read policy, confirmations and action receipts also apply here.
 From Map the floating chat marks that sending includes the visible map. An explicit Send captures
 the rendered Map viewport with its center and zoom and the usual authorized selected location, if
 there is one. The captured pixels are limited to the Map drawing, excluding app chrome, the chat,
-and the separate current-location indicator. A viewport centered on the device rounds the center
-coordinates. Capture does not run from viewing the map or opening the chat. The selected image-capable
+and the separate current-location indicator. Live shares and Find device positions are omitted from
+the pixels and from implicit page selection. Mux skips the viewport attachment when the camera was
+positioned using either of those sources. A viewport centered on this device by **My location** rounds
+the center coordinates. Capture does not run from viewing the map or opening the chat. The selected image-capable
 provider receives the PNG and viewport data as quoted inputs for that turn. Mux keeps the image
 only in memory for that turn and does not save it as a chat attachment. If the screen or scope
 changes during capture or the selected provider cannot accept images, the request reports the

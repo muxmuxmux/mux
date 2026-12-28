@@ -4,6 +4,7 @@ package io.most.shared
 // Dates come from the recorded package version codes at the cited revisions.
 // Archived entries have versioned build notes but no retained delivery evidence used by this catalog.
 internal val muxReleaseHistory = ReleaseHistory(listOf(
+    release("1.0.145", "2026-12-28", "Use one Map filters button, browse all past activity, and see clearer travel endpoints and clusters.", "See online and live locations with a green dot, active stories with a ring, and locations below Connections on profiles.", "Keep private locations out of Mux AI map images and refresh map results when access changes."),
     release("1.0.144", "2026-12-28", "Keep renewed Apple Find My sessions through temporary device-list failures.", "Copy or rule out verification codes from Android message notifications, and use Android SMS Autofill during Apple verification."),
     release("1.0.143", "2026-12-28", "Keep renewed Apple Find My sessions through temporary device-list failures.", "Copy or rule out verification codes from Android message notifications, and use Android SMS Autofill during Apple verification."),
     release("1.0.142", "2026-12-28", "See the latest Find My device positions on contact maps, with Live on fresh reports.", "Try to renew an expired Apple Find My session during refresh before asking you to sign in again.", "Apply received WhatsApp live location updates when they match one original share."),

@@ -143,7 +143,10 @@ Emails and texts without markup are read by fixed rules, the same on every devic
   - else a date in the subject ("Your flight is ready for check-in … on 12 Dec").
   Departure and arrival times ("18:30", "6:30 PM"; an arrival earlier than the departure is the
   next day) are local at each airport, whatever zone the email names. Airports are IATA codes
-  ("YYZ → LHR", "Toronto (YYZ)", or bare codes in a dated segment).
+  ("YYZ → LHR", "Toronto (YYZ)", or bare codes in a dated segment). In a
+  multi-leg itinerary, airport evidence belongs only to its flight segment.
+  An explicitly labeled origin or destination can stand on its own. An
+  unlabeled single airport or conflicting route does not supply a missing end.
 - **Without a date:** a check-in reminder or change notice that names a flight but no date ("Check
   in for your trip … Your flight AC856") links into that flight's chat when one departs from two
   days before to three days after the message, and never creates one.
@@ -497,6 +500,9 @@ sidebar's **Travel** group with flights, stays and rentals.
 - **What a ride holds:** the service; the pick-up and drop-off as the message gives them, with their
   times; the date; the fare with its currency ("CA$23.45"); the driver's first name and the car when
   given; the trip ID; and the receipt link from an authenticated email.
+  A stop may have its address on the label's line or below it. An unlabelled
+  pair of timed stops supplies both roles only when the pair is unambiguous.
+  Text can fill an omitted endpoint in matching ride markup.
 - **Merging:** a ride's confirmation, its "arriving" text and its receipt are one ride: by the
   service's trip ID when both have it (`res:ride:<id>`), otherwise by the service and the pick-up
   time within half an hour (`ride:<service>:<half hour>`, the two half hours around it).
@@ -933,14 +939,17 @@ Tracking's time-zone resolver. When the snapshot assigns the same code to more t
 including a closed one, Mux omits it from the lookup.
 It can also use coordinates explicitly supplied for that location or a matching phone contact
 address already resolved in the local exact-address cache while that setting is on. This does
-not send travel or delivery addresses to a geocoder. The Map draws a straight line between two
+not send travel or delivery addresses to a geocoder. A later ride update repeating the same
+explicit address does not replace a verified coordinate from the same endpoint's source.
+The Map draws a straight line between two
 distinct resolved endpoints, or keeps the available points. The line represents the endpoints
 and does not show the actual route. A parcel checkpoint is the recorded location, never a live
 position. A stay has a single pin.
 
 By default the Map shows activities in progress, upcoming in the next 90 days, or finished
-within the last seven days. **Past** pages through older tracked activities still retained on
-the device, newest first. It uses the event's relevant dates or, for deliveries lacking a dated
+within the last seven days. Choosing **Past** in Map filters reads all eligible older tracked
+activities retained on the device, newest first. Results appear as each page arrives. It uses the
+event's relevant dates or, for deliveries lacking a dated
 estimate or completion, the date of the latest verified tracking update. Records with no
 resolvable location stay available in Tracking. Viewing the Map does not rescan mail, fetch
 provider data or create new Tracking records.

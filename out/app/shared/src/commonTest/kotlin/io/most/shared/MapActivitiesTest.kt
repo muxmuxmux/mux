@@ -1,6 +1,7 @@
 package io.most.shared
 
 import kotlinx.serialization.decodeFromString
+import kotlinx.coroutines.test.runTest
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -42,6 +43,45 @@ class MapActivitiesTest {
         assertFalse(active.accepts(flight.copy(status = "past")))
         assertTrue(past.accepts(flight.copy(status = "past")))
         assertFalse(past.accepts(flight.copy(status = "past", owned = false)))
+    }
+
+    @Test
+    fun pastReadsEveryPageAndPublishesOnlyEligibleItemsAsTheyArrive() = runTest {
+        val filter = MapActivityFilter(GlobalProfileId, mineOnly = true, past = true)
+        val first = flight.copy(id = "first", status = "past")
+        val last = first.copy(id = "last")
+        val cursors = mutableListOf<String>()
+        val shown = mutableListOf<String>()
+        assertTrue(readMapActivityPages(filter, "", read = { cursor ->
+            cursors += cursor
+            when (cursor) {
+                "" -> MapActivityPage(listOf(first, flight), "empty")
+                "empty" -> {
+                    assertEquals(listOf("first"), shown)
+                    MapActivityPage(emptyList(), "last")
+                }
+                "last" -> MapActivityPage(listOf(first.copy(owned = false), last), "empty")
+                else -> error("unexpected cursor")
+            }
+        }, onPage = { _, page, _ -> shown += page.map { it.id } }))
+        assertEquals(listOf("", "empty", "last"), cursors)
+        assertEquals(listOf("first", "last"), shown)
+    }
+
+    @Test
+    fun pastStopsAtTheFailedPageForARetryAndRecentKeepsItsBatchLimit() = runTest {
+        val recent = MapActivityFilter(GlobalProfileId, mineOnly = false, past = false)
+        var reads = 0
+        var next: String? = null
+        assertTrue(readMapActivityPages(recent, "", read = {
+            MapActivityPage(emptyList(), (++reads).toString())
+        }, onPage = { _, _, cursor -> next = cursor }))
+        assertEquals(4, reads)
+        assertEquals("4", next)
+        assertFalse(readMapActivityPages(recent.copy(past = true), "", read = { cursor ->
+            if (cursor.isEmpty()) MapActivityPage(emptyList(), "retry") else null
+        }, onPage = { _, _, cursor -> next = cursor }))
+        assertEquals("retry", next)
     }
 
     @Test

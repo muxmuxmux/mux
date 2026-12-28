@@ -35,6 +35,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.yield
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -73,6 +76,24 @@ private data class MapActivitySourceResponse(val source: MapActivitySource)
 internal data class MapActivityFilter(val profileId: String, val mineOnly: Boolean, val past: Boolean) {
     fun accepts(activity: MapActivity): Boolean =
         (!mineOnly || activity.owned) && (if (past) activity.status == "past" else activity.status == "upcoming" || activity.status == "recent")
+}
+
+/** Past continues through empty pages. Recent yields once a batch can be shown. */
+internal suspend fun readMapActivityPages(filter: MapActivityFilter, start: String,
+    read: suspend (String) -> MapActivityPage?, onPage: (String, List<MapActivity>, String?) -> Unit): Boolean {
+    val visited = HashSet<String>()
+    var cursor = start
+    while (true) {
+        visited += cursor
+        val page = read(cursor) ?: return false
+        currentCoroutineContext().ensureActive()
+        val activities = page.activities.filter(filter::accepts)
+        val next = page.nextCursor.takeIf { it.isNotEmpty() && it !in visited }
+        onPage(cursor, activities, next)
+        if (next == null || (!filter.past && (activities.isNotEmpty() || visited.size >= 4))) return true
+        cursor = next
+        yield()
+    }
 }
 
 internal suspend fun Api.mapActivities(filter: MapActivityFilter, cursor: String): MapActivityPage =
@@ -186,8 +207,7 @@ internal fun MapActivityPins(markers: List<MapActivityMarker>, onSelect: (List<S
                     color = colors[commonKind] ?: MaterialTheme.colorScheme.surfaceContainerHigh,
                     contentColor = MaterialTheme.colorScheme.onSurface) {
                     Box(contentAlignment = Alignment.Center) {
-                        if (ids.size > 1) Text(ids.size.toString(), style = MaterialTheme.typography.labelSmall)
-                        else Icon(activityGlyph(activity.kind), null, Modifier.size(16.dp))
+                        Icon(activityGlyph(commonKind.orEmpty()), null, Modifier.size(16.dp))
                     }
                 }
             }

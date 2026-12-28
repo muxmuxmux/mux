@@ -120,8 +120,9 @@ internal fun muxAICalendarPage(
 
 internal fun muxAIMapPage(
     personId: Long? = null, personLabel: String = "", placeId: String? = null,
-    location: MapsTarget? = null, locationLabel: String = "",
+    location: MapsTarget? = null, locationLabel: String = "", protectedLocation: Boolean = false,
 ): MuxAIPagePreview {
+    if (protectedLocation) return MuxAIPagePreview(MuxAIPageContext(MuxAIPage.Map), "Map")
     val id = personId?.takeIf { it > 0 }
     val point = location?.mapPoint()?.takeIf { it.lat in -90.0..90.0 && it.lon in -180.0..180.0 }
     val place = locationLabel.ifBlank { location?.label.orEmpty() }.trim().take(160)

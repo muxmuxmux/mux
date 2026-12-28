@@ -76,13 +76,24 @@ func TestPartsAtOnceLoweredWhileRunning(t *testing.T) {
 	c, _ := newBareCore(t)
 	call(t, c, "gphotos.set_settings", map[string]any{"parallel": 3})
 	started := make(chan struct{}, 3)
+	// Seed the three initial parts together so the cap-lowering check starts with all three active.
+	c.gphotos.mu.Lock()
+	c.gphotos.queued = make(map[string]bool, 3)
 	for i := 1; i <= 3; i++ {
-		if !c.gphotosEnqueue(gphotosQueueBlocker("takeout-20261124T000000Z-00"+strconv.Itoa(i)+".zip", started)) {
-			t.Fatal("a first part was not queued")
-		}
+		name := "takeout-20261124T000000Z-00" + strconv.Itoa(i) + ".zip"
+		c.gphotos.queued[name] = true
+		c.gphotos.queue = append(c.gphotos.queue, gphotosQueueBlocker(name, started))
 	}
-	for range 3 {
-		<-started
+	c.gphotosStartWorkersLocked()
+	c.gphotos.mu.Unlock()
+	startDeadline := time.NewTimer(5 * time.Second)
+	defer startDeadline.Stop()
+	for i := range 3 {
+		select {
+		case <-started:
+		case <-startDeadline.C:
+			t.Fatalf("started %d of 3 initial parts", i)
+		}
 	}
 	var active, most atomic.Int32
 	release := make(chan struct{})

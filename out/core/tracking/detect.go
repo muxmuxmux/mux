@@ -108,6 +108,8 @@ func sameThing(a, b *Finding) bool {
 
 // fillFrom copies into d the fields of o that d lacks.
 func fillFrom(d, o *Details) {
+	sameFlight := d.Kind != KindFlight || d.Airline != "" && d.Airline == o.Airline &&
+		d.Number != "" && d.Number == o.Number && (d.Date == "" || o.Date == "" || d.Date == o.Date)
 	if d.Status == "" {
 		d.Status = o.Status
 	}
@@ -124,10 +126,16 @@ func fillFrom(d, o *Details) {
 	set(&d.Number, o.Number)
 	set(&d.PNR, o.PNR)
 	set(&d.Baggage, o.Baggage)
-	set(&d.From.Terminal, o.From.Terminal)
-	set(&d.From.Gate, o.From.Gate)
-	set(&d.From.Code, o.From.Code)
-	set(&d.To.Code, o.To.Code)
+	if sameFlight {
+		set(&d.From.Terminal, o.From.Terminal)
+		set(&d.From.Gate, o.From.Gate)
+		set(&d.From.Code, o.From.Code)
+		set(&d.To.Code, o.To.Code)
+	}
+	if d.Kind == KindRide {
+		set(&d.From.Name, o.From.Name)
+		set(&d.To.Name, o.To.Name)
+	}
 	if len(d.Parcels) == 0 {
 		d.Parcels = o.Parcels
 	}
@@ -141,10 +149,10 @@ func fillFrom(d, o *Details) {
 		d.ExpectedTS, d.ExpectedEnd = o.ExpectedTS, o.ExpectedEnd
 		d.ExpectedDate, d.ExpectedEndDate, d.ExpectedWindow = o.ExpectedDate, o.ExpectedEndDate, o.ExpectedWindow
 	}
-	if d.Depart.Local == "" {
+	if sameFlight && d.Depart.Local == "" {
 		d.Depart = o.Depart
 	}
-	if d.Arrive.Local == "" {
+	if sameFlight && d.Arrive.Local == "" {
 		d.Arrive = o.Arrive
 	}
 }

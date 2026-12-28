@@ -6,50 +6,31 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import kotlin.math.roundToInt
 
-// People's live positions on the Map, each with a live ring while it moves (location-sharing.md
-// "On the Map"). Drawn over the map but outside its share frame, so a shared picture of the Map
-// never shows where anyone is right now.
+// Current live positions and the rail indicator (location-sharing.md "On the Map").
 
 /** A person's active live location, from live.map. */
 @Serializable
@@ -73,18 +54,31 @@ const val LiveMapRefreshMs = 30_000L
 
 internal data class LiveMapRead(val positions: List<LivePosition> = emptyList(), val loading: Boolean = false)
 
+/** Profile memberships can change without changing the active profile ID. */
+@Composable
+internal fun rememberMapLocationAccess(api: Api, enabled: Boolean): State<Int> {
+    val access = remember(api, enabled) { mutableIntStateOf(0) }
+    LaunchedEffect(api, enabled) {
+        if (enabled) api.client.events.collect { if (it.type() == "profiles.changed") access.intValue++ }
+    }
+    return access
+}
+
 /** The live positions of the current profile, re-read while the Map is on screen. */
 @Composable
 internal fun rememberLivePositions(api: Api, enabled: Boolean = true): LiveMapRead {
     val profile = LocalProfiles.current?.active ?: GlobalProfileId
-    var list by remember(api, profile, enabled) { mutableStateOf<List<LivePosition>>(emptyList()) }
-    var now by remember(api, profile, enabled) { mutableStateOf(nowMillis()) }
-    var loaded by remember(api, profile, enabled) { mutableStateOf(false) }
-    LaunchedEffect(api, profile, enabled) {
+    val access = rememberMapLocationAccess(api, enabled)
+    val revision = access.value
+    var list by remember(api, profile, enabled, revision) { mutableStateOf<List<LivePosition>>(emptyList()) }
+    var now by remember(api, profile, enabled, revision) { mutableStateOf(nowMillis()) }
+    var loaded by remember(api, profile, enabled, revision) { mutableStateOf(false) }
+    LaunchedEffect(api, profile, enabled, revision) {
         if (!enabled) return@LaunchedEffect
         val refresh = Channel<Unit>(Channel.CONFLATED)
         launch {
             api.client.events.collect { event ->
+                if (event.type() == "profiles.changed") return@collect
                 val ids = event.changedAvatarPeople()
                 if (event.type() == "discovery.changed" || liveEventMatters(event.type(), event["item"] as? JsonObject) ||
                     (ids.isNotEmpty() && list.any { it.personId in ids })) {
@@ -101,15 +95,19 @@ internal fun rememberLivePositions(api: Api, enabled: Boolean = true): LiveMapRe
         }
         for (u in refresh) {
             AppForeground.await()
+            if (access.value != revision) break
             refresh.tryReceive()
-            list = try { api.liveMap(profile) } catch (e: Exception) { e.rethrowCancellation(); emptyList() }
+            val next = try { api.liveMap(profile) } catch (e: Exception) { e.rethrowCancellation(); emptyList() }
+            currentCoroutineContext().ensureActive()
+            if (access.value != revision) break
+            list = next
             now = nowMillis()
             loaded = true
             delay(2_000)
         }
     }
     val nextEnd = liveNextEnd(list, now)
-    LaunchedEffect(enabled, nextEnd) {
+    LaunchedEffect(enabled, revision, nextEnd) {
         if (!enabled || nextEnd <= 0) return@LaunchedEffect
         while (nowMillis() < nextEnd) delay((nextEnd - nowMillis()).coerceAtLeast(1L))
         now = nowMillis()
@@ -120,60 +118,12 @@ internal fun rememberLivePositions(api: Api, enabled: Boolean = true): LiveMapRe
 internal fun activeMapLivePositions(shares: List<LivePosition>, now: Long): List<LivePosition> =
     shares.filter { it.updatedTs > 0 && liveEndsAt(it) > now }
 
-/** The live rings over a map at [camera]; tapping one opens the person. */
-@Composable
-fun LiveRingsOverlay(api: Api, live: List<LivePosition>, camera: GeoCamera, onPerson: (Long) -> Unit, modifier: Modifier = Modifier) {
-    if (live.isEmpty()) return
-    val tilePx = with(LocalDensity.current) { 256.dp.toPx().toDouble() }
-    val face = 34.dp
-    val facePx = with(LocalDensity.current) { face.toPx() }
-    val reduced = rememberReducedMotion()
-    // The pulse is read only while drawing, so each of its frames redraws the rings without composing the overlay again.
-    val pulse = if (reduced) null else rememberInfiniteTransition().animateFloat(0f, 1f,
-        infiniteRepeatable(tween(1600), RepeatMode.Restart))
-    val ring = LiveGreen
-    BoxWithConstraints(modifier.fillMaxSize()) {
-        val w = with(LocalDensity.current) { maxWidth.toPx().toDouble() }
-        val h = with(LocalDensity.current) { maxHeight.toPx().toDouble() }
-        val proj = MapProjection(camera, tilePx, w, h)
-        for (p in live) {
-            val (x, y) = proj.point(p.lat, p.lng)
-            if (x < -facePx || y < -facePx || x > w + facePx || y > h + facePx) continue
-            androidx.compose.runtime.key(p.personId) {
-                Box(Modifier.offset { IntOffset((x - facePx).roundToInt(), (y - facePx).roundToInt()) }.size(face * 2)
-                    .semantics { contentDescription = "${p.name} · Live" }
-                    .clickable { onPerson(p.personId) }, contentAlignment = Alignment.Center) {
-                    Canvas(Modifier.fillMaxSize()) {
-                        val r = size.minDimension / 2
-                        val t = pulse?.value ?: 0.5f
-                        drawCircle(ring.copy(alpha = 0.45f * (1f - t)), r * (0.55f + 0.45f * t), style = Stroke(3.dp.toPx()))
-                        drawCircle(ring, facePx / 2 + 2.5.dp.toPx(), style = Stroke(2.5.dp.toPx()))
-                    }
-                    LiveFace(api, p, face)
-                    Text("Live", Modifier.align(Alignment.BottomCenter)
-                        .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp))
-                        .padding(horizontal = 5.dp, vertical = 1.dp),
-                        fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun LiveFace(api: Api, p: LivePosition, size: androidx.compose.ui.unit.Dp) {
-    val img by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, p.avatar) { value = avatarBitmap(api, p.avatar, 96) }
-    val bmp = img
-    if (bmp != null) {
-        Image(bmp, contentDescription = p.name, modifier = Modifier.size(size).clip(CircleShape))
-    } else {
-        Box(Modifier.size(size).clip(CircleShape).background(forceGroupColour(p.personId)), contentAlignment = Alignment.Center) {
-            val letter = avatarLetter(p.name)
-            Text(letter, color = Color.White, fontSize = if (letter.length > 1) 8.sp else 14.sp,
-                fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
-        }
-    }
-}
+/** Live positions use the same avatar layout and tap targets as other contact locations. */
+internal fun liveContactMarkers(live: List<LivePosition>): Map<String, GraphMapPerson> =
+    live.asSequence().filter { it.personId > 0 && it.lat in -90.0..90.0 && it.lng in -180.0..180.0 }
+        .map { GraphMapPerson(id = it.personId, name = it.name, avatar = it.avatar, lat = it.lat, lon = it.lng,
+            markerId = "live/${it.personId}", liveShare = true, precision = "reported") }
+        .associateBy { it.stableKey }
 
 // The rail's live indicator (views.md "Channel rail", graph.md "Map"): while anyone shares a live
 // location with the user, the Map entry carries a small green live dot.
