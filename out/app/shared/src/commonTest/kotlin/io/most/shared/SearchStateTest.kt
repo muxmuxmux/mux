@@ -12,6 +12,37 @@ import kotlin.test.assertTrue
 /** Hub search's state (views.md "Search and filters", "Hub search"). */
 class SearchStateTest {
     @Test
+    fun incognitoKeepsInboxChatEntryAndChangesThePendingResultScope() {
+        val session = SearchSession()
+        val filter = HubFilter()
+        assertNull(session.chatEntryScope("work", incognito = true, rail = null, filter = filter))
+        session.open()
+        assertEquals(SearchChatScope("work", false), session.chatEntryScope("work", false, null, filter))
+        assertEquals(SearchChatScope("work", true), session.chatEntryScope("work", true, null, filter))
+        session.edit("+16135550102")
+        assertEquals(SearchChatScope("work", true), session.chatEntryScope("work", true, null, filter))
+        session.chooseType("photo")
+        assertNull(session.chatEntryScope("work", true, null, filter))
+    }
+
+    @Test
+    fun searchAndAddFromAFilterOpensInboxWithoutChangingRailSearch() {
+        val view = Screen.HubChannel(RailChannel("signal:fixture", "Signal", "signal", accountId = "signal:fixture"))
+        val rail = railSearchFilter(view.channel)
+        val session = SearchSession().apply { edit("Alice") }
+        val stack = BackStack(Screen.Hub, view)
+        assertNull(session.chatEntryScope("work", false, rail, HubFilter()))
+        assertNull(inboxSearchFromFilter(null, HubFilter()))
+        val inbox = checkNotNull(inboxSearchFromFilter(rail, HubFilter()))
+        assertEquals(Screen.HubChannel(null, openSearchOnEntry = true), inbox)
+        assertEquals(inbox, inboxSearchFromFilter(null, HubFilter(unreadOnly = true)))
+        stack.push(inbox)
+        assertTrue(stack.pop())
+        assertEquals(view, stack.top.screen)
+        assertEquals("Alice", session.query)
+    }
+
+    @Test
     fun searchAudienceKeepsCanonicalSelectionsThroughEditsAndClearsOnScopeChanges() {
         val session = SearchSession()
         val work = SearchAudienceScope("work", null)
@@ -52,6 +83,25 @@ class SearchStateTest {
         session.toggleAudienceRecipient(personal, alice)
         session.exit()
         assertNull(session.audienceFor(personal))
+    }
+
+    @Test fun addingAPhoneRecipientKeepsTheAudienceAndRejectsLateResults() {
+        val work = SearchAudienceScope("work", null)
+        val session = SearchSession().apply { open(); chooseAudienceMode(work, NewChatMode.Group) }
+        val phone = ChatPick(0, "613 555 0102", phone = "6135550102")
+        val alice = ChatPick(2, "Alice Example")
+        val bob = ChatPick(3, "Bob Example")
+        session.toggleAudienceRecipient(work, alice)
+        val original = checkNotNull(session.audienceFor(work))
+        session.chooseAudienceMode(work, NewChatMode.Blast)
+        session.addAudiencePhone(original, phone, bob)
+        assertEquals(listOf(alice), session.audienceFor(work)?.picks)
+        session.addAudiencePhone(checkNotNull(session.audienceFor(work)), phone, bob)
+        assertEquals(listOf(alice, bob), session.audienceFor(work)?.picks)
+        assertEquals(bob, session.audienceFor(work)?.phoneRecipients?.get(phone.phone))
+        session.cancelAudience()
+        session.addAudiencePhone(original, phone, bob)
+        assertNull(session.audienceFor(work))
     }
 
     @Test

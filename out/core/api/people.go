@@ -630,6 +630,7 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		d.Channels = slices.DeleteFunc(d.Channels, func(ch *people.Channel) bool { return !scope.conversation(ch.ID) })
 		if d.IsSelf {
 			d.Channels = slices.DeleteFunc(d.Channels, func(ch *people.Channel) bool { return ch.Request })
+			filterSelfFinderIdentities(d, scope.account)
 		}
 		unlinkable, err := c.profileUnlinkable(ctx, d, p.ProfileID, routes)
 		if err != nil {

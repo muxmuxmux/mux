@@ -64,15 +64,16 @@ class HubButtonsOffscreenTest {
     }
 
     @Test
-    fun stackRisesFromTheCornerInOrderWithEqualSizesAndNoOverlap() {
+    fun stackAlignsLabelledSearchAndDialPadWithoutOverlap() {
         val all = hubButtons(canDial = true)
-        assertEquals(listOf(HubButton.Search, HubButton.New, HubButton.DialPad), all)
+        assertEquals(listOf(HubButton.Search, HubButton.DialPad), all)
         for (width in listOf(360, 412)) {
             val placed = place(width, all)
             assertEquals(all.toSet(), placed.keys, "every button is placed at $width dp")
             val rects = all.map { placed.getValue(it) }
+            assertTrue(placed.getValue(HubButton.Search).width > HubButtonSize.value)
+            assertEquals(HubButtonSize.value, placed.getValue(HubButton.DialPad).width)
             for (r in rects) {
-                assertEquals(HubButtonSize.value, r.width, "width of $r at $width dp")
                 assertEquals(HubButtonSize.value, r.height, "height of $r at $width dp")
                 assertEquals(width - HubButtonMargin.value, r.right, "$r sits at the right edge at $width dp")
             }
@@ -86,9 +87,11 @@ class HubButtonsOffscreenTest {
 
     @Test
     fun absentButtonsCollapseTheStack() {
-        assertEquals(listOf(HubButton.Search, HubButton.New), hubButtons(canDial = false))
+        assertEquals(listOf(HubButton.Search), hubButtons(canDial = false))
         val placed = place(360, hubButtons(canDial = false))
-        assertEquals(HubButtonGap.value, placed.getValue(HubButton.Search).top - placed.getValue(HubButton.New).bottom)
+        assertEquals(setOf(HubButton.Search), placed.keys)
+        assertEquals("Search and add", HubButton.Search.label)
+        assertEquals(760f - HubButtonMargin.value, placed.getValue(HubButton.Search).bottom)
     }
 
     @Test
@@ -179,7 +182,8 @@ class HubButtonsOffscreenTest {
                     assertEquals(if (direction == LayoutDirection.Ltr) width - 22f - HubButtonMargin.value
                         else 22f + HubButtonMargin.value + HubButtonSize.value, ai.right)
                     val search = placed.getValue(HubButton.Search)
-                    assertEquals(search.left, ai.left)
+                    if (direction == LayoutDirection.Ltr) assertEquals(search.right, ai.right)
+                    else assertEquals(search.left, ai.left)
                     assertEquals(HubButtonGap.value, ai.top - search.bottom)
                     assertTrue(placed.values.none(ai::overlaps))
                     assertFalse(state.takeTalk())

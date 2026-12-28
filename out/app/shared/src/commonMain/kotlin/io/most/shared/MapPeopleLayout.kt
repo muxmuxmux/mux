@@ -20,6 +20,8 @@ internal fun mapPersonDp(zoom: Double): Float {
     return (9.0 + (standard - 9.0) * regional * regional * (3.0 - 2.0 * regional)).toFloat()
 }
 
+internal fun mapAvatarTouchRadius(face: Float, density: Float): Float = maxOf(face / 2f + 6f * density, 13f * density)
+
 internal data class PlacedMapPerson(val person: GraphMapPerson, val anchor: Offset, val slot: Offset, val exact: Boolean)
 
 /** Packed screen offsets, indexed by longitude. Every person retains their own geographic anchor. */

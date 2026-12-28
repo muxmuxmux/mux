@@ -120,6 +120,7 @@ fun linkLabel(all: List<IdentityInfo>, ident: IdentityInfo): String? {
     if (all.size <= 1) return null
     return when (ident.source) {
         "manual" -> "Linked by you"
+        "apple_find_my_self" -> "Matched to your Apple Account"
         "contacts" -> {
             // Linked through a contact card (people.md "Contact profile"): say which key matched.
             val cards = all.filter { it.network.endsWith("contacts") && it.id != ident.id }

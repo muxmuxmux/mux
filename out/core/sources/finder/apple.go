@@ -8,8 +8,10 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/portpowered/go-icloud/pkg/icloud"
@@ -271,14 +273,28 @@ func (a *Apple) Open(ctx context.Context, accountID string, encoded []byte) (Ses
 		AccountID(AppleNetwork, auth.AccountID) != accountID {
 		return nil, ErrSignIn
 	}
-	session, err := a.sdk.OpenFindMySession(ctx, icloud.OpenFindMySessionRequest{Auth: auth}, icloud.WithFindMyMonitorInterval(0))
+	origin, err := url.Parse(auth.FindMyServiceURL)
+	if err != nil {
+		return nil, ErrUnavailable
+	}
+	capture := appleRosterCapture{host: origin.Hostname()}
+	session, err := a.sdk.OpenFindMySession(context.WithValue(ctx, appleRosterKey{}, &capture),
+		icloud.OpenFindMySessionRequest{Auth: auth, IncludeFamily: true},
+		icloud.WithFindMyMonitorInterval(0), icloud.WithFindMyFamilyPolling(500*time.Millisecond, 1))
 	if err != nil {
 		return nil, appleFailure(err)
 	}
-	return &appleSession{FindMySession: session}, nil
+	result := &appleSession{FindMySession: session, rosterHost: capture.host}
+	result.updateRosterEvidence(&capture, true)
+	return result, nil
 }
 
-type appleSession struct{ *icloud.FindMySession }
+type appleSession struct {
+	*icloud.FindMySession
+	rosterHost string
+	rosterMu   sync.Mutex
+	duplicates map[string]bool
+}
 
 func (s *appleSession) Devices() ([]Device, error) {
 	snapshot, err := s.Snapshot()
@@ -289,7 +305,9 @@ func (s *appleSession) Devices() ([]Device, error) {
 }
 
 func (s *appleSession) Refresh(ctx context.Context) ([]Device, error) {
-	snapshot, err := s.FindMySession.Refresh(ctx, icloud.RefreshFindMyRequest{Locate: true})
+	capture := appleRosterCapture{host: s.rosterHost}
+	snapshot, err := s.FindMySession.Refresh(context.WithValue(ctx, appleRosterKey{}, &capture), icloud.RefreshFindMyRequest{Locate: true})
+	s.updateRosterEvidence(&capture, err == nil)
 	if err != nil {
 		return nil, appleFailure(err)
 	}
@@ -299,12 +317,22 @@ func (s *appleSession) Refresh(ctx context.Context) ([]Device, error) {
 func (s *appleSession) devices(snapshot *icloud.FindMySnapshot) []Device {
 	out := make([]Device, 0, len(snapshot.Devices))
 	for _, device := range snapshot.Devices {
-		if device.Id == "" || device.FmlyShare != nil && *device.FmlyShare {
+		if device.Id == "" {
 			continue
 		}
 		description, err := s.DescribeDevice(icloud.FindMyDeviceDescriptionRequest{DeviceID: device.Id})
 		if err == nil {
-			out = append(out, appleDevice(description))
+			observation := appleDevice(description)
+			duplicate, conflicting := s.duplicateEvidence(device.Id)
+			if duplicate {
+				observation.Duplicate = true
+				observation.CanPlaySound = false
+			}
+			if conflicting {
+				observation.AccountOwned = false
+				observation.FamilyShared = false
+			}
+			out = append(out, observation)
 		}
 	}
 	return out
@@ -312,6 +340,11 @@ func (s *appleSession) devices(snapshot *icloud.FindMySnapshot) []Device {
 
 func appleDevice(device *icloud.FindMyDeviceDescription) Device {
 	out := Device{ID: device.Device.Id, Name: device.Name, Status: "unknown", CanPlaySound: device.Capabilities.Sound}
+	if share := device.Device.FmlyShare; share != nil {
+		out.FamilyShared = *share
+		out.AccountOwned = !*share
+		out.CanPlaySound = out.CanPlaySound && !*share
+	}
 	if out.Name == "" {
 		out.Name = device.ModelName
 	}
@@ -338,7 +371,14 @@ func (s *appleSession) Credentials() ([]byte, error) {
 }
 
 func (s *appleSession) PlaySound(ctx context.Context, deviceID string) error {
-	_, err := s.FindMySession.PlaySound(ctx, icloud.FindMySoundRequest{DeviceID: deviceID})
+	if duplicate, _ := s.duplicateEvidence(deviceID); duplicate {
+		return ErrSoundUnavailable
+	}
+	device, err := s.DescribeDevice(icloud.FindMyDeviceDescriptionRequest{DeviceID: deviceID})
+	if err != nil || !appleDevice(device).CanPlaySound {
+		return ErrSoundUnavailable
+	}
+	_, err = s.FindMySession.PlaySound(ctx, icloud.FindMySoundRequest{DeviceID: deviceID})
 	return appleFailure(err)
 }
 
@@ -390,6 +430,11 @@ func (t appleTransport) RoundTrip(request *http.Request) (*http.Response, error)
 		return nil, err
 	}
 	response.Body = &appleBody{Reader: io.LimitReader(response.Body, 4<<20), body: response.Body, cancel: cancel}
+	if capture, _ := request.Context().Value(appleRosterKey{}).(*appleRosterCapture); capture != nil {
+		if err := capture.observeResponse(request, response); err != nil {
+			return nil, err
+		}
+	}
 	return response, nil
 }
 

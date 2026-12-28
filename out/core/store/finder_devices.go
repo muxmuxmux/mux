@@ -28,9 +28,10 @@ type FinderStatus struct {
 
 type FinderObservation struct {
 	FinderStatus
-	Source   string          `json:"source,omitempty"`
-	Location *FinderPosition `json:"location,omitempty"`
-	History  []FinderStatus  `json:"history,omitempty"`
+	Source       string          `json:"source,omitempty"`
+	Relationship string          `json:"relationship,omitempty"`
+	Location     *FinderPosition `json:"location,omitempty"`
+	History      []FinderStatus  `json:"history,omitempty"`
 }
 
 type FinderDevice struct {
@@ -39,12 +40,16 @@ type FinderDevice struct {
 	Provider       string `json:"provider"`
 	DeviceID       string `json:"device_id"`
 	Name           string `json:"name"`
+	Avatar         string `json:"avatar,omitempty"`
 	IdentityID     int64  `json:"identity_id"`
 	ConversationID int64  `json:"conversation_id"`
 	PersonID       int64  `json:"person_id"`
+	InMyProfile    bool   `json:"in_my_profile,omitempty"`
 }
 
 const finderDevicePrefix = "/device/"
+const AppleFinderOwnedDevicesState = "provider.owned_devices"
+const AppleFinderSelfSource = "apple_find_my_self"
 
 func deleteFinderAccountIdentities(ctx context.Context, tx *sql.Tx, accountID string) error {
 	var network string
@@ -198,15 +203,16 @@ func (s *Store) saveFinderDevice(ctx context.Context, device FinderDevice, creat
 // through the exact device identity, including manual links and splits.
 func (s *Store) FinderDevices(ctx context.Context, accountID string, conversationID, personID int64) ([]*FinderDevice, error) {
 	query := `SELECT a.id, a.network, substr(c.native_id, length(a.id) + ?), c.title,
-		i.id, c.id, pi.person_id, d.value
+		i.id, c.id, pi.person_id, i.avatar, d.value, (pi.source = ? AND p.is_self = 1 AND a.state = 'CONNECTED')
 		FROM most_account a
 		JOIN most_conversation c ON c.account_id = a.id AND c.kind = 'dm'
 		JOIN most_source_state d ON d.account_id = a.id AND d.key = c.native_id
 		JOIN most_conversation_identity ci ON ci.conversation_id = c.id
 		JOIN most_identity i ON i.id = ci.identity_id AND i.network = a.network AND i.native_id = c.native_id
 		JOIN most_person_identity pi ON pi.identity_id = i.id
+		JOIN most_person p ON p.id = pi.person_id
 		WHERE a.id = ? AND a.kind = ? AND instr(c.native_id, a.id || ?) = 1`
-	args := []any{len(finderDevicePrefix) + 1, accountID, FinderAccountKind, finderDevicePrefix}
+	args := []any{len(finderDevicePrefix) + 1, AppleFinderSelfSource, accountID, FinderAccountKind, finderDevicePrefix}
 	if conversationID != 0 {
 		query += " AND c.id = ?"
 		args = append(args, conversationID)
@@ -225,12 +231,13 @@ func (s *Store) FinderDevices(ctx context.Context, accountID string, conversatio
 		var d FinderDevice
 		var raw string
 		if err = rows.Scan(&d.AccountID, &d.Provider, &d.DeviceID, &d.Name, &d.IdentityID,
-			&d.ConversationID, &d.PersonID, &raw); err != nil {
+			&d.ConversationID, &d.PersonID, &d.Avatar, &raw, &d.InMyProfile); err != nil {
 			return nil, err
 		}
 		if err = json.Unmarshal([]byte(raw), &d.FinderObservation); err != nil {
 			return nil, err
 		}
+		d.InMyProfile = d.InMyProfile && d.Provider == AppleFindMyNetwork && d.Source == "provider" && d.Relationship == "owned"
 		out = append(out, &d)
 	}
 	return out, rows.Err()

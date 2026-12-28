@@ -1028,7 +1028,10 @@ It also offers the actions the hub, person view and merge screens need:
   updates legacy manual details for an existing device. It cannot add a device or change provider data.
   `finder.devices.list` filters by the active profile and optional `account_id` and `person_id`.
   `finder.devices.thread` takes a conversation ID and the active profile. Both return saved
-  observations with `recorded_at` and source `manual` or `provider`. The returned `provider_url` opens the
+  observations with `recorded_at` and source `manual` or `provider`. Apple observations include an
+  optional `relationship` of `owned` or `family_shared` when Apple supplies it for that account.
+  `in_my_profile` identifies a device with verified automatic membership in My profile.
+  The returned `provider_url` opens the
   first-party dashboard and does not address a device. The optional `history` array lists up to
   20 earlier status changes, most recent first, without position history.
 - Apple Find My uses `login.start` with network `applefindmy` and the originating `profile_id`,
@@ -1044,7 +1047,8 @@ It also offers the actions the hub, person view and merge screens need:
   immediate check with `finder.accounts.refresh` only when the account is due and visible.
   `finder.devices.play_sound` takes the exact device conversation and active profile. Core checks
   the current verified account, exact discovered device, capability and action cooldown before
-  sending. A successful response acknowledges only the provider's acceptance.
+  sending. Family-shared Apple devices use the available actions in Apple Find My. A successful
+  response acknowledges only the provider's acceptance.
 - `finder.routes.list` returns `choices` visible in the active profile and the selected
   `linked` route for the exact device conversation, with `can_open` and `can_ping`.
   `finder.routes.set` adds or clears that link using the reviewed `route_id` (empty to clear).

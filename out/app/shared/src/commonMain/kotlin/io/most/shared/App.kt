@@ -23,7 +23,11 @@ sealed interface Screen {
     @Serializable
     data object Hub : Screen
     @Serializable
-    data class HubChannel(val channel: RailChannel?) : Screen
+    data class HubChannel(
+        val channel: RailChannel?,
+        val selectBlastAudience: Boolean = false,
+        val openSearchOnEntry: Boolean = false,
+    ) : Screen
     @Serializable
     data class FollowUpDetail(val id: Long) : Screen
     // These variants decode saved stacks from builds with a separate activity screen.
@@ -75,7 +79,8 @@ sealed interface Screen {
     @Serializable
     data class VoiceClone(val personId: Long, val forMux: Boolean = false) : Screen
     @Serializable
-    data object NewConversation : Screen
+    @kotlinx.serialization.SerialName("io.most.shared.Screen.NewConversation")
+    data object RetiredNewConversation : Screen
     @Serializable
     data class CalendarDate(val day: Long) : Screen
     @Serializable
@@ -126,7 +131,8 @@ sealed interface Screen {
     @Serializable
     data object Broadcasts : Screen
     @Serializable
-    data object NewBroadcast : Screen
+    @kotlinx.serialization.SerialName("io.most.shared.Screen.NewBroadcast")
+    data object RetiredNewBroadcast : Screen
     @Serializable
     data class Broadcast(val broadcastId: Long) : Screen
     @Serializable
@@ -149,7 +155,8 @@ sealed interface Screen {
     /** The Map; with [photos] its Photos layer is on, filtered to [photoPerson] when set (google-photos.md). */
     data class GraphMap(val query: String? = null, val photos: Boolean = false, val photoPerson: Long = 0, val photoPersonName: String = "",
         /** Picking a place for this person's location (graph.md "Where people live"). */
-        val pickFor: Long = 0, val focusPerson: Long = 0, val focusPlace: String = "", val finderConversation: Long = 0) : Screen {
+        val pickFor: Long = 0, val focusPerson: Long = 0, val focusPlace: String = "", val finderConversation: Long = 0,
+        val fromProfileMap: Boolean = false) : Screen {
         @kotlinx.serialization.Transient
         internal var preview: PersonMapFocus? = null
         @kotlinx.serialization.Transient
@@ -474,13 +481,24 @@ fun App(
             }
             when (val s = screen) {
                 is Screen.HubChannel -> {
-                    val page = remember(api, s, profiles.active) {
-                        HubChrome(api, navScope).also { it.pick(s.channel, rememberChannel = false) }
+                    val owner = LocalTemporaryHubSearch.current
+                    if (owner == null || profiles.loaded) {
+                        val session = owner?.session(TemporaryHubSearchAccess(
+                            api, profiles.scopeId ?: EverythingProfileId, profiles.switches,
+                            IncognitoState.on, IncognitoState.revision,
+                        ))
+                        val page = remember(api, s, profiles.active, session) {
+                            HubChrome(api, navScope, session ?: SearchSession()).also { it.pick(s.channel, rememberChannel = false) }
+                        }
+                        androidx.compose.runtime.LaunchedEffect(page) { page.load(restoreSelection = false) }
+                        androidx.compose.runtime.key(session) {
+                            androidx.compose.runtime.CompositionLocalProvider(
+                                LocalHostedHubPage provides HostedHubPage(
+                                    s.channel?.key ?: HomePagerPage.Inbox, page, destination = true, searchOnly = s.openSearchOnEntry,
+                                ),
+                            ) { render(Screen.Hub) }
+                        }
                     }
-                    androidx.compose.runtime.LaunchedEffect(page) { page.load(restoreSelection = false) }
-                    androidx.compose.runtime.CompositionLocalProvider(
-                        LocalHostedHubPage provides HostedHubPage(s.channel?.key ?: HomePagerPage.Inbox, page, destination = true),
-                    ) { render(Screen.Hub) }
                 }
                 is Screen.CalendarDate -> ProfileCalendarDate(api, profiles.scopeId, s.day, onBack = { pop() })
                 is Screen.CalendarEventForm -> CalendarEventPage(api, s, onBack = { pop() })
@@ -499,7 +517,9 @@ fun App(
                     onAccounts = { push(Screen.Accounts) },
                     onLabels = { push(Screen.Labels) },
                     onEditPerson = { push(Screen.EditPerson(it)) },
-                    onNewConversation = { push(Screen.NewConversation) },
+                    onOpenSearchChat = ::openHubConversation,
+                    onOpenInboxSearch = { push(it) },
+                    onDismissInboxSearch = if (hostedHome?.searchOnly == true) ::pop else null,
                     onReviewSearchAudience = {
                         val review = SearchAudienceReview(it.scope.profileId, it.mode, it.picks)
                         if (stack.top.screen != review) push(review)
@@ -674,6 +694,7 @@ fun App(
                     onShare = { push(Screen.Connect(sharePersonId = it)) },
                     onOpenProfile = { push(Screen.Profile(it)) },
                     onOpenMap = { push(Screen.GraphMap(it)) },
+                    onOpenFinderMap = { push(Screen.GraphMap(finderConversation = it)) },
                     onOpenAddressMap = { focus, place ->
                         push(Screen.GraphMap(focusPerson = focus.personId, focusPlace = place.id).also {
                             it.preview = focus.onlyPlace(place.id)
@@ -684,7 +705,7 @@ fun App(
                     onOpenDate = { push(Screen.CalendarDate(it)) },
                     onPickLocation = { push(Screen.GraphMap(pickFor = it)) },
                     onOpenPersonMap = { preview ->
-                        push(Screen.GraphMap(focusPerson = preview.personId).also {
+                        push(Screen.GraphMap(focusPerson = preview.personId, fromProfileMap = true).also {
                             it.preview = preview
                             it.previewProfile = profiles.active
                         })
@@ -702,20 +723,13 @@ fun App(
                 is Screen.VoiceClone -> VoiceClonePage(api, s.personId, onBack = { pop() }, forMux = s.forMux)
                 is Screen.Activity -> ActivityScreen(api, s.personId, onBack = { pop() },
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
-                Screen.NewConversation, Screen.NewBroadcast, is SearchAudienceReview -> androidx.compose.runtime.key(profiles.active, s) {
-                    val audience = s as? SearchAudienceReview
-                    val eligible = audience == null || audience.profileId == (profiles.scopeId ?: EverythingProfileId) && !IncognitoState.on
-                    if (audience == null || profiles.loaded && eligible) {
-                        NewConversationScreen(
-                            api, onBack = { pop() },
+                is SearchAudienceReview -> androidx.compose.runtime.key(profiles.active, s) {
+                    val eligible = s.profileId == (profiles.scopeId ?: EverythingProfileId) && !IncognitoState.on &&
+                        s.mode != NewChatMode.Conversation && s.picks.isNotEmpty() && chatSelectionProblem(s.mode, s.picks) == null
+                    if (profiles.loaded && eligible) {
+                        SearchAudienceReviewScreen(api, s.mode, s.picks, s.profileId, onBack = { pop() },
                             onOpenConversation = { id, title -> replace(Screen.Channel(id, title)) },
-                            onOpenPerson = { replace(Screen.Person(it)) },
-                            onOpenTypedEmail = { push(it) },
-                            onOpenGroup = { replace(Screen.Group(it)) },
-                            onOpenProfile = { replace(Screen.Profile(it)) },
                             onOpenBlast = { replace(Screen.Blast(it)) },
-                            initialMode = audience?.mode ?: if (s == Screen.NewBroadcast) NewChatMode.Blast else null,
-                            initialAudience = audience?.picks.orEmpty(),
                         )
                     } else androidx.compose.runtime.LaunchedEffect(screenActive, profiles.loaded, eligible) {
                         if (screenActive && profiles.loaded && !eligible) pop()
@@ -780,7 +794,8 @@ fun App(
                 Screen.McpActivityLog -> McpActivityLogScreen(api, onBack = { pop() })
                 is Screen.McpClient -> McpClientScreen(api, s.clientId, onBack = { pop() })
                 Screen.Labels -> LabelsScreen(api, onBack = { pop() })
-                Screen.Broadcasts -> BroadcastsScreen(api, onBack = { pop() }, onNew = { push(Screen.NewBroadcast) },
+                Screen.Broadcasts -> BroadcastsScreen(api, onBack = { pop() },
+                    onNew = { push(Screen.HubChannel(null, selectBlastAudience = true)) },
                     onOpen = { push(Screen.Broadcast(it)) }, onOpenBlast = { push(Screen.Blast(it)) })
                 is Screen.EditBlast -> BlastAudienceScreen(api, s.id, onBack = { pop() }, onSaved = { pop() })
                 is Screen.Blast -> BlastScreen(api, s.id, s.firstItemId, onBack = { pop() }, onEdit = { push(Screen.EditBlast(s.id)) },
@@ -820,6 +835,7 @@ fun App(
                         onOpenPhotos = { id, name -> push(Screen.GPhotosTimeline(id, name)) },
                         onOpenActivitySource = { push(Screen.Channel(it.conversationId, "")) },
                         finderConversation = s.finderConversation,
+                        fromProfileMap = s.fromProfileMap,
                         onOpenDevice = { id, title -> push(Screen.Channel(id, title)) })
                 }
                 Screen.GraphSettings -> GraphSettingsScreen(api, onBack = { pop() },
@@ -833,7 +849,7 @@ fun App(
                 is Screen.ProfileEdit -> ProfileEditScreen(api, s.profileId, onBack = { pop() },
                     onOpenThread = { push(threadScreen(it, profileId = profiles.scopeId)) })
                 is Screen.Changelog -> ReleaseHistoryScreen(muxReleaseHistory, s.openedThrough, changelogProgress, onBack = { pop() })
-                Screen.RetiredBuildChecks -> Unit
+                Screen.RetiredBuildChecks, Screen.RetiredNewConversation, Screen.RetiredNewBroadcast -> Unit
                 Screen.Settings -> SettingsScreen(api, settingsNav, onBack = { pop() }, embed = { render(it) })
                 is Screen.SettingsPage -> SettingsPage(api, s.section, settingsNav, onBack = { pop() })
                 Screen.Licences -> OpenSourceLicencesScreen(onBack = { pop() }, onOpen = { push(Screen.LicenceText(it)) })

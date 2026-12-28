@@ -64,7 +64,17 @@ internal data class FinderDeviceSummary(
     val source: String = "manual",
     val history: List<FinderStatusObservation> = emptyList(),
     val canPlaySound: Boolean = false,
+    val avatar: String = "",
+    val relationship: String = "",
+    val inMyProfile: Boolean = false,
 )
+
+internal fun FinderDeviceSummary.relationshipLabel(): String? = when {
+    inMyProfile -> "In My profile"
+    relationship == "owned" -> "Owned by this account"
+    relationship == "family_shared" -> "Family shared"
+    else -> null
+}
 
 @Serializable
 private data class FinderRefreshResult(val refreshed: Boolean = false)
@@ -245,11 +255,16 @@ internal fun FinderAccountDevices(
         if (saved == null && loadError == null) Text("Loading devices…")
         if (saved?.isEmpty() == true) Text(if (connected) "Devices appear after the first successful check."
             else "This account has no saved entries.")
+        if (saved.orEmpty().any { it.relationship == "owned" && !it.inMyProfile }) {
+            Text("Automatic grouping uses the matching verified Gmail or Outlook address in the same Mux profile.",
+                style = MaterialTheme.typography.bodySmall)
+        }
         for (device in saved.orEmpty()) {
             Row(Modifier.fillMaxWidth()) {
                 Column(Modifier.weight(1f)) {
                     Text(device.name, style = MaterialTheme.typography.bodyLarge)
-                    Text(finderReportedStatus(device.status), style = MaterialTheme.typography.bodySmall)
+                    Text(listOfNotNull(finderReportedStatus(device.status), device.relationshipLabel()).joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall)
                     if (device.recordedAt > 0) Text("Saved ${shortDate(device.recordedAt)}", style = MaterialTheme.typography.bodySmall)
                     if (device.conversationId > 0) TextButton(onClick = {
                         AppNavigation.request(NavRequest.Conversation(device.conversationId, device.name))

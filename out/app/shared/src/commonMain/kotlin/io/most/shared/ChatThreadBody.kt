@@ -23,9 +23,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 @Composable
-internal fun ChatThreadBody(insets: PaddingValues, content: @Composable ColumnScope.() -> Unit) {
+internal fun ChatThreadBody(insets: PaddingValues, acceptsFileDrop: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
     val pane = Modifier.padding(insets).fillMaxSize().imePadding()
-    if (platformCapabilities.macSystemSources) {
+    if (platformCapabilities.macSystemSources && acceptsFileDrop) {
         val fileDrop = remember { ChatFileDropHost() }
         CompositionLocalProvider(LocalChatFileDrop provides fileDrop) {
             Column(pane.then(chatFileDropModifier(fileDrop)), content = content)
@@ -36,8 +36,8 @@ internal fun ChatThreadBody(insets: PaddingValues, content: @Composable ColumnSc
 }
 
 @Composable
-internal fun ChatHistoryProgress() {
-    LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp).semantics { contentDescription = "Loading messages" })
+internal fun ChatHistoryProgress(description: String = "Loading messages") {
+    LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp).semantics { contentDescription = description })
 }
 
 /** The newest message is next to the composer, with the same gutters for every chat thread. */

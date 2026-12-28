@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"sort"
 	"strings"
+
+	"most/core/store"
 )
 
 // Email networks: an email identity alone does not make its person "known" for thread purposes.
@@ -141,7 +143,8 @@ func (e *Engine) classify(ctx context.Context, snap *snapshot, plans []*personPl
 	// determines thread placement only. Sending still checks the original connector route.
 	isOwnDeviceChat := func(c *conv) bool {
 		ids := members[c.id]
-		if primarySelf == 0 || len(ids) != 1 || (c.network != "kdeconnect" && c.network != "localsend" && c.network != muxChatIdentityNetwork) {
+		if primarySelf == 0 || len(ids) != 1 || (c.network != "kdeconnect" && c.network != "localsend" &&
+			c.network != muxChatIdentityNetwork && c.network != store.AppleFindMyNetwork) {
 			return false
 		}
 		index, ok := snap.byID[ids[0]]
@@ -149,6 +152,9 @@ func (e *Engine) classify(ctx context.Context, snap *snapshot, plans []*personPl
 			return false
 		}
 		ref := snap.idents[index].Ref
+		if c.network == store.AppleFindMyNetwork {
+			return snap.finderSelf[ref] && c.nativeID == ref.NativeID && strings.HasPrefix(ref.NativeID, store.FinderDeviceNativeID(c.accountID, ""))
+		}
 		if c.network == muxChatIdentityNetwork {
 			return ref.Network == c.network && snap.ownMuxChats[ref.NativeID] &&
 				c.accountID == muxChatIdentityNetwork+":"+ref.NativeID && c.nativeID == c.accountID+"/dm"

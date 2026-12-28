@@ -115,7 +115,9 @@ internal fun HubScreen(
     /** The rail's + in edit mode: New label opens the Labels screen (views.md "Channel rail"). */
     onLabels: () -> Unit = {},
     onEditPerson: (Long) -> Unit,
-    onNewConversation: () -> Unit,
+    onOpenSearchChat: (Screen) -> Unit = {},
+    onOpenInboxSearch: (Screen.HubChannel) -> Unit,
+    onDismissInboxSearch: (() -> Unit)? = null,
     onOpenFollowUp: (Long) -> Unit = {},
     onEditGroup: (Long) -> Unit,
     /** Settings, the home of everything that is not a quick action (views.md "Settings"). */
@@ -198,12 +200,17 @@ internal fun HubScreen(
     val profiles = LocalProfiles.current
     val profileId = profiles?.scopeId
     val phonePage = channel.isPhonePage() && (phoneRole == PhoneRoleState.Held || dialer != null)
-    val audienceScope = if (onReviewSearchAudience != null && session.searching && session.type == null &&
-        profiles?.loaded != false && !IncognitoState.on && !dialPad && !calendar && !photos && !scheduled && !followUpFilter && !phonePage) {
-        SearchAudienceScope(profileId ?: EverythingProfileId, searchScope)
+    val searchProfile = profileId ?: EverythingProfileId
+    val incognito = IncognitoState.on
+    val canStartChat = profiles?.loaded != false && !dialPad && !calendar && !photos && !scheduled && !followUpFilter && !phonePage
+    val audienceScope = if (canStartChat && onReviewSearchAudience != null && session.searching && session.type == null && !incognito) {
+        SearchAudienceScope(searchProfile, searchScope)
     } else null
     val searchAudience = session.audienceFor(audienceScope)
     val currentAudienceScope by rememberUpdatedState(audienceScope)
+    val searchChatScope = if (canStartChat) session.chatEntryScope(searchProfile, incognito, searchScope, filter) else null
+    val currentSearchChatScope by rememberUpdatedState(searchChatScope.takeIf { hubPageActive })
+    var searchChatBusy by remember(searchChatScope) { mutableStateOf(false) }
     LaunchedEffect(session, audienceScope) { session.clearAudienceOutside(audienceScope) }
     var showPhoneHistory by rememberSaveable(channel?.key, profileId) { mutableStateOf(false) }
     var phoneQuery by rememberSaveable(channel?.key, profileId) { mutableStateOf("") }
@@ -553,14 +560,44 @@ internal fun HubScreen(
     // The dedicated dial mode opens without the keyboard. The field can still take a typed name.
     val dialPadNow by rememberUpdatedState(dialPad)
     fun openSearch() { search.animateTo(scope, true); session.open() }
-    LaunchedEffect(session.focusRequests) {
-        if (session.focusRequests == 0) return@LaunchedEffect
+    LaunchedEffect(session, session.focusRequests) {
+        if (!session.takeFocusRequest()) return@LaunchedEffect
         search.animateTo(scope, true)
         if (!calendar) snapshotFlow { search.fraction == 1f && search.extent > 0f }.first { it }
         withFrameNanos { }
         if (session.searching && !dialPadNow && focus.requestFocus()) keyboard?.show()
     }
     fun hideKeyboard() { keyboard?.hide(); focusManager.clearFocus() }
+    fun openSearchChat(source: SearchChatScope, query: String, pick: ChatPick) {
+        if (currentSearchChatScope != source || session.query != query || searchChatBusy) return
+        val selection = session.audienceFor(currentAudienceScope)
+        if (selection != null && pick.phone.isBlank()) return
+        searchChatBusy = true
+        hideKeyboard()
+        scope.launch {
+            try {
+                if (selection != null) {
+                    val person = api.addPhoneRecipient(pick.phone, source.profileId).chatPick()
+                    check(person.id > 0) { "Couldn’t add the phone recipient." }
+                    if (currentSearchChatScope == source && currentAudienceScope == selection.scope) {
+                        session.addAudiencePhone(selection, pick, person)
+                    }
+                } else {
+                    val target = api.searchChatDestination(pick, source.profileId, accounts)
+                    if (currentSearchChatScope == source && session.query == query && session.audienceFor(currentAudienceScope) == null) {
+                        if (target == null) error = "This chat is unavailable in this profile."
+                        else onOpenSearchChat(target)
+                    }
+                }
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+                if (currentSearchChatScope == source && session.query == query) error = e.message ?: "Couldn’t open the chat."
+            } finally {
+                searchChatBusy = false
+            }
+        }
+    }
+
     // The floating buttons and pull-to-refresh (views.md "Hub buttons").
     val canDial = platformCapabilities.dialPad && (phoneRole == PhoneRoleState.Held || dialer != null)
     val hubButtonList = hubButtons(canDial)
@@ -599,6 +636,10 @@ internal fun HubScreen(
         if (filter == HubFilter()) {
             if (afterSwipe) search.snapTo(false) else search.animateTo(scope, false)
         }
+    }
+    fun dismissSearch(afterSwipe: Boolean = false) {
+        exitSearch(afterSwipe)
+        onDismissInboxSearch?.invoke()
     }
     // A rail entry that opens another screen leaves search first (views.md "Search and filters").
     fun leaveSearchFor(go: () -> Unit) { if (session.searching) { session.rail(RailTap.Destination); exitSearch() }; go() }
@@ -693,7 +734,7 @@ internal fun HubScreen(
                 chrome.pick(g)
             }
             // One Back closes search, its keyboard and its area, whether the field has focus or not.
-            HubBack.ExitSearch -> { session.back(); exitSearch() }
+            HubBack.ExitSearch -> dismissSearch()
             HubBack.ToInbox -> chrome.pick(null)
             HubBack.Exit -> {}
         }
@@ -860,8 +901,11 @@ internal fun HubScreen(
     }, floatingActionButton = {
         if (showHubButtons) HubButtonStack(hubButtonList, stackShown, muxAIDock = muxAIDock, onClick = { button ->
             when (button) {
-                HubButton.Search -> { dialPadRequested = false; openSearch() }
-                HubButton.New -> onNewConversation()
+                HubButton.Search -> {
+                    dialPadRequested = false
+                    val inbox = inboxSearchFromFilter(searchScope, filter)
+                    if (inbox == null) openSearch() else onOpenInboxSearch(inbox)
+                }
                 HubButton.DialPad -> if (phoneRole == PhoneRoleState.Held) {
                     dialPadRequested = true
                     session.clear()
@@ -909,10 +953,10 @@ internal fun HubScreen(
             PullDownReveal(search, searchPinned, Modifier.fillMaxSize(), onHidden = { focusManager.clearFocus() },
                 onShown = { session.open() }, revealByPull = false,
                 dismissSwipe = searchDismissSwipe.takeIf { session.searching }, keepHeaderOnDismiss = keepSearchHeader,
-                onSwipeDismiss = { exitSearch(afterSwipe = true) },
+                onSwipeDismiss = { dismissSearch(afterSwipe = true) },
                 header = {
                 Column(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
-                    HubSearchBar(session, focus, onExit = { if (searchAudience != null) session.cancelAudience() else exitSearch() },
+                    HubSearchBar(session, focus, onExit = { if (searchAudience != null) session.cancelAudience() else dismissSearch() },
                         hint = when {
                             dialPad -> "Search or dial a number"
                             searchAudience != null -> "Search people or groups"
@@ -1008,8 +1052,8 @@ internal fun HubScreen(
                             Modifier.padding(16.dp))
                     }
                 }
-                session.searching -> Crossfade(session.showsResults || followUps.isNotEmpty() || searchScope.canBrowseContacts(), label = "search") { results ->
-                    if (!results) SearchStart(Modifier.dismissSearchOnSwipe(searchDismissSwipe) { exitSearch(afterSwipe = true) }
+                session.searching -> Crossfade(session.showsResults || followUps.isNotEmpty() || searchScope.canBrowseContacts() || searchChatScope != null, label = "search") { results ->
+                    if (!results) SearchStart(Modifier.dismissSearchOnSwipe(searchDismissSwipe) { dismissSearch(afterSwipe = true) }
                         .moveWithSearchSwipe(searchDismissSwipe), selectingRecipients = searchAudience != null)
                     else Column(Modifier.nestedScroll(hideKeyboardOnScroll)) {
                         if (followUps.isNotEmpty() && searchAudience == null) {
@@ -1029,11 +1073,14 @@ internal fun HubScreen(
                             rail = searchScope, railScopeRevision = railScopeRevision,
                             destinations = destinations,
                             dismissSwipe = searchDismissSwipe,
-                            onSwipeDismiss = { exitSearch(afterSwipe = true) },
+                            onSwipeDismiss = { dismissSearch(afterSwipe = true) },
                             audience = searchAudience,
                             onSelectRecipient = audienceScope?.let { source -> { pick ->
                                 if (currentAudienceScope == source && session.query == query) session.toggleAudienceRecipient(source, pick)
                             } },
+                            searchChatScope = searchChatScope,
+                            onOpenChatEntry = searchChatScope?.let { source -> { pick -> openSearchChat(source, query, pick) } },
+                            chatEntryBusy = searchChatBusy,
                             onOpenDestination = { target ->
                                 if (target.hubChannel() != null) {
                                     leaveSearchFor { onOpenSearchDestination?.invoke(target) }
@@ -1048,17 +1095,7 @@ internal fun HubScreen(
                             onOpenPerson = onOpenPerson,
                             onOpenContactChat = { id ->
                                 scope.launch {
-                                    val target = try {
-                                        val person = api.person(id, profileId.orEmpty())
-                                        if (person.channels.isNotEmpty() || person.newChats.any { it.canUseComposer(accounts) }) {
-                                            Screen.Person(id)
-                                        } else {
-                                            personEntryScreen(person.forPersonComposer(accounts), api.emailAddresses(id, profileId.orEmpty()))
-                                        }
-                                    } catch (e: Exception) {
-                                        e.rethrowCancellation()
-                                        Screen.Profile(id)
-                                    }
+                                    val target = api.searchContactDestination(id, profileId.orEmpty(), accounts)
                                     if (currentSearchProfile == profileId && session.audienceFor(currentAudienceScope) == null) {
                                         if (target is Screen.Person) onOpenContactChat(id) else onOpenProfile(id)
                                     }

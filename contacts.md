@@ -216,9 +216,12 @@ mechanism and leaves pairing, verification and sending permissions as they were.
 ## Find devices
 
 A saved [Find device](find-devices.md) has its own account-scoped identity and can be linked
-through the existing manual contact merge and split controls. Names do not match devices.
-A link shares the contact grouping and leaves all messaging and device actions bound to their
-original account and exact device or recipient.
+through the existing manual contact merge and split controls. After a successful Apple Find My
+refresh, Mux can suggest linking a device Apple identifies as belonging to that account when the
+verified Apple Account email matches exactly one saved contact. The user reviews and accepts the
+suggestion. Device names supply no ownership evidence. A link shares the contact grouping and
+leaves all messaging and device actions bound to their original account and exact device or
+recipient.
 
 ## Network directories and file imports
 

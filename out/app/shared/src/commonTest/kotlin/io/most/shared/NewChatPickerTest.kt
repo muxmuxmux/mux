@@ -20,36 +20,27 @@ class NewChatPickerTest {
     private val group = ChatPick(3, "Cycling", group = true)
 
     @Test
-    fun modeKeepsValidManualChoicesAndFallsBackOnlyOnKnownIncompatibility() {
+    fun selectionEligibilityKeepsOneDirectTargetAndValidGroupOrBlastAudiences() {
         assertEquals(listOf("Conversation", "Group", "Blast"), NewChatMode.entries.map { it.label })
-        assertNull(chatSelectionProblem(automaticChatMode(emptyList()), emptyList()))
-        assertEquals(NewChatMode.Conversation, automaticChatMode(listOf(alice)))
-        assertEquals(NewChatMode.Group, automaticChatMode(listOf(alice, bob)))
-        assertEquals(NewChatMode.Conversation, automaticChatMode(listOf(group)))
-        assertFalse(canPickChatMode(NewChatMode.Conversation, listOf(alice, bob), groupAvailable = null))
+        assertNull(chatSelectionProblem(NewChatMode.Conversation, listOf(alice)))
+        assertNotNull(chatSelectionProblem(NewChatMode.Conversation, listOf(alice, bob)))
         assertNull(chatSelectionProblem(NewChatMode.Conversation, listOf(group)))
         assertNotNull(chatSelectionProblem(NewChatMode.Group, listOf(alice)))
-        assertNull(chatSelectionProblem(NewChatMode.Group, listOf(group)))
-        assertFalse(canPickChatMode(NewChatMode.Blast, listOf(alice), groupAvailable = false))
-        assertNull(chatSelectionProblem(NewChatMode.Blast, listOf(group)))
-        assertEquals(NewChatMode.Conversation, selectedChatMode(NewChatMode.Blast, listOf(alice), groupAvailable = false))
-        assertEquals(NewChatMode.Group, selectedChatMode(NewChatMode.Conversation, listOf(alice, bob), groupAvailable = null))
-        assertEquals(NewChatMode.Group, selectedChatMode(NewChatMode.Group, listOf(group), groupAvailable = null))
-        assertEquals(NewChatMode.Conversation, selectedChatMode(NewChatMode.Group, listOf(group), groupAvailable = false))
-        assertEquals(NewChatMode.Blast, selectedChatMode(NewChatMode.Group, listOf(alice, bob), groupAvailable = false))
-        assertEquals(NewChatMode.Blast, selectedChatMode(NewChatMode.Blast, listOf(alice, bob), groupAvailable = true))
-        assertEquals(NewChatMode.Group, selectedChatMode(NewChatMode.Blast, listOf(alice, bob), groupAvailable = true, blastAvailable = false))
+        assertNotNull(chatSelectionProblem(NewChatMode.Blast, listOf(alice)))
+        for (mode in listOf(NewChatMode.Group, NewChatMode.Blast)) {
+            assertNull(chatSelectionProblem(mode, listOf(alice, bob)))
+            assertNull(chatSelectionProblem(mode, listOf(group)))
+        }
     }
 
     @Test
     fun typedEmailIsAConversationRecipientOnly() {
         val email = ChatPick(0, "Alice+News@Example.com", email = "Alice+News@Example.com")
-        assertEquals(NewChatMode.Conversation, automaticChatMode(listOf(email)))
         assertNull(chatSelectionProblem(NewChatMode.Conversation, listOf(email)))
         assertNotNull(chatSelectionProblem(NewChatMode.Group, listOf(email)))
         assertNotNull(chatSelectionProblem(NewChatMode.Blast, listOf(email)))
         assertNotNull(chatSelectionProblem(NewChatMode.Conversation, listOf(alice, email)))
-        assertNotNull(chatSelectionProblem(automaticChatMode(listOf(group, email)), listOf(group, email)))
+        assertNotNull(chatSelectionProblem(NewChatMode.Group, listOf(group, email)))
         assertEquals("email:alice+news@example.com", email.threadId)
     }
 
@@ -68,19 +59,6 @@ class NewChatPickerTest {
     }
 
     @Test
-    fun searchAnchorsOnlyTheNewSettledQueryIncludingAnExplicitClear() {
-        val previous = chatPickerQueryKey("Alice")
-        val query = chatPickerQueryKey("  Bob  ")
-        assertEquals("Bob", query)
-        assertEquals(chatPickerQueryKey("Bob"), query)
-        assertFalse(shouldAnchorChatPicker(query, null))
-        assertFalse(shouldAnchorChatPicker(query, previous))
-        assertTrue(shouldAnchorChatPicker(query, query))
-        assertFalse(shouldAnchorChatPicker(null, query))
-        assertTrue(shouldAnchorChatPicker(chatPickerQueryKey(" "), ""))
-    }
-
-    @Test
     fun phoneQueryRecognizesNumbersWithoutTreatingTextAsAnAddress() {
         assertEquals("+16135550101", typedChatPhone(" +1 (613) 555-0101 "))
         assertEquals("+16135550101", typedChatPhone("00 1 613 555 0101"))
@@ -90,7 +68,7 @@ class NewChatPickerTest {
         assertNull(typedChatPhone("+12"))
         val phone = ChatPick(0, "+1 613 555 0101", phone = "+16135550101")
         assertNull(chatSelectionProblem(NewChatMode.Conversation, listOf(phone)))
-        assertFalse(canPickChatMode(NewChatMode.Blast, listOf(phone), groupAvailable = null))
+        assertNotNull(chatSelectionProblem(NewChatMode.Blast, listOf(phone)))
         assertNotNull(chatSelectionProblem(NewChatMode.Blast, listOf(phone, alice)))
     }
 
@@ -99,17 +77,36 @@ class NewChatPickerTest {
         val calls = mutableListOf<Pair<String, JsonObject>>()
         val api = fakeApi(calls) { """{"group_id":4,"title":"Cycling"}""" }
         val phone = ChatPick(0, "+1 613 555 0101", phone = "+16135550101")
-        assertEquals(4L, api.openPickedChat(group.copy(mergedGroup = true), "work").groupId)
-        api.openPickedChat(group, "work")
-        api.openPickedChat(alice, "work")
-        api.openPickedChat(phone, "work")
-        assertEquals(List(4) { "chat.direct_open" }, calls.map { it.first })
+        assertEquals(Screen.Group(4), api.searchChatDestination(group.copy(mergedGroup = true), "work", emptyList()))
+        api.searchChatDestination(group, "work", emptyList())
+        api.searchChatDestination(phone, "work", emptyList())
+        assertEquals(List(3) { "chat.direct_open" }, calls.map { it.first })
         assertEquals(listOf(
             JsonObject(mapOf("profile_id" to JsonPrimitive("work"), "group_id" to JsonPrimitive(3))),
             JsonObject(mapOf("profile_id" to JsonPrimitive("work"), "conversation_id" to JsonPrimitive(3))),
-            JsonObject(mapOf("profile_id" to JsonPrimitive("work"), "person_id" to JsonPrimitive(1))),
             JsonObject(mapOf("profile_id" to JsonPrimitive("work"), "phone" to JsonPrimitive("+16135550101"))),
         ), calls.map { it.second })
+    }
+
+    @Test
+    fun savedContactOpensItsExistingChatOrProfileWithoutCreatingAChat() = runTest {
+        val calls = mutableListOf<Pair<String, JsonObject>>()
+        val api = fakeApi(calls) { method ->
+            when (method) {
+                "person.get" -> if (calls.last().second["person_id"] == JsonPrimitive(alice.id)) {
+                    """{"id":1,"channels":[{"id":9}]}"""
+                } else {
+                    """{"id":2}"""
+                }
+                "email.addresses" -> "[]"
+                else -> error("Opening a saved contact attempted $method")
+            }
+        }
+        assertEquals(Screen.Person(alice.id), api.searchChatDestination(alice, "work", emptyList()))
+        assertEquals(Screen.Profile(bob.id), api.searchChatDestination(bob, "work", emptyList()))
+        assertEquals(listOf("person.get", "person.get", "email.addresses"), calls.map { it.first })
+        assertEquals(listOf(alice.id, bob.id, bob.id).map { JsonPrimitive(it) }, calls.map { it.second["person_id"] })
+        assertTrue(calls.all { it.second["profile_id"] == JsonPrimitive("work") })
     }
 
     @Test
@@ -142,10 +139,10 @@ class NewChatPickerTest {
                 }
             }
             val pick = ChatPick(0, if (known) "Alice" else address, email = address)
-            val screen = assertNotNull(pick.typedEmailConversation(NewChatMode.Conversation))
+            val screen = api.searchChatDestination(pick, "work", emptyList()) as Screen.Person
             assertEquals(Screen.Person(personId = 0, typedEmail = address), screen)
             assertNull(pick.typedEmailConversation(NewChatMode.Group))
-            val stack = BackStack(Screen.Hub, Screen.NewConversation)
+            val stack = BackStack(Screen.Hub)
             stack.push(screen)
             assertEquals(screen, stack.top.screen)
             val details = assertNotNull(api.emailAddressDetails(screen.typedEmail, "work"))
@@ -163,9 +160,20 @@ class NewChatPickerTest {
             }
             assertNull(resolveReply(details.person(), reply, details.copy(compose = details.compose.copy(accounts = emptyList())).replyOptions))
             stack.pop()
-            assertEquals(Screen.NewConversation, stack.top.screen)
+            assertEquals(Screen.Hub, stack.top.screen)
             calls.clear()
         }
+    }
+
+    @Test
+    fun savedStandalonePickerEntriesRestoreToTheirSurroundingScreens() {
+        val restored = BackStack.restore("""{"entries":[
+            {"id":0,"screen":{"type":"io.most.shared.Screen.Hub"}},
+            {"id":1,"screen":{"type":"io.most.shared.Screen.NewConversation"}},
+            {"id":2,"screen":{"type":"io.most.shared.Screen.Broadcasts"}},
+            {"id":3,"screen":{"type":"io.most.shared.Screen.NewBroadcast"}}
+        ],"nextId":4}""")
+        assertEquals(listOf(Screen.Hub, Screen.Broadcasts), assertNotNull(restored).screens)
     }
 
     @Test
@@ -230,23 +238,20 @@ class NewChatPickerTest {
     }
 
     @Test
-    fun quickBlastRequiresOneExactRouteForEveryRecipientOnTheSameNetwork() {
+    fun reviewedBlastNeedsEveryRecipientAndKeepsExactRoutes() {
         val existing = BroadcastChannel(9, "signal")
         val newRoute = BroadcastChannel(network = "signal", routeId = "route:fictional:bob")
         val a = recipient(alice, listOf(existing), default = 9)
         val b = recipient(bob, listOf(newRoute), default = 0).copy(routeId = newRoute.routeId)
         val picks = listOf(alice, bob)
-        val candidates = BlastCandidates(listOf(a, b))
-        assertEquals(listOf(BlastMember(alice.threadId, 9), BlastMember(bob.threadId, routeId = newRoute.routeId)),
-            candidates.directBlastMembers(picks))
-        assertTrue(candidates.canRouteAudience(picks))
-        assertEquals(newRoute, blastPickerRoute(b, emptyMap()))
-        assertNull(candidates.copy(recipients = listOf(a)).directBlastMembers(picks))
-        assertFalse(candidates.copy(recipients = listOf(a, b.copy(channels = emptyList()))).canRouteAudience(picks))
-        assertNull(candidates.copy(recipients = listOf(a, b.copy(channels = listOf(newRoute.copy(network = "whatsapp"))))).directBlastMembers(picks))
+        assertTrue(BlastCandidates(listOf(a, b)).hasExactAudience(picks))
+        assertFalse(BlastCandidates(listOf(a)).hasExactAudience(picks))
+        assertEquals(BlastMember(alice.threadId, 9), blastPickerRoute(a, emptyMap())?.blastMember(alice.threadId))
+        assertEquals(BlastMember(bob.threadId, routeId = newRoute.routeId),
+            blastPickerRoute(b, emptyMap())?.blastMember(bob.threadId))
+        assertNull(blastPickerRoute(b.copy(channels = emptyList()), emptyMap()))
         val secondAccount = newRoute.copy(accountId = "signal:alternate", routeId = "route:fictional:alternate")
         val ambiguous = b.copy(channels = listOf(newRoute, secondAccount))
-        assertNull(candidates.copy(recipients = listOf(a, ambiguous)).directBlastMembers(picks))
         assertEquals(secondAccount, blastPickerRoute(ambiguous, mapOf(b.threadId to secondAccount.pickerKey)))
     }
 
@@ -291,7 +296,7 @@ class NewChatPickerTest {
     }
 
     @Test
-    fun anExactExistingGroupPreventsQuickCreateAndOpensItsReviewedRoom() = runTest {
+    fun anExactExistingGroupOpensItsReviewedRoom() = runTest {
         val calls = mutableListOf<Pair<String, JsonObject>>()
         val api = fakeApi(calls) { method ->
             when (method) {
@@ -304,8 +309,8 @@ class NewChatPickerTest {
         val options = api.newGroupOptions(picks, "work")
         val match = options.availableGroupMatches().single()
         assertEquals("+16135550101", match.recipients.single().address)
-        assertNull(options.quickGroupRoute())
-        assertNotNull(options.copy(existingGroups = emptyList()).quickGroupRoute())
+        assertEquals(10L, match.conversationId)
+        assertEquals("signal:work", options.availableGroupRoutes().single().accountId)
         assertEquals(10L, api.openSelectedGroupMatch(match, picks, "work").conversationId)
         assertEquals(listOf("chat.group_options", "chat.open_group_match"), calls.map { it.first })
         val request = calls.last().second
@@ -341,7 +346,6 @@ class NewChatPickerTest {
                 NewGroupRecipientOptions(alice.id, "Alice", listOf(first, second)),
                 NewGroupRecipientOptions(bob.id, "Bob", listOf(bobOnly)),
             ))
-        assertNull(NewGroupOptions(candidates = listOf(route)).quickGroupRoute())
         assertNull(route.reviewedRecipientChoices(emptyMap()))
         assertNull(route.reviewedRecipientChoices(mapOf(alice.id to "stale")))
         val explicit = mapOf(alice.id to second.recipientKey)

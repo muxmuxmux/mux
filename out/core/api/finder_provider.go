@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -285,15 +287,36 @@ func (c *Core) readFinderDevices(ctx context.Context, connection *finderConnecti
 
 func (c *Core) projectFinderDevices(ctx context.Context, account *store.Account, devices []finder.Device) (map[string]finder.Device, error) {
 	roster := make(map[string]finder.Device, len(devices))
+	order := make([]string, 0, len(devices))
+	ownedIDs := make(map[string]bool)
 	for _, source := range devices {
 		if source.ID == "" || len(source.ID) > 1024 {
 			continue
 		}
 		id := finder.DeviceID(source.ID)
-		if _, repeated := roster[id]; repeated {
+		if previous, repeated := roster[id]; repeated {
+			delete(ownedIDs, id)
+			previous.Duplicate = true
+			if previous.AccountOwned != source.AccountOwned || previous.FamilyShared != source.FamilyShared {
+				previous.AccountOwned = false
+				previous.FamilyShared = false
+			}
+			previous.CanPlaySound = false
+			roster[id] = previous
 			continue
 		}
+		if source.FamilyShared || source.Duplicate {
+			source.CanPlaySound = false
+		}
+		order = append(order, id)
 		roster[id] = source
+		if source.AccountOwned && !source.FamilyShared && !source.Duplicate {
+			ownedIDs[id] = true
+		}
+	}
+	// Resolve the whole roster before persisting anything that might be read as ownership evidence.
+	for _, id := range order {
+		source := roster[id]
 		name, err := finderName(source.Name)
 		if err != nil {
 			name = "Find device"
@@ -306,6 +329,12 @@ func (c *Core) projectFinderDevices(ctx context.Context, account *store.Account,
 		observation := store.FinderObservation{FinderStatus: store.FinderStatus{
 			Status: source.Status, RecordedAt: now.UnixMilli(), LastSeenAt: seen,
 		}}
+		switch {
+		case source.FamilyShared:
+			observation.Relationship = "family_shared"
+		case source.AccountOwned:
+			observation.Relationship = "owned"
+		}
 		if source.Position != nil {
 			observation.Location = &store.FinderPosition{Lat: source.Position.Lat, Lng: source.Position.Lng}
 		}
@@ -316,6 +345,13 @@ func (c *Core) projectFinderDevices(ctx context.Context, account *store.Account,
 			return nil, err
 		}
 		(*sink)(c).ConversationChanged(ctx, device.ConversationID)
+	}
+	if account.Network == store.AppleFindMyNetwork {
+		owned := slices.Sorted(maps.Keys(ownedIDs))
+		if err := c.Store.SetSourceStateJSON(ctx, account.ID, store.AppleFinderOwnedDevicesState, owned); err != nil {
+			return nil, err
+		}
+		c.markPeopleDirty()
 	}
 	return roster, nil
 }

@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"slices"
 	"testing"
 	"time"
 
@@ -10,6 +11,37 @@ import (
 	"most/core/people"
 	"most/core/store"
 )
+
+func TestSelfProfileOmitsExactFinderIdentitiesOutsideTheAccountScope(t *testing.T) {
+	const inside, outside = "applefindmy:provider:inside", "applefindmy:provider:outside"
+	const device = "provider-fixture-laptop"
+	makeChannel := func(id int64, account string) *people.Channel {
+		return &people.Channel{Conversation: &store.Conversation{
+			ID: id, AccountID: account, Network: store.AppleFindMyNetwork, NativeID: store.FinderDeviceNativeID(account, device),
+		}}
+	}
+	insideChannel, outsideChannel := makeChannel(8, inside), makeChannel(9, outside)
+	person := &people.PersonDetail{
+		PersonSummary: &people.PersonSummary{
+			IsSelf: true, Networks: []string{"gmail", store.AppleFindMyNetwork},
+			Identities: []*people.IdentityInfo{
+				{ID: 1, Network: "gmail"},
+				{ID: 2, Network: store.AppleFindMyNetwork, NativeID: insideChannel.NativeID, Source: store.AppleFinderSelfSource},
+				{ID: 3, Network: store.AppleFindMyNetwork, NativeID: outsideChannel.NativeID, Source: store.AppleFinderSelfSource},
+			},
+		},
+		Channels: []*people.Channel{insideChannel, outsideChannel}, SelfMarked: []int64{2, 3}, ReplyConversationID: 9,
+	}
+	filterSelfFinderIdentities(person, func(account string) bool { return account == inside })
+	if len(person.Identities) != 2 || person.Identities[1].ID != 2 || !slices.Equal(person.SelfMarked, []int64{2}) ||
+		person.ReplyConversationID != 0 || len(person.Channels) != 1 || person.Channels[0].ID != 8 {
+		t.Fatal("another profile's observation of the same hardware must stay hidden")
+	}
+	filterSelfFinderIdentities(person, func(string) bool { return false })
+	if len(person.Identities) != 1 || !slices.Equal(person.Networks, []string{"gmail"}) || len(person.SelfMarked) != 0 {
+		t.Fatal("the account's absence must hide its device mark and network label")
+	}
+}
 
 func finderCall[T any](t *testing.T, c *Core, method string, params any) T {
 	t.Helper()

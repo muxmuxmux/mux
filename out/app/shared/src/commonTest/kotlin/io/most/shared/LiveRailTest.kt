@@ -31,6 +31,16 @@ class LiveRailTest {
     }
 
     @Test
+    fun aMapBadgeRequiresAnUnexpiredLiveShare() {
+        val active = pos(1, until = now + 60_000)
+        val ended = pos(2, until = now)
+        val stale = pos(3, updated = now - LiveMaxDurationMs)
+        val withoutUpdate = pos(4, until = now + 60_000, updated = 0)
+        assertEquals(listOf(active), activeMapLivePositions(listOf(active, ended, stale, withoutUpdate), now))
+        assertTrue(activeMapLivePositions(listOf(active), now + 60_000).isEmpty())
+    }
+
+    @Test
     fun mapEntryDotAndLabel() {
         assertTrue(railMapLive(RailViewState(graphOn = true, live = 2)))
         assertFalse(railMapLive(RailViewState(graphOn = true, live = 0)))

@@ -589,6 +589,16 @@ func (e *Engine) suggest(ctx context.Context, snap *snapshot, g *grouping, plans
 			}
 		}
 	}
+	finderPairs, err := e.appleFinderContactPairs(ctx, snap, plans, excluded)
+	if err != nil {
+		return nil, err
+	}
+	for _, pair := range finderPairs {
+		a, b := plans[pair[0]], plans[pair[1]]
+		if evaluated[pair] == nil && !g.keptApart(a.members, b.members) && !g.wasDismissed(a.members, b.members) {
+			add(pair, "Apple Account email matches this contact", -3)
+		}
+	}
 	if !snap.uncappedPairs {
 		out = capPerPerson(out, maxSuggestionsPerPerson)
 	}

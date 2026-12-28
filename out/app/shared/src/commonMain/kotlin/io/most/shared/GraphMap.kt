@@ -407,7 +407,7 @@ internal fun WorldPeopleMap(api: Api, data: GraphMapData, camera: GeoCamera, onC
                 val marker = photoMarkers[i]
                 if (marker.hit(photoAt(i), tap)) { onPhotos(marker.group.photos); return@tap }
             }
-            val person = hitMapPerson(people, tap, maxOf(face / 2f + 6f * density.density, 13f * density.density), ::scaleOf, ::personAt)
+            val person = hitMapPerson(people, tap, mapAvatarTouchRadius(face, density.density), ::scaleOf, ::personAt)
             if (person != null) onPerson(person) else onBlank()
         })
         val hover = if (onHoverPerson == null) Modifier else Modifier.mapMouseHover(PointerEventType.Move) { point ->
@@ -555,6 +555,7 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
     focusPerson: Long = 0, focusPlace: String = "", preview: PersonMapFocus? = null, onOpenPhotos: (Long, String) -> Unit = { _, _ -> },
     onOpenActivitySource: (MapActivitySource) -> Unit = {},
     finderConversation: Long = 0, onOpenDevice: (Long, String) -> Unit = { _, _ -> },
+    fromProfileMap: Boolean = false,
 ) {
     // Coming back from a profile opened here restores what the map showed: the back stack keeps this
     // screen's saved state, and forgets it when Back closes the map (views.md "Opening screens").
@@ -568,6 +569,7 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
     var worldRevision by remember { mutableStateOf(0) }
     var queryResolved by remember { mutableStateOf(query == null) }
     var settingsReady by remember { mutableStateOf(false) }
+    var settingsFailed by remember { mutableStateOf(false) }
     var peopleError by remember { mutableStateOf(false) }
     var savedCamera by rememberSaveable(stateSaver = GeoCameraSaver) { mutableStateOf<GeoCamera?>(null) }
     // Device locations only centre the current visit.
@@ -915,9 +917,32 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
     val fitFallback = personCard?.takeIf { it.live }?.target
         ?: data?.people?.get(selectedPerson.toString())?.let { homeMarkerCard(it, exactFitAllowed).target }
         ?: personCard?.target?.takeIf { it.approximate || exactFitAllowed }
-    LaunchedEffect(focused, fitFallback, mapSize, cardHeight, pendingFit, searchOpen) {
+    // Shared pictures omit live positions and devices.
+    val shareState = remember { ShareState() }
+    val finderTarget = finderConversation.takeIf { it > 0 }
+    val finderPerson = focusPerson.takeIf { fromProfileMap && it > 0 && selectedPerson == it }
+    var devicesChoice by rememberSaveable(mapProfile, finderTarget, finderPerson) { mutableStateOf<Boolean?>(null) }
+    val devicesOn = finderMapLayerOn(finderTarget ?: finderPerson, devicesChoice)
+    val canShowDevices = pickFor == 0L && (selectedPerson == 0L && focusPerson == 0L || finderPerson != null) && photoPerson == 0L &&
+        settingsReady && graphAvailable && !IncognitoState.on &&
+        (finderTarget != null || finderPerson != null || accounts.any { it.network.isFinderNetwork() })
+    val showDevices = canShowDevices && devicesOn && !shareState.framing
+    var finderRetry by remember(mapProfile, finderTarget) { mutableStateOf(0) }
+    val finder = rememberFinderDevices(api, mapProfile, enabled = showDevices, personId = finderPerson, retry = finderRetry,
+        conversationId = finderTarget)
+    val visibleFinder = remember(finder, mineOnly) { finder.visibleOnMap(mineOnly) }
+    val finderPins = remember(visibleFinder.devices) { visibleFinder.devices.filter { it.savedMapPoint() != null } }
+    val liveRead = rememberLivePositions(api, enabled = viewportStarted && active && graphAvailable && !mineOnly && !IncognitoState.on)
+    val live = liveRead.positions
+    val profileObservationPoints = remember(finderPerson, finderPins, live) {
+        if (finderPerson == null) emptyList() else finderPins.mapNotNull { it.savedMapPoint() } +
+            live.filter { it.personId == finderPerson }.map { MapPoint(it.lat, it.lng) }
+    }
+    LaunchedEffect(focused, fitFallback, mapSize, cardHeight, pendingFit, searchOpen, profileObservationPoints,
+        finder.loading, liveRead.loading, settingsReady) {
         if (pendingFit != selectedPerson) return@LaunchedEffect
-        val points = focused?.points.orEmpty().ifEmpty { fitFallback?.mapPoint()?.let { listOf(it) }.orEmpty() }
+        if (finderPerson != null && (!settingsReady || finder.loading || liveRead.loading)) return@LaunchedEffect
+        val points = focused?.points.orEmpty().ifEmpty { fitFallback?.mapPoint()?.let { listOf(it) }.orEmpty() } + profileObservationPoints
         if (points.isEmpty()) {
             if (focused != null) pendingFit = null
             return@LaunchedEffect
@@ -950,7 +975,12 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
     }
     LaunchedEffect(api, viewportStarted, worldRevision) {
         if (!viewportStarted) return@LaunchedEffect
-        val settings = retryMapRequest { api.worldMapSettings() } ?: return@LaunchedEffect
+        settingsFailed = false
+        val settings = retryMapRequest { api.worldMapSettings() }
+        if (settings == null) {
+            settingsFailed = true
+            return@LaunchedEffect
+        }
         data = settings.copy(people = if (settings.state == "on") data?.people.orEmpty() else emptyMap())
         settingsReady = true
         if (settings.state != "on") {
@@ -1038,27 +1068,29 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
         (searchOpen || visibleSelection != null || activityIds.isNotEmpty() || selectedPerson != 0L)) {
         close()
     }
-    // Share (graph.md "Sharing a picture"): the map as it is now, with the most branding.
-    val shareState = remember { ShareState() }
-    var devicesOn by rememberSaveable(mapProfile, finderConversation) { mutableStateOf(finderConversation > 0) }
-    val canShowDevices = pickFor == 0L && selectedPerson == 0L && focusPerson == 0L && photoPerson == 0L && !mineOnly &&
-        settingsReady && graphAvailable && !IncognitoState.on &&
-        (finderConversation > 0 || accounts.any { it.network.isFinderNetwork() })
-    val showDevices = canShowDevices && devicesOn && !shareState.framing
-    var finderRetry by remember(mapProfile) { mutableStateOf(0) }
-    val finder = rememberFinderDevices(api, mapProfile, enabled = showDevices, retry = finderRetry)
-    val finderPins = remember(finder.devices) { finder.devices.filter { it.savedMapPoint() != null } }
-    var finderSelected by remember(mapProfile) { mutableStateOf(emptyList<Long>()) }
-    var focusedFinder by remember(mapProfile, finderConversation) { mutableStateOf(false) }
-    LaunchedEffect(finderPins, finderConversation, showDevices, active) {
-        if (finderConversation > 0 && showDevices && !focusedFinder && active) {
-            finderPins.singleOrNull { it.conversationId == finderConversation }?.savedMapPoint()?.let { point ->
+    var finderSelected by remember(mapProfile, finderTarget) { mutableStateOf(emptyList<Long>()) }
+    var focusedFinder by remember(mapProfile, finderTarget) { mutableStateOf(false) }
+    LaunchedEffect(finderPins, finderTarget, showDevices, active) {
+        if (finderTarget != null && showDevices && !focusedFinder && active) {
+            finderPins.singleOrNull()?.savedMapPoint()?.let { point ->
                 focusedFinder = true
-                locationCamera = visibleCamera
-                moveTo(GeoCamera(point.lat, point.lon, 13))
-                finderSelected = listOf(finderConversation)
+                takeCameraControl()
+                moving?.cancel()
+                heading = null
+                locationCamera = GeoCamera(point.lat, point.lon, 13).capped()
             }
         }
+    }
+    val finderNotice = when {
+        finderTarget != null && IncognitoState.on -> "Leave Incognito to show saved device locations"
+        finderTarget != null && mineOnly && finder.devices.singleOrNull()?.inMyProfile == false -> "Turn off Mine only to show this device"
+        finderTarget != null && !devicesOn -> "Turn on Devices to show this device"
+        finderTarget != null && !settingsReady && settingsFailed -> "Couldn’t load map settings"
+        finderTarget != null && !settingsReady -> "Waiting for map settings…"
+        finderTarget == null && showDevices && mineOnly && !finder.loading && !finder.failed && finderPins.isEmpty() ->
+            "No saved device locations in My profile"
+        showDevices -> visibleFinder.mapNotice(finderTarget != null)
+        else -> null
     }
     if (showDevices && active && finderSelected.isNotEmpty()) {
         FinderMapSelection(finderPins.filter { it.conversationId in finderSelected }, onOpenDevice,
@@ -1084,7 +1116,6 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
         },
         permissionError = "Location permission is needed to center the map on you.",
     )
-    val live = rememberLivePositions(api, enabled = viewportStarted && active && graphAvailable && !mineOnly)
     val shareLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
     val muxAIMapCapture = rememberMuxAIMapCapture(shareLayer, active && graphAvailable && !shareState.framing && pickFor == 0L)
     Scaffold(snackbarHost = { SnackbarHost(snackbar) }, topBar = {
@@ -1096,7 +1127,9 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
             val cam = visibleCamera
             when {
                 loaded != null && loaded.state != "on" -> {
-                    Text("Graph is off.", modifier = Modifier.padding(16.dp))
+                    Text(if (finderTarget == null) "Graph is off."
+                        else "Turn on Graph in Settings to see this device’s saved location.",
+                        modifier = Modifier.padding(16.dp))
                 }
                 else -> {
                     val showExact = loaded?.geocode?.enabled == true
@@ -1203,7 +1236,7 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
                         } ?: onOpenProfile(id)
                     })
                     if (showDevices && active && !searchOpen) {
-                        FinderMapPins(finderPins, cam, onSelect = { finderSelected = it }, modifier = Modifier.matchParentSize())
+                        FinderMapPins(api, finderPins, cam, onSelect = { finderSelected = it }, modifier = Modifier.matchParentSize())
                     }
                     // Picking a person's place (graph.md "Where people live"): a crosshair and Use this place.
                     if (pickFor != 0L) {
@@ -1384,7 +1417,7 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
                                         }) { Text("≈", modifier = Modifier.clearAndSetSemantics {}, fontSize = 22.sp) }
                                         if (canShowDevices) MapLayerToggle("Devices", devicesOn, loading = finder.loading, onChange = { on ->
                                             finderSelected = emptyList()
-                                            devicesOn = on
+                                            devicesChoice = on
                                         }) { Icon(Glyphs.Nearby, contentDescription = null, modifier = Modifier.size(22.dp)) }
                                         if (pickFor == 0L && !searchOpen) MapFilterChip("Mine only", selected = mineOnly) {
                                             clearPerson()
@@ -1395,12 +1428,15 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
                                 }
                             },
                             notice = {
-                                if (showDevices && !finder.loading && finderPins.isEmpty()) {
+                                finderNotice?.let { message ->
                                     Row(Modifier.background(MaterialTheme.colorScheme.surface, RoundedCornerShape(12.dp)).padding(horizontal = 8.dp),
                                         verticalAlignment = Alignment.CenterVertically) {
-                                        Text(if (finder.failed) "Couldn’t load saved devices" else "No device locations saved",
-                                            style = MaterialTheme.typography.bodySmall)
-                                        if (finder.failed) TextButton(onClick = { finderRetry++ }) { Text("Retry") }
+                                        Text(message, style = MaterialTheme.typography.bodySmall)
+                                        if (!settingsReady && settingsFailed) {
+                                            TextButton(onClick = { worldRevision++ }) { Text("Retry") }
+                                        } else if (finder.failed) {
+                                            TextButton(onClick = { finderRetry++ }) { Text("Retry") }
+                                        }
                                     }
                                 }
                                 photosError?.let { msg ->

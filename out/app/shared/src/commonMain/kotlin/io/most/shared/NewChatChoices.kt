@@ -64,17 +64,6 @@ internal fun selectAddedPhone(picks: List<ChatPick>, raw: ChatPick, person: Chat
 internal fun visibleChatPicks(picks: List<ChatPick>, matches: List<ChatPick>): List<ChatPick> =
     retainedSearchRows(matches, picks.map(ChatPick::threadId), picks, ChatPick::threadId)
 
-internal fun chatPickerQueryKey(query: String): String = query.trim()
-
-internal fun shouldAnchorChatPicker(pendingQuery: String?, settledQuery: String?): Boolean =
-    pendingQuery != null && pendingQuery == settledQuery
-
-internal fun automaticChatMode(picks: List<ChatPick>, groupAvailable: Boolean? = null): NewChatMode = when {
-    picks.size < 2 -> NewChatMode.Conversation
-    groupAvailable == false -> NewChatMode.Blast
-    else -> NewChatMode.Group
-}
-
 internal fun chatSelectionProblem(mode: NewChatMode, picks: List<ChatPick>): String? {
     if (picks.isEmpty()) return null
     if (picks.any { it.literal }) {
@@ -88,19 +77,6 @@ internal fun chatSelectionProblem(mode: NewChatMode, picks: List<ChatPick>): Str
         NewChatMode.Blast -> if (picks.size >= 2 || picks.single().group) null else "Select multiple recipients or an existing group."
     }
 }
-
-internal fun canPickChatMode(
-    mode: NewChatMode, picks: List<ChatPick>, groupAvailable: Boolean?, blastAvailable: Boolean? = null,
-): Boolean = picks.isEmpty() || (chatSelectionProblem(mode, picks) == null && when (mode) {
-    NewChatMode.Conversation -> true
-    NewChatMode.Group -> groupAvailable != false
-    NewChatMode.Blast -> blastAvailable != false
-})
-
-internal fun selectedChatMode(
-    manual: NewChatMode?, picks: List<ChatPick>, groupAvailable: Boolean?, blastAvailable: Boolean? = null,
-): NewChatMode = manual?.takeIf { canPickChatMode(it, picks, groupAvailable, blastAvailable) }
-    ?: automaticChatMode(picks, groupAvailable)
 
 internal fun typedChatPhone(query: String): String? {
     val value = query.trim()
@@ -201,9 +177,6 @@ internal fun NewGroupOptions.availableGroupRoutes(): List<NewGroupCandidate> =
 internal fun NewGroupOptions.availableGroupMatches(): List<NewGroupMatch> =
     existingGroups.filter { it.conversationId > 0 && it.network.isNotBlank() && it.matchKey.isNotBlank() }
 
-internal fun NewGroupOptions.quickGroupRoute(): NewGroupCandidate? =
-    availableGroupRoutes().singleOrNull()?.takeIf { !it.requiresRecipientChoice && availableGroupMatches().isEmpty() }
-
 internal fun NewGroupCandidate.recipientsToReview(chosen: Map<Long, String>): List<NewGroupRecipientOptions> =
     recipientOptions.filter { it.options.size > 1 || it.personId in chosen }
 
@@ -289,16 +262,6 @@ internal fun BroadcastChannel.blastMember(threadId: String): BlastMember =
 
 internal fun BlastCandidates.hasExactAudience(picks: List<ChatPick>): Boolean =
     picks.isNotEmpty() && recipients.size == picks.size && recipients.map { it.threadId }.toSet() == picks.map { it.threadId }.toSet()
-
-internal fun BlastCandidates.canRouteAudience(picks: List<ChatPick>): Boolean =
-    hasExactAudience(picks) && recipients.all { recipient -> recipient.channels.any { it.exact } }
-
-internal fun BlastCandidates.directBlastMembers(picks: List<ChatPick>): List<BlastMember>? {
-    if (!hasExactAudience(picks)) return null
-    val routes = recipients.map { recipient -> recipient.channels.filter { it.exact }.distinctBy { it.pickerKey }.singleOrNull() ?: return null }
-    if (routes.map { it.network }.distinct().size != 1) return null
-    return recipients.zip(routes) { recipient, route -> route.blastMember(recipient.threadId) }
-}
 
 internal fun preferredBlastNetworks(recipients: List<BroadcastPreviewRecipient>): List<String> =
     recipients.asSequence().filter { it.kind == "person" }.flatMap { it.channels.asSequence() }

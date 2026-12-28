@@ -1000,6 +1000,10 @@ func (c *Core) publishAccount(accountID string) {
 	c.markDiscoveryDirty()
 	acc, err := c.Store.GetAccount(c.ctx, accountID)
 	if err == nil && acc != nil {
+		if acc.Network == store.AppleFindMyNetwork ||
+			((acc.Network == "gmail" || acc.Network == "outlook") && c.networkHasAccount(store.AppleFindMyNetwork)) {
+			c.markPeopleDirty()
+		}
 		c.publish(map[string]any{"type": "account.changed", "account": c.accountView(c.ctx, acc)})
 	}
 }

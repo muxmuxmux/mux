@@ -900,7 +900,8 @@ the source. The candidates are then combined into one place per person with one 
 ### Map filters
 
 **Mine only** keeps the device location and activities verified as yours, and hides other people’s
-markers, live positions, Find device observations and person search results. The Photos layer
+markers, live positions, other Find device observations and person search results. When Devices
+is visible, it keeps only devices verified in My profile. The Photos layer
 remains a separate choice.
 **Upcoming and recent** is the default activity view. **Past** shows older activities, with more
 available as the user loads older results. Both filters preserve the map’s position and zoom.
@@ -925,9 +926,14 @@ context, so the layers merge instead of piling up.
   changing the remembered choice.
 - **Devices** is an optional layer on the main Map. Turn it on to display coordinates explicitly
   saved in Google Find Hub and Apple Find My accounts visible to the active profile. Tapping a
-  marker shows its device, provider, and time saved. Nearby markers give a choice of devices. Each
+  marker shows its device, provider, and time saved. Device markers use the same circle sizing as
+  person markers. They show the exact device identity's saved avatar or its device icon. Nearby
+  markers give a choice of devices. Each
   opens its exact device chat. Devices are off by default, excluded from shared map images, and
-  never fill in a contact's address or live location.
+  never fill in a contact's address or live location. **Show on map** in a device chat opens the
+  Map with that device's saved position centered for this visit. It reads the exact device in the
+  active profile and leaves the normal Map's layer choices alone. If the point is unavailable
+  or hidden by a privacy setting, the Map says why.
 - **Loading photos.** Turning Photos on or changing its person filter shows its
   progress at once: a progress ring around Photos and a thin progress line along the top of the map,
   until the first photos are drawn. A failed read retries after 1, 2 and 4 seconds for the current
