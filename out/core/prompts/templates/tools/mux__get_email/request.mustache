@@ -1,0 +1,21 @@
+{
+  "description": "Returns one stored email's sanitized text and permitted headers. Remote images are never loaded and nothing is marked read.",
+  "parameters": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      {{>includes/tool-parameters/profile.mustache}},
+      "account_id": {
+        "type": "string"
+      },
+      "item_id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "profile_id",
+      "account_id",
+      "item_id"
+    ]
+  }
+}

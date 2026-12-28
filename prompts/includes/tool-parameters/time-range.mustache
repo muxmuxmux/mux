@@ -1,0 +1,15 @@
+"time_range": {
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "start": {
+      "type": "string",
+      "description": "Inclusive start: RFC 3339, or YYYY-MM-DD in the user's time zone."
+    },
+    "end": {
+      "type": "string",
+      "description": "Exclusive end: RFC 3339, or YYYY-MM-DD in the user's time zone."
+    }
+  },
+  "description": "Optional date range, e.g. {\"start\":\"2026-11-01\"} for mail since November 1."
+}

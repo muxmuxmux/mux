@@ -1,0 +1,24 @@
+{
+  "description": "Search Matters by a name, subject or keyword to find the same ongoing affair before creating a new Matter. Search returns up to 20 IDs, titles, statuses and summaries.",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "profile_id": {
+        "type": "string"
+      },
+      "query": {
+        "type": "string",
+        "maxLength": 256
+      },
+      "closed": {
+        "type": "boolean",
+        "description": "Search completed or dismissed Matters. Omit for open and waiting Matters."
+      }
+    },
+    "required": [
+      "profile_id",
+      "query"
+    ],
+    "additionalProperties": false
+  }
+}
