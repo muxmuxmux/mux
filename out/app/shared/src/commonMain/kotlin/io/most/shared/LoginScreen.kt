@@ -241,6 +241,14 @@ fun LoginScreen(api: Api, network: String, flowId: String, flowName: String, onD
             val step = resp?.step
             problem?.let {
                 LoginErrorBlock(it)
+                if (network == FinderProvider.Apple.network) {
+                    val openAppleFindMy = rememberOpenFinderDashboard(FinderProvider.Apple)
+                    var browserError by remember(it) { mutableStateOf<String?>(null) }
+                    OutlinedButton(onClick = { browserError = openAppleFindMy() }) {
+                        Text("Open Apple Find My")
+                    }
+                    browserError?.let { message -> Text(message, color = MaterialTheme.colorScheme.error) }
+                }
                 Spacer(Modifier.height(8.dp))
             }
             if (slow && busy && problem == null) {

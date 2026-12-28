@@ -22,9 +22,11 @@ type appleVerificationFixture struct {
 	icloud.Client
 	result       icloud.NativeAuthResult
 	challenges   int
+	challengeErr error
 	smsRequests  int
 	smsPhoneID   int
 	smsConfirmed bool
+	newChallenge *icloud.NativeAuthChallenge
 }
 
 func (f *appleVerificationFixture) Authenticate(context.Context, icloud.AuthenticateRequest) (*icloud.NativeAuthResult, error) {
@@ -34,7 +36,71 @@ func (f *appleVerificationFixture) Authenticate(context.Context, icloud.Authenti
 
 func (f *appleVerificationFixture) GetAuthenticationChallenge(_ context.Context, request icloud.NativeAuthRequest) (*icloud.NativeAuthResult, error) {
 	f.challenges++
-	return &icloud.NativeAuthResult{State: request.State}, nil
+	if f.challengeErr != nil {
+		return nil, f.challengeErr
+	}
+	state := request.State
+	if f.newChallenge != nil {
+		state.Challenge = *f.newChallenge
+	}
+	return &icloud.NativeAuthResult{State: state}, nil
+}
+
+func TestAppleFindMySignInFailureKeepsOnlySafeDiagnostics(t *testing.T) {
+	const privateFixture = "private-fixture-response-and-cookie"
+	for _, test := range []struct {
+		status int
+		kind   string
+	}{
+		{http.StatusUnauthorized, "unauthorized"},
+		{http.StatusForbidden, "forbidden"},
+		{http.StatusTooManyRequests, "rate-limited"},
+		{http.StatusServiceUnavailable, "unavailable"},
+	} {
+		t.Run(test.kind, func(t *testing.T) {
+			calls := 0
+			sdk, err := icloud.New(icloud.WithHTTPTransport(appleFixtureTransport(func(*http.Request) (*http.Response, error) {
+				calls++
+				return &http.Response{
+					StatusCode: test.status,
+					Header:     http.Header{"Set-Cookie": {"fixture=" + privateFixture}},
+					Body:       io.NopCloser(strings.NewReader(privateFixture)),
+				}, nil
+			})))
+			if err != nil {
+				t.Fatal(err)
+			}
+			apple := &Apple{sdk: sdk}
+			proof, challenge, err := apple.Authenticate(t.Context(), "apple@example.com", "fixture-password")
+			var failure *AppleSignInFailure
+			if proof != nil || challenge != nil || !errors.As(err, &failure) || calls != 1 {
+				t.Fatalf("expected a classified initial sign-in failure without retry, got %v (%d calls)", err, calls)
+			}
+			if failure.Stage != "password" || failure.SDKOperation != "Authenticate" ||
+				failure.Kind != test.kind || failure.Status != test.status {
+				t.Fatalf("wrong diagnostic: %s %s %s %d", failure.Stage, failure.SDKOperation, failure.Kind, failure.Status)
+			}
+			var raw *icloud.ClientError
+			if errors.As(err, &raw) || strings.Contains(err.Error(), privateFixture) {
+				t.Fatal("classified failure retained private SDK response data")
+			}
+		})
+	}
+}
+
+func TestAppleFindMyFetchesMissingVerificationChallengeAndClassifiesItsFailure(t *testing.T) {
+	fixture := &appleVerificationFixture{
+		result:       icloud.NativeAuthResult{RequiresTwoFactor: true},
+		challengeErr: context.DeadlineExceeded,
+	}
+	apple := &Apple{sdk: fixture}
+	proof, challenge, err := apple.Authenticate(t.Context(), "apple@example.com", "fixture-password")
+	var failure *AppleSignInFailure
+	if proof != nil || challenge != nil || fixture.challenges != 1 || !errors.As(err, &failure) ||
+		failure.Stage != "challenge" || failure.SDKOperation != "GetAuthenticationChallenge" ||
+		failure.Kind != "timeout" || failure.Status != 0 {
+		t.Fatalf("expected a single challenge fetch with separate diagnostics, got %v (%d reads)", err, fixture.challenges)
+	}
 }
 
 func (f *appleVerificationFixture) UseExistingTrustedDeviceCode(_ context.Context, request icloud.NativeAuthRequest) (*icloud.NativeAuthResult, error) {

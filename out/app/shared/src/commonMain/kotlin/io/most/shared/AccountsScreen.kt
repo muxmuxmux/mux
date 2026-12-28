@@ -78,6 +78,7 @@ fun AccountsScreen(
     var addingLocalSend by remember { mutableStateOf(false) }
     var addingKdeConnect by remember { mutableStateOf(false) }
     var addingMuxAI by remember { mutableStateOf(false) }
+    var openingGoogleFindHub by remember(profile) { mutableStateOf(false) }
     var addingPhoneSource by remember { mutableStateOf<String?>(null) }
     var importAccountId by rememberSaveable { mutableStateOf<String?>(null) }
     // Whether the core has Tracking, which is added from here rather than signed in to (tracking.md).
@@ -205,6 +206,10 @@ fun AccountsScreen(
                     iconTint = if (NetworkLogos.colour) Color.Unspecified else MaterialTheme.colorScheme.onSurface,
                     onClick = onMuxAccount)
             }
+            item(key = "open-google-find-hub") {
+                SettingsRow("Open Google Find Hub", "Manage devices in your browser",
+                    icon = networkGlyph(FinderProvider.Google.network), onClick = { openingGoogleFindHub = true })
+            }
             if (loginChecklist.isNotEmpty()) {
                 item(key = "login-checklist") { AccountsGroupHeading("Finish setting up this device") }
                 val plan = loginChecklistPlan(loginChecklist, accounts, nowMillis())
@@ -307,6 +312,7 @@ fun AccountsScreen(
     if (addingBitchat) BitchatSetupSheet(api, onDismiss = { addingBitchat = false }, onAdded = { addingBitchat = false })
     if (addingLocalSend) LocalSendSetupSheet(api, onDismiss = { addingLocalSend = false }, onAdded = { addingLocalSend = false })
     if (addingKdeConnect) KdeConnectSetupSheet(api, onDismiss = { addingKdeConnect = false }, onAdded = { addingKdeConnect = false })
+    if (openingGoogleFindHub) GoogleFindHubSheet(api, accounts, onDismiss = { openingGoogleFindHub = false })
     if (addingMuxAI) MuxAISetupSheet(api, onDismiss = { addingMuxAI = false }, onAdded = { conversationId ->
         addingMuxAI = false
         AppNavigation.request(NavRequest.Conversation(conversationId, MuxAIName))

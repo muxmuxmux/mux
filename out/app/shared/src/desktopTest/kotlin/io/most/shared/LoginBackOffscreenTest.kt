@@ -50,4 +50,30 @@ class LoginBackOffscreenTest {
             assertTrue(shows("The code expired"))
         }
     }
+
+    @Test
+    fun anAppleSignInFailureOffersTheOfficialBrowserHandoff() = runTest {
+        val instructions = "Sign in to Apple to connect Find My."
+        val failure = "Mux couldn’t complete Apple sign-in."
+        val form = """"step":{"type":"user_input","step_id":"most.applefindmy.account","instructions":"$instructions",
+            "user_input":{"fields":[{"type":"email","id":"email","name":"Apple Account email"},
+            {"type":"password","id":"password","name":"Apple Account password"}]}}"""
+        val finderApi = Api(object : CoreClient {
+            override val events = MutableSharedFlow<JsonObject>()
+            override suspend fun call(method: String, params: JsonObject): JsonElement = when (method) {
+                "login.start" -> Json.parseToJsonElement("""{"login_id":"l1","network":"applefindmy",$form}""")
+                "login.submit" -> Json.parseToJsonElement(
+                    """{"login_id":"l1","network":"applefindmy",$form,"repeated":true,"error":"$failure"}""",
+                )
+                else -> error("Unexpected call: $method")
+            }
+        })
+        buttonScene({ LoginScreen(finderApi, "applefindmy", "apple_account", "Apple Account", onDone = {}) }) {
+            assertFalse(shows("Open Apple Find My"))
+            press("Continue")
+            frame()
+            assertTrue(shows(failure))
+            assertTrue(shows("Open Apple Find My"))
+        }
+    }
 }

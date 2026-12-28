@@ -17,21 +17,33 @@ import (
 
 const AppleNetwork = "applefindmy"
 
-type Apple struct{ sdk icloud.Client }
+type Apple struct {
+	sdk              icloud.Client
+	openDevicePrompt func(context.Context, icloud.OpenNativeBridgeSessionRequest) (appleDevicePromptSession, error)
+}
 
 func NewApple() (*Apple, error) {
 	sdk, err := icloud.New(icloud.WithHTTPTransport(appleTransport{base: http.DefaultTransport}))
 	if err != nil {
 		return nil, ErrUnavailable
 	}
-	return &Apple{sdk: sdk}, nil
+	return &Apple{sdk: sdk, openDevicePrompt: func(ctx context.Context, request icloud.OpenNativeBridgeSessionRequest) (appleDevicePromptSession, error) {
+		session, err := sdk.OpenNativeBridgeSession(ctx, request, icloud.WithNativeBridgeDial(dialAppleDevicePrompt))
+		if session == nil {
+			return nil, err
+		}
+		return session, err
+	}}, nil
 }
 
 type AppleChallenge struct {
-	state        icloud.NativeAuthState
-	options      []appleVerificationOption
-	selected     *appleVerificationOption
-	smsAttempted bool
+	state          icloud.NativeAuthState
+	options        []appleVerificationOption
+	optionRevision uint64
+	selected       *appleVerificationOption
+	smsAttempted   bool
+	devicePrompt   *appleDevicePrompt
+	promptAsked    bool
 }
 
 type appleVerificationOption struct {
@@ -43,8 +55,10 @@ const appleTrustedDeviceOption = "Use a code from a trusted Apple device"
 
 // AppleVerificationPrompt is the part of a verification challenge the sign-in form can show.
 type AppleVerificationPrompt struct {
-	Options           []string
-	TextCodeRequested bool
+	Options                      []string
+	OptionRevision               uint64
+	TextCodeRequested            bool
+	TrustedDevicePromptRequested bool
 }
 
 func (c *AppleChallenge) Prompt() *AppleVerificationPrompt {
@@ -52,9 +66,14 @@ func (c *AppleChallenge) Prompt() *AppleVerificationPrompt {
 		return nil
 	}
 	if c.AwaitingCode() {
-		return &AppleVerificationPrompt{TextCodeRequested: c.selected.phone != nil}
+		return &AppleVerificationPrompt{
+			TextCodeRequested: c.selected.phone != nil, TrustedDevicePromptRequested: c.devicePrompt != nil,
+		}
 	}
-	prompt := &AppleVerificationPrompt{Options: make([]string, len(c.options))}
+	if len(c.options) == 0 {
+		return nil
+	}
+	prompt := &AppleVerificationPrompt{Options: make([]string, len(c.options)), OptionRevision: c.optionRevision}
 	for i, option := range c.options {
 		prompt.Options[i] = option.label
 	}
@@ -63,6 +82,12 @@ func (c *AppleChallenge) Prompt() *AppleVerificationPrompt {
 
 func (c *AppleChallenge) AwaitingCode() bool { return c.selected != nil }
 
+func (c *AppleChallenge) setChallengeState(state icloud.NativeAuthState) {
+	c.state = state
+	c.options = appleVerificationOptions(state.Challenge)
+	c.optionRevision++
+}
+
 // Authenticate starts the SDK's ordinary Apple sign-in without accepting terms or enrolling a
 // key. Mux holds an incomplete challenge only in the existing login session.
 func (a *Apple) Authenticate(ctx context.Context, name, password string) (*Verification, *AppleChallenge, error) {
@@ -70,7 +95,7 @@ func (a *Apple) Authenticate(ctx context.Context, name, password string) (*Verif
 		AccountName: name, Password: password, PauseTwoFactor: true,
 	})
 	if err != nil {
-		return nil, nil, appleFailure(err)
+		return nil, nil, appleSignInFailure("password", "Authenticate", err)
 	}
 	if !result.State.RequiresMFA && !result.RequiresTwoFactor && !result.RequiresTwoStep {
 		proof, err := appleProof(result)
@@ -81,11 +106,15 @@ func (a *Apple) Authenticate(ctx context.Context, name, password string) (*Verif
 	if result.RequiresTwoStep && !result.RequiresTwoFactor {
 		return nil, nil, errors.New("Apple requires legacy two-step verification. Open icloud.com/find in your browser to sign in.")
 	}
-	result, err = a.sdk.GetAuthenticationChallenge(ctx, icloud.NativeAuthRequest{
-		Auth: result.State.Auth, State: result.State,
-	})
-	if err != nil {
-		return nil, nil, appleFailure(err)
+	// ProviderData is present only after the SDK has decoded an Apple challenge. Reuse
+	// that result from this sign-in and fetch the challenge when the SDK hasn't read it.
+	if len(result.State.Challenge.ProviderData) == 0 {
+		result, err = a.sdk.GetAuthenticationChallenge(ctx, icloud.NativeAuthRequest{
+			Auth: result.State.Auth, State: result.State,
+		})
+		if err != nil {
+			return nil, nil, appleSignInFailure("challenge", "GetAuthenticationChallenge", err)
+		}
 	}
 	challenge := result.State.Challenge
 	if challenge.SecurityKeyChallenge != nil || len(challenge.SecurityKeyNames) > 0 {
@@ -104,9 +133,15 @@ func (a *Apple) Authenticate(ctx context.Context, name, password string) (*Verif
 }
 
 func appleVerificationOptions(challenge icloud.NativeAuthChallenge) []appleVerificationOption {
+	if challenge.SecurityKeyChallenge != nil || len(challenge.SecurityKeyNames) > 0 {
+		return nil
+	}
 	var options []appleVerificationOption
 	if challenge.HasTrustedDevices {
 		options = append(options, appleVerificationOption{label: appleTrustedDeviceOption})
+	}
+	if offersAppleDevicePrompt(challenge) {
+		options = append(options, appleVerificationOption{label: AppleTrustedDevicePromptOption})
 	}
 	if challenge.Mode != "" && challenge.Mode != "sms" {
 		return options
@@ -143,6 +178,9 @@ func (a *Apple) SelectVerification(ctx context.Context, challenge *AppleChalleng
 		if option.label != label {
 			continue
 		}
+		if option.label == AppleTrustedDevicePromptOption {
+			return ErrUnavailable
+		}
 		if err := a.selectAppleVerification(ctx, challenge, option); err != nil {
 			return err
 		}
@@ -157,7 +195,7 @@ func (a *Apple) selectAppleVerification(ctx context.Context, challenge *AppleCha
 	if option.phone == nil {
 		result, err := a.sdk.UseExistingTrustedDeviceCode(ctx, icloud.NativeAuthRequest{Auth: state.Auth, State: state})
 		if err != nil {
-			return appleFailure(err)
+			return appleSignInFailure("method", "UseExistingTrustedDeviceCode", err)
 		}
 		if result.State.DeliveryMethod != icloud.TwoFactorDeliveryTrustedDevice {
 			return ErrUnavailable
@@ -195,6 +233,9 @@ func (a *Apple) Verify(ctx context.Context, challenge *AppleChallenge, code stri
 	if !challenge.AwaitingCode() {
 		return nil, errors.New("Choose a verification method before entering a code.")
 	}
+	if challenge.devicePrompt != nil {
+		return a.verifyAppleDevicePrompt(ctx, challenge, code)
+	}
 	result, err := a.sdk.VerifyTwoFactorCode(ctx, icloud.VerifyTwoFactorCodeRequest{
 		Auth: challenge.state.Auth, State: challenge.state, Code: code,
 	})
@@ -202,7 +243,11 @@ func (a *Apple) Verify(ctx context.Context, challenge *AppleChallenge, code stri
 		return nil, appleFailure(err)
 	}
 	challenge.state = result.State
-	if !result.Success || result.State.RequiresMFA || result.RequiresTwoFactor || result.RequiresTwoStep {
+	return appleVerificationProof(result)
+}
+
+func appleVerificationProof(result *icloud.NativeAuthResult) (*Verification, error) {
+	if result == nil || !result.Success || result.State.RequiresMFA || result.RequiresTwoFactor || result.RequiresTwoStep {
 		return nil, errors.New("Apple did not accept the verification code. Get a new code and try again.")
 	}
 	return appleProof(result)
@@ -329,11 +374,8 @@ type appleTransport struct{ base http.RoundTripper }
 
 func (t appleTransport) RoundTrip(request *http.Request) (*http.Response, error) {
 	u := request.URL
-	host := strings.ToLower(u.Hostname())
-	allowed := host == "icloud.com" || host == "apple.com" || host == "icloud.com.cn" ||
-		strings.HasSuffix(host, ".icloud.com") || strings.HasSuffix(host, ".apple.com") || strings.HasSuffix(host, ".icloud.com.cn")
-	if u.Scheme != "https" || u.User != nil || !allowed || u.Port() != "" && u.Port() != "443" {
-		return nil, ErrUnavailable
+	if u.Scheme != "https" || u.User != nil || !appleServiceHost(u.Hostname()) || u.Port() != "" && u.Port() != "443" {
+		return nil, errAppleUntrustedOrigin
 	}
 	if appleSMSDeliveryRequest(request) && !allowedAppleSMS(request) {
 		// The SDK treats a refused send as a pending challenge. Preserve that genuine
@@ -349,6 +391,12 @@ func (t appleTransport) RoundTrip(request *http.Request) (*http.Response, error)
 	}
 	response.Body = &appleBody{Reader: io.LimitReader(response.Body, 4<<20), body: response.Body, cancel: cancel}
 	return response, nil
+}
+
+func appleServiceHost(host string) bool {
+	host = strings.ToLower(host)
+	return host == "icloud.com" || host == "apple.com" || host == "icloud.com.cn" ||
+		strings.HasSuffix(host, ".icloud.com") || strings.HasSuffix(host, ".apple.com") || strings.HasSuffix(host, ".icloud.com.cn")
 }
 
 type appleBody struct {

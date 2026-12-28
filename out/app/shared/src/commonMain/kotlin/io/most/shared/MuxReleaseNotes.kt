@@ -4,6 +4,7 @@ package io.most.shared
 // Dates come from the recorded package version codes at the cited revisions.
 // Archived entries have versioned build notes but no retained delivery evidence used by this catalog.
 internal val muxReleaseHistory = ReleaseHistory(listOf(
+    release("1.0.138", "2026-12-27", "Request an Apple Find My verification prompt on trusted Apple devices when Apple offers it.", "See clearer Apple Find My sign-in errors and open Find My in your browser when needed.", "Open Google Find Hub through Google's account chooser in your browser."),
     release("1.0.137", "2026-12-27", "Choose a trusted phone number to request an Apple Find My verification text."),
     release("1.0.136", "2026-12-27", "Continue to the trusted-device verification code when Apple Find My sign-in requires two-factor authentication."),
     release("1.0.135", "2026-12-27", "Sign in to Apple Find My to check device status while Mux is open and play sounds on supported devices.", "Keep saved Find entries and remove new placeholder account setup.", "Recognize ready Instagram follower and following exports and import deferred LinkedIn browser downloads."),

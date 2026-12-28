@@ -257,7 +257,8 @@ func (c *Core) loginSubmit(loginID, stepID string, input map[string]string) (*Lo
 	if resp, err, ok := s.settled(); ok {
 		return resp, err
 	}
-	if s.step == nil || (stepID != "" && s.step.StepID != stepID) {
+	requiresCurrentStep := stepID != "" || s.network == store.AppleFindMyNetwork
+	if s.step == nil || requiresCurrentStep && s.step.StepID != stepID {
 		return nil, errors.New("this login step is not current anymore")
 	}
 	if s.network == "instagram" {
