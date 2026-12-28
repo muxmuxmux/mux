@@ -4,7 +4,6 @@ import androidx.compose.runtime.collectAsState
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -13,6 +12,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -31,25 +31,20 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalIconToggleButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TooltipAnchorPosition
-import androidx.compose.material3.TooltipBox
-import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -71,7 +66,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.input.pointer.PointerEventType
@@ -88,6 +85,8 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
@@ -137,8 +136,17 @@ data class GraphMapPerson(val id: Long = 0, val name: String = "", val avatar: S
     val markerId: String = "", val placeId: String = "",
     @kotlinx.serialization.Transient val observationId: Long = 0,
     @kotlinx.serialization.Transient val observationLive: Boolean = false,
+    @kotlinx.serialization.Transient val liveShare: Boolean = false,
 ) {
     internal val stableKey: String get() = markerId.ifBlank { id.toString() }
+    internal val hasLiveLocation: Boolean get() = observationLive || liveShare
+    internal val protectedPosition: Boolean get() = observationId > 0 || liveShare
+}
+
+internal fun GraphMapPerson.mapPresenceLabel(online: Boolean): String? = when {
+    hasLiveLocation -> "Live location"
+    online -> "Online"
+    else -> null
 }
 
 @Serializable
@@ -191,6 +199,12 @@ fun initialCamera(data: GraphMapData?, focus: GraphMapPlace?): GeoCamera = when 
     else -> GeoCamera(35.0, 10.0, 2)
 }
 
+internal fun mapPictureCamera(visible: GeoCamera, protectedViewport: Boolean): GeoCamera =
+    if (protectedViewport) initialCamera(null, null) else visible
+
+internal fun separateMapCapture(markers: Collection<GraphMapPerson>, hasStatus: Boolean): Boolean =
+    hasStatus || markers.any { it.protectedPosition }
+
 /** Saves the map's camera with the Map screen's state (views.md "Opening screens"). */
 val GeoCameraSaver: Saver<GeoCamera?, List<Double>> = Saver(
     save = { c -> c?.let { listOf(it.lat, it.lng, it.zoom) } },
@@ -207,7 +221,7 @@ internal fun distinctWorldMapPeople(people: Map<String, GraphMapPerson>, exact: 
     val addresses = people.values.asSequence().filter { it.placeId.isNotEmpty() }
         .map { Triple(it.id, point(it), exact && it.exact) }.toSet()
     return if (addresses.isEmpty()) people else people.filterValues {
-        it.observationId > 0 || it.placeId.isNotEmpty() || Triple(it.id, point(it), exact && it.exact) !in addresses
+        it.observationId > 0 || it.liveShare || it.placeId.isNotEmpty() || Triple(it.id, point(it), exact && it.exact) !in addresses
     }
 }
 
@@ -225,6 +239,8 @@ internal fun WorldPeopleMap(api: Api, data: GraphMapData, camera: GeoCamera, onC
     peopleReadPending: Boolean = false, onContactPass: ((Boolean, Boolean) -> Unit)? = null,
     onHoverPerson: ((GraphMapPerson, Boolean) -> Unit)? = null,
     activities: List<MapActivity> = emptyList(), onActivity: (List<String>) -> Unit = {},
+    onlinePeople: Set<Long> = emptySet(), stories: Map<Long, Boolean> = emptyMap(),
+    captureLayer: GraphicsLayer? = null, onCaptureFrame: (() -> Unit)? = null,
 ) {
     val services = rememberDeviceServices()
     val faces = remember(api) { mutableStateMapOf<String, ImageBitmap?>() }
@@ -240,9 +256,10 @@ internal fun WorldPeopleMap(api: Api, data: GraphMapData, camera: GeoCamera, onC
     val surface = MaterialTheme.colorScheme.surface
     val onSurface = MaterialTheme.colorScheme.onSurface
     val placeholder = MaterialTheme.colorScheme.secondaryContainer
+    val mapBackground = MaterialTheme.colorScheme.surfaceVariant
     val reducedMotion = rememberReducedMotion()
     // Clipped to its own bounds, so neither tiles nor people ever draw over the search bar.
-    BoxWithConstraints(modifier.clipToBounds().background(MaterialTheme.colorScheme.surfaceVariant)) {
+    BoxWithConstraints(modifier.clipToBounds().background(mapBackground)) {
         val w = with(density) { maxWidth.toPx() }
         val h = with(density) { maxHeight.toPx() }
         // One projection for tiles, people and gestures (MapProjection), so they always line up.
@@ -436,65 +453,82 @@ internal fun WorldPeopleMap(api: Api, data: GraphMapData, camera: GeoCamera, onC
             })) {
             @Suppress("UNUSED_EXPRESSION") markerFrame
             val photoOpacity = if (focusedPhotos) 1f else photoAlpha(camera.zoom) * if (quietPhotos) 0.32f else 1f
-            // Live rings are drawn over this canvas by their own overlay.
-            for (layer in MapLayerOrder) when (layer) {
-                MapLayer.Tiles -> {
-                    if (cachedTilesOnly && tiles.isEmpty()) {
-                        val grid = onSurface.copy(alpha = .08f)
-                        val step = 44.dp.toPx()
-                        val left = (-proj.left).mod(step.toDouble()).toFloat()
-                        val top = (-proj.top).mod(step.toDouble()).toFloat()
-                        for (i in 0..(size.width / step).toInt()) {
-                            val x = left + i * step
-                            drawLine(grid, Offset(x, 0f), Offset(x, size.height))
+            fun DrawScope.paintMap(capturing: Boolean) {
+                for (layer in MapLayerOrder) when (layer) {
+                    MapLayer.Tiles -> {
+                        if (cachedTilesOnly && tiles.isEmpty()) {
+                            val grid = onSurface.copy(alpha = .08f)
+                            val step = 44.dp.toPx()
+                            val left = (-proj.left).mod(step.toDouble()).toFloat()
+                            val top = (-proj.top).mod(step.toDouble()).toFloat()
+                            for (i in 0..(size.width / step).toInt()) {
+                                val x = left + i * step
+                                drawLine(grid, Offset(x, 0f), Offset(x, size.height))
+                            }
+                            for (i in 0..(size.height / step).toInt()) {
+                                val y = top + i * step
+                                drawLine(grid, Offset(0f, y), Offset(size.width, y))
+                            }
                         }
-                        for (i in 0..(size.height / step).toInt()) {
-                            val y = top + i * step
-                            drawLine(grid, Offset(0f, y), Offset(size.width, y))
+                        drawTiles(needed, proj, tiles)
+                        drawMapActivityRoutes(activityRoutes, accent, surface)
+                    }
+                    MapLayer.Photos -> for ((i, marker) in photoMarkers.withIndex()) {
+                        val selected = marker.group.photos.any { it.key in selectedPhotoKeys }
+                        drawMapPhotos(marker, if (capturing) marker.group.anchor else photoAt(i), thumbs, surface, onSurface, placeholder, measurer, photoOpacity,
+                            outline = if (focusedPhotos || selected) accent else surface,
+                            outlineWidth = (if (selected) 2.5f else if (focusedPhotos) 1.5f else 1f) * density.density)
+                    }
+                    MapLayer.People -> {
+                        var visibleContact = false
+                        fun drawPerson(i: Int, opacity: Float) {
+                            val marker = people[i]
+                            if (capturing && marker.person.protectedPosition) return
+                            val position = if (capturing) marker.anchor else personAt(i)
+                            val diameter = face * scaleOf(marker.person)
+                            drawMapPerson(marker, position, diameter, faces[marker.person.avatar], initials,
+                                density, measurer, accent, onSurface, surface, opacity,
+                                presence = !capturing && (marker.person.id in onlinePeople || marker.person.hasLiveLocation),
+                                storyUnseen = if (capturing) null else stories[marker.person.id])
+                            val radius = diameter / 2
+                            if (onContactPass != null && !visibleContact && position.x in -radius..(size.width + radius) &&
+                                position.y in -radius..(size.height + radius)) visibleContact = true
+                        }
+                        for (i in people.indices) if (matchingPeople == null || people[i].person.id !in matchingPeople) {
+                            drawPerson(i, if (matchingPeople == null) 1f else .23f)
+                        }
+                        if (matchingPeople != null) for (i in people.indices) if (people[i].person.id in matchingPeople) drawPerson(i, 1f)
+                        if (!capturing && onContactPass != null) {
+                            val exactPackingPending = exact && data.people.isNotEmpty() && exactPacking?.source != data.people
+                            onContactPass(visibleContact, peopleReadPending || packingPeople || exactPackingPending)
                         }
                     }
-                    drawTiles(needed, proj, tiles)
-                    drawMapActivityRoutes(activityRoutes, accent, surface)
                 }
-                MapLayer.Photos -> for ((i, marker) in photoMarkers.withIndex()) {
-                    val selected = marker.group.photos.any { it.key in selectedPhotoKeys }
-                    drawMapPhotos(marker, photoAt(i), thumbs, surface, onSurface, placeholder, measurer, photoOpacity,
-                        outline = if (focusedPhotos || selected) accent else surface,
-                        outlineWidth = (if (selected) 2.5f else if (focusedPhotos) 1.5f else 1f) * density.density)
-                }
-                MapLayer.People -> {
-                    var visibleContact = false
-                    fun drawPerson(i: Int, opacity: Float) {
-                        val marker = people[i]
-                        val position = personAt(i)
-                        val diameter = face * scaleOf(marker.person)
-                        drawMapPerson(marker, position, diameter, faces[marker.person.avatar], initials,
-                            density, measurer, accent, onSurface, opacity)
-                        val radius = diameter / 2
-                        if (onContactPass != null && !visibleContact && position.x in -radius..(size.width + radius) &&
-                            position.y in -radius..(size.height + radius)) visibleContact = true
-                    }
-                    for (i in people.indices) if (matchingPeople == null || people[i].person.id !in matchingPeople) {
-                        drawPerson(i, if (matchingPeople == null) 1f else .23f)
-                    }
-                    if (matchingPeople != null) for (i in people.indices) if (people[i].person.id in matchingPeople) drawPerson(i, 1f)
-                    if (onContactPass != null) {
-                        val exactPackingPending = exact && data.people.isNotEmpty() && exactPacking?.source != data.people
-                        onContactPass(visibleContact, peopleReadPending || packingPeople || exactPackingPending)
-                    }
-                }
-                MapLayer.Live -> {}
             }
-        }
-        if (interactive) {
-            // Canvas handles pointer selection. These targets give each address its own focus stop.
-            for ((index, marker) in people.withIndex()) if (marker.person.observationId > 0 || marker.person.placeId.isNotEmpty()) key(marker.person.stableKey) {
-                val action = when {
-                    marker.person.observationLive -> "Live location"
-                    marker.person.observationId > 0 -> "Reported location"
-                    else -> "Contact address"
+            if (captureLayer != null) {
+                captureLayer.record(this, layoutDirection, IntSize(size.width.roundToInt(), size.height.roundToInt())) {
+                    drawRect(mapBackground)
+                    paintMap(capturing = true)
                 }
-                val description = listOf(marker.person.name, marker.person.city, action)
+                onCaptureFrame?.invoke()
+            }
+            paintMap(capturing = false)
+        }
+        // Canvas handles pointer selection. These targets expose each address or current location to the keyboard and screen reader.
+        for ((index, marker) in people.withIndex()) {
+            val person = marker.person
+            val presence = person.mapPresenceLabel(person.id in onlinePeople)
+            if (!person.liveShare && person.observationId == 0L &&
+                (!interactive || person.placeId.isEmpty() && presence == null && person.id !in stories)) continue
+            key(person.stableKey) {
+                val location = when {
+                    person.hasLiveLocation -> null
+                    person.observationId > 0 -> "Reported location"
+                    person.placeId.isNotEmpty() -> "Contact address"
+                    else -> null
+                }
+                val description = listOfNotNull(person.name, person.city, location, presence,
+                    "Story available".takeIf { person.id in stories })
                     .filter { it.isNotBlank() }.joinToString(" · ")
                 Box(Modifier.absoluteOffset {
                     @Suppress("UNUSED_EXPRESSION") markerFrame
@@ -502,14 +536,14 @@ internal fun WorldPeopleMap(api: Api, data: GraphMapData, camera: GeoCamera, onC
                     IntOffset((position.x - face / 2).roundToInt(), (position.y - face / 2).roundToInt())
                 }.size(with(density) { face.toDp() }).semantics {
                     contentDescription = description
-                    onClick(if (marker.person.observationId > 0) "Show contact location" else "Show address") { onPerson(marker.person); true }
+                    onClick(if (person.placeId.isNotEmpty()) "Show address" else "Show contact location") { onPerson(person); true }
                 }.onKeyEvent { event ->
                     if (event.type != KeyEventType.KeyUp || (event.key != Key.Enter && event.key != Key.Spacebar)) false
                     else { onPerson(marker.person); true }
                 }.focusable())
             }
-            MapActivityPins(activityPins, onActivity)
         }
+        if (interactive) MapActivityPins(activityPins, onActivity)
         if (showProgress && (layersLoading || loadingTiles > 0 || packingPeople)) {
             LinearProgressIndicator(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(2.dp))
         }
@@ -580,11 +614,12 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
     var peopleError by remember { mutableStateOf(false) }
     var savedCamera by rememberSaveable(stateSaver = GeoCameraSaver) { mutableStateOf<GeoCamera?>(null) }
     // Device locations only centre the current visit.
-    var locationCamera by remember { mutableStateOf<GeoCamera?>(null) }
+    var locationCamera by remember(mapProfile) { mutableStateOf<GeoCamera?>(null) }
+    var protectedViewport by remember(mapProfile) { mutableStateOf(finderConversation > 0) }
     var deviceFix by remember { mutableStateOf<MapPoint?>(null) }
     val camera by remember { derivedStateOf { locationCamera ?: savedCamera } }
     fun setCamera(next: GeoCamera) {
-        if (locationCamera == null) savedCamera = next else locationCamera = next
+        if (locationCamera == null && !protectedViewport) savedCamera = next else locationCamera = next
     }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var searchText by rememberSaveable { mutableStateOf("") }
@@ -666,7 +701,8 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
     val activityFilter = MapActivityFilter(mapProfile, mineOnly, pastActivities)
     val activityAllowed = pickFor == 0L && settingsReady && graphAvailable && !IncognitoState.on
     var activityRevision by remember(mapProfile) { mutableStateOf(0) }
-    val accessRevision = IncognitoState.revision
+    var profileAccessRevision by remember(mapProfile) { mutableStateOf(0) }
+    val accessRevision = IncognitoState.revision to profileAccessRevision
     // Kept while a change reads them again, so the map does not lose them for that time.
     var activities by remember(api, activityFilter, accessRevision) { mutableStateOf(emptyList<MapActivity>()) }
     var activityCursor by remember(api, activityFilter, activityRevision, accessRevision) { mutableStateOf<String?>("") }
@@ -682,29 +718,24 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
     val selectedActivity = selectedActivities.firstOrNull { it.id == activityId }
     LaunchedEffect(api, active, activityAllowed, activityFilter, activityRevision, accessRevision, requestedPage) {
         if (!active || !activityAllowed || settledPage == requestedPage) return@LaunchedEffect
-        var cursor = activityCursor ?: return@LaunchedEffect
+        val cursor = activityCursor ?: return@LaunchedEffect
+        val requestAccess = profileAccessRevision
         activityFailed = false
-        val added = mutableListOf<MapActivity>()
-        // Several sparse pages can precede the first resolved point. Bound each user request.
-        repeat(4) {
-            val page = retryMapRequest { api.mapActivities(activityFilter, cursor) }
-            if (cursor.isEmpty()) activities = emptyList() // the first page, or its failure, replaces what was read before
-            if (page == null) {
-                activityFailed = true
-                settledPage = requestedPage
-                return@LaunchedEffect
-            }
-            added += page.activities.filter(activityFilter::accepts)
-            val next = page.nextCursor.takeIf { it.isNotEmpty() && it != cursor }
-            activityCursor = next
-            if (added.isNotEmpty() || next == null) {
-                activities = (activities + added).distinctBy { it.id }
-                settledPage = requestedPage
-                return@LaunchedEffect
-            }
-            cursor = next
+        val success = readMapActivityPages(activityFilter, cursor,
+            read = { pageCursor -> retryMapRequest {
+                AppForeground.await()
+                if (requestAccess == profileAccessRevision) api.mapActivities(activityFilter, pageCursor) else null
+            } }, onPage = { pageCursor, added, next ->
+                if (requestAccess == profileAccessRevision) {
+                    if (pageCursor.isEmpty()) activities = added.distinctBy { it.id }
+                    else if (added.isNotEmpty()) activities = (activities + added).distinctBy { it.id }
+                    activityCursor = next
+                }
+            })
+        if (requestAccess == profileAccessRevision) {
+            activityFailed = !success
+            settledPage = requestedPage
         }
-        settledPage = requestedPage
     }
     val previewPhotos = remember(focused?.photos) { focused?.photos.orEmpty().mapIndexed { i, photo ->
         GPhotosMapCell("preview/$i", photo.lat, photo.lon, 1, photo.uri, photo.taken, photo.city)
@@ -720,7 +751,7 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
         photoCellQuery(c, with(LocalDensity.current) { 256.dp.toPx().toDouble() }, mapSize.width.toDouble(), mapSize.height.toDouble(),
             effectivePhotoPerson)
     }
-    LaunchedEffect(photoQuery, photoRevision) {
+    LaunchedEffect(photoQuery, photoRevision, accessRevision) {
         val q = photoQuery
         if (q == null) {
             mapPhotos = emptyList(); photosLoading = false; photosError = null; loadedPerson = null
@@ -787,10 +818,20 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
     // Where a running glide is heading, so a zoom tap during it steps on from there.
     var heading by remember { mutableStateOf<GeoCamera?>(null) }
     // Glides the map to [target] over about a third of a second, or jumps with reduced motion.
-    fun moveTo(target: GeoCamera) {
+    fun moveTo(target: GeoCamera, fromProtectedLocation: Boolean? = null) {
+        val to = target.capped()
+        if (fromProtectedLocation == false && protectedViewport) {
+            // Do not capture the intermediate frames of a glide away from a private centre.
+            moving?.cancel()
+            heading = null
+            protectedViewport = false
+            if (deviceFix == null) locationCamera = null
+            setCamera(to)
+            return
+        }
+        if (fromProtectedLocation == true) protectedViewport = true
         val from = (camera ?: visibleCamera).also { if (camera == null) setCamera(it) }
         moving?.cancel()
-        val to = target.capped()
         if (reducedMotion) { heading = null; setCamera(to); return }
         heading = to
         moving = scope.launch {
@@ -868,10 +909,11 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
         }
         if (!viewportStarted || (focusRevision == 0 && focused != null && addressPlace.isEmpty())) return@LaunchedEffect
         val id = selectedPerson
+        val requestAccess = profileAccessRevision
         focusLoading = focused == null
         try {
             val value = retryMapRequest { api.personMapFocus(id, mapProfile) }
-            if (selectedPerson == id && value != null) {
+            if (selectedPerson == id && requestAccess == profileAccessRevision && value != null) {
                 val selected = if (id == focusPerson && focusPlace.isNotEmpty()) value.onlyPlace(focusPlace) else value
                 focusData = selected
                 readFocusRevision = focusRevision
@@ -926,14 +968,15 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
     }
     LaunchedEffect(matches, mapSize, searchHeight, data?.people, contactMarkers) {
         if (matches.isEmpty() || searchQuery == fitQuery || searchHeight <= 0) return@LaunchedEffect
+        val protectedPoints = contactMarkers.values.filter { it.id in matchedIds }.map { MapPoint(it.lat, it.lon) }
         val points = matches.mapNotNull { hit ->
             hit.searchMarker(data?.people?.get(hit.personId.toString()))?.let { MapPoint(it.lat, it.lon) }
-        } + contactMarkers.values.filter { it.id in matchedIds }.map { MapPoint(it.lat, it.lon) }
+        } + protectedPoints
         val target = fitPersonMap(points, mapSize.width.toDouble(), mapSize.height.toDouble(), tilePx, fitPadding,
             topInset = searchHeight.toDouble(), singleZoom = 10.0)
         if (target != null) {
             fitQuery = searchQuery
-            moveTo(target)
+            moveTo(target, fromProtectedLocation = protectedPoints.isNotEmpty())
         }
     }
     val exactFitAllowed = data?.geocode?.enabled == true
@@ -941,8 +984,15 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
         ?: data?.people?.get(selectedPerson.toString())?.let { homeMarkerCard(it, exactFitAllowed).target }
         ?: personCard?.target?.takeIf { it.approximate || exactFitAllowed }
     val shareState = remember { ShareState() }
+    var pictureCamera by remember(shareState.framing, protectedViewport) { mutableStateOf<GeoCamera?>(null) }
     val liveRead = rememberLivePositions(api, enabled = viewportStarted && active && graphAvailable && !mineOnly && !IncognitoState.on)
     val live = liveRead.positions
+    val liveMarkers = remember(live) { liveContactMarkers(live) }
+    val liveByPerson = remember(live) { live.associateBy { it.personId } }
+    val showMarkerStatus = viewportStarted && active && graphAvailable && !mineOnly && !IncognitoState.on
+    val online = rememberOnlinePeople(api, mapProfile, showMarkerStatus)
+    val onlinePeople = remember(online) { online.mapTo(HashSet()) { it.personId } }
+    val stories = rememberMapStoryRings(showMarkerStatus)
     val profileObservationPoints = remember(selectedPerson, finderPoints, live) {
         if (selectedPerson == 0L) emptyList() else finderPoints.filter { it.personId == selectedPerson }.mapNotNull { it.savedMapPoint() } +
             live.filter { it.personId == selectedPerson }.map { MapPoint(it.lat, it.lng) }
@@ -961,9 +1011,8 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
         val target = fitPersonMap(points, mapSize.width.toDouble(), mapSize.height.toDouble(), tilePx, fitPadding,
             bottomInset = cardHeight.toDouble(), singleZoom = if (exact) 15.0 else 11.0,
             photoBounds = focused?.photoBounds)
-        if (target != null) {
-            if (camera == null) setCamera(target.capped()) else moveTo(target)
-        }
+        if (target != null) moveTo(target,
+            fromProtectedLocation = profileObservationPoints.isNotEmpty() || personCard?.live == true && focused?.points.isNullOrEmpty())
         if (mapSize.width > 0 && mapSize.height > 0) pendingFit = null
     }
     LaunchedEffect(api, query, viewportStarted) {
@@ -1047,6 +1096,34 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
                 activityRevision++
             }
             when (event.type()) {
+                "profiles.changed" -> {
+                    // The profile ID can stay the same as its sources or memberships change.
+                    // Clear what was visible before re-reading, even if the next read fails.
+                    profileAccessRevision++
+                    activities = emptyList()
+                    if (protectedViewport || focusData != null || selectedPerson > 0) {
+                        moving?.cancel()
+                        heading = null
+                        shareState.stop()
+                        protectedViewport = false
+                        locationCamera = null
+                        savedCamera = initialCamera(null, null)
+                    }
+                    focusData = null
+                    personCard = null
+                    dismissDetail()
+                    hoveredPerson = null
+                    hoveredPlace = null
+                    mapPhotos = emptyList()
+                    loadedPerson = null
+                    searchMatches = emptyList()
+                    loadedQuery = ""
+                    data = data?.copy(people = emptyMap(), unplaced = emptyList())
+                    focusRevision++
+                    matchAvatarRevision++
+                    photoRevision++
+                    worldRevision++
+                }
                 "graph.changed", "archive.current.changed" -> {
                     focusRevision++
                     matchAvatarRevision++
@@ -1085,6 +1162,7 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
                 takeCameraControl()
                 moving?.cancel()
                 heading = null
+                protectedViewport = true
                 locationCamera = GeoCamera(point.lat, point.lon, 13).capped()
             }
         }
@@ -1105,7 +1183,7 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
                     val zoom = heading?.zoom ?: visibleCamera.zoom
                     locationCamera = visibleCamera
                     deviceFix = MapPoint(lat, lng)
-                    moveTo(currentLocationCamera(lat, lng, zoom))
+                    moveTo(currentLocationCamera(lat, lng, zoom), fromProtectedLocation = false)
                 }
             }
         },
@@ -1118,14 +1196,18 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
         permissionError = "Location permission is needed to center the map on you.",
     )
     val shareLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
-    val muxAIMapCapture = rememberMuxAIMapCapture(shareLayer, active && graphAvailable && !shareState.framing && pickFor == 0L)
+    val aiLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
+    val separateCapture = separateMapCapture(contactMarkers.values, liveMarkers.isNotEmpty() || onlinePeople.isNotEmpty() || stories.isNotEmpty())
+    val muxAIMapCapture = rememberMuxAIMapCapture(if (separateCapture) aiLayer else shareLayer,
+        active && graphAvailable && !shareState.framing && pickFor == 0L && !protectedViewport)
     Scaffold(snackbarHost = { SnackbarHost(snackbar) }, topBar = {
         TopAppBar(title = { Text("Map") },
             navigationIcon = { IconButton(onClick = close) { Icon(Glyphs.Back, contentDescription = "Back", modifier = Modifier.size(22.dp)) } })
     }) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {
             val loaded = data
-            val cam = visibleCamera
+            val privatePicture = shareState.framing && protectedViewport
+            val cam = if (privatePicture) pictureCamera ?: mapPictureCamera(visibleCamera, true) else visibleCamera
             when {
                 loaded != null && loaded.state != "on" -> {
                     Text(if (finderTarget == null) "Graph is off."
@@ -1135,7 +1217,7 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
                 else -> {
                     val showExact = loaded?.geocode?.enabled == true
                     val exactShown = showExact && cam.zoom >= ExactAddressZoom
-                    val d = remember(loaded, guessesOn, matches, selectedPerson, focused, mineOnly, exactShown, contactMarkers) {
+                    val d = remember(loaded, guessesOn, matches, selectedPerson, focused, mineOnly, exactShown, contactMarkers, liveMarkers) {
                         val mapData = loaded ?: GraphMapData()
                         val visible = if (guessesOn) mapData else withoutGuesses(mapData)
                         if (mineOnly) return@remember visible.copy(people = contactMarkers)
@@ -1145,10 +1227,10 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
                             hit.searchMarker(mapData.people[id])?.let { people[id] = it }
                         }
                         if (focused?.places?.isNotEmpty() == true) people.values.removeAll { it.id == selectedPerson }
-                        visible.copy(people = distinctWorldMapPeople(people + contactMarkers, exactShown))
+                        visible.copy(people = distinctWorldMapPeople(people + contactMarkers + liveMarkers, exactShown))
                     }
-                    val viewport = mapAIViewport(cam, deviceFix != null)
-                    ShareFrame(shareState, shareLayer, Modifier.fillMaxSize().muxAIMapFrame(muxAIMapCapture, viewport)) {
+                    val viewport = mapAIViewport(cam, deviceFix != null, protectedViewport)
+                    ShareFrame(shareState, shareLayer, Modifier.fillMaxSize().muxAIMapFrame(muxAIMapCapture.takeUnless { separateCapture }, viewport)) {
                         // Sharing strips focus, photos, exact addresses and live positions.
                         val shared = remember(loaded, guessesOn, mineOnly) {
                             val world = loaded ?: GraphMapData()
@@ -1158,12 +1240,17 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
                         val prominence = if (shareState.framing) null
                         else if (matches.isNotEmpty()) matchedIds else selectedPerson.takeIf { it != 0L }?.let { setOf(it) }
                         WorldPeopleMap(api, if (shareState.framing) shared else d, cam,
-                            onCamera = { takeCameraControl(); moving?.cancel(); heading = null; setCamera(it.capped()) },
+                            onCamera = {
+                                if (privatePicture) pictureCamera = it.capped()
+                                else { takeCameraControl(); moving?.cancel(); heading = null; setCamera(it.capped()) }
+                            },
                             modifier = Modifier.fillMaxSize().onSizeChanged { mapSize = it },
-                            onGlide = { takeCameraControl(); moveTo(it) },
+                            onGlide = { if (privatePicture) pictureCamera = it.capped() else { takeCameraControl(); moveTo(it) } },
                             onPerson = { p ->
                                 val observation = observations[p.observationId]
-                                selectPerson(p.id, if (p.stableKey in loaded?.people.orEmpty()) homeMarkerCard(p, exactShown)
+                                val share = if (p.liveShare) liveByPerson[p.id] else null
+                                selectPerson(p.id, if (share != null) livePersonCard(share, nowMillis())
+                                    else if (p.stableKey in loaded?.people.orEmpty()) homeMarkerCard(p, exactShown)
                                     else MapPersonCard(p.id, p.name, p.avatar, "", MapsTarget()),
                                     ownObservation = observation?.inMyProfile == true)
                                 if (observation != null && pickFor == 0L) selectDetail(MapCardSelection.Observation(observation.conversationId))
@@ -1193,6 +1280,10 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
                             peopleReadPending = opening && !mineOnly,
                             onContactPass = if (contactFramePassed || shareState.framing) null else initialPhotos::reportContactPass,
                             activities = if (shareState.framing || !activityAllowed) emptyList() else activities,
+                            onlinePeople = if (shareState.framing) emptySet() else onlinePeople,
+                            stories = if (shareState.framing) emptyMap() else stories,
+                            captureLayer = aiLayer.takeIf { separateCapture && muxAIMapCapture != null },
+                            onCaptureFrame = { muxAIMapCapture?.drawn = viewport },
                             onActivity = { ids ->
                                 clearPerson()
                                 closeSearch()
@@ -1233,12 +1324,6 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
                             label = { Text("Photos with ${photoPersonName.substringBefore(' ').ifBlank { "them" }} ✕") },
                             modifier = Modifier.align(Alignment.TopStart).padding(8.dp))
                     }
-                    // Live positions, never inside a shared picture (location-sharing.md "On the Map").
-                    if (!shareState.framing && !mineOnly && active) LiveRingsOverlay(api, live, cam, onPerson = { id ->
-                        live.firstOrNull { it.personId == id }?.let {
-                            selectPerson(id, livePersonCard(it, nowMillis()))
-                        } ?: onOpenProfile(id)
-                    })
                     // Picking a person's place (graph.md "Where people live"): a crosshair and Use this place.
                     if (pickFor != 0L) {
                         Text("+", fontSize = 34.sp, color = MaterialTheme.colorScheme.primary, modifier = Modifier.align(Alignment.Center))
@@ -1287,7 +1372,7 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
                             },
                             onPlace = { place ->
                                 clearPerson()
-                                moveTo(GeoCamera(place.lat, place.lon, place.zoom))
+                                moveTo(GeoCamera(place.lat, place.lon, place.zoom), fromProtectedLocation = false)
                                 if (pickFor == 0L) selectDetail(MapCardSelection.Location(MapLocationDetail(place.name, "Approximate",
                                     MapsTarget(place.lat, place.lon, label = place.name, approximate = true))))
                                 closeSearch()
@@ -1312,8 +1397,9 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
                             personAllowed && it.id == (placeSelection?.id ?: hoveredPlace) &&
                                 (placeSelection?.requireAddressSource != true || it.addressSources.isNotEmpty())
                         }
+                        val hovered = hoveredPerson?.takeIf { d.people[it.stableKey] == it && !it.archived }
                         val visiblePerson = profile?.takeIf { personAllowed }
-                            ?: hoveredPerson?.takeIf { d.people[it.stableKey] == it && !it.archived }
+                            ?: hovered
                                 ?.let { marker ->
                                     observations[marker.observationId]?.observationDetail(accounts)?.let {
                                         MapPersonCard(marker.id, marker.name, marker.avatar, it.description, it.target)
@@ -1325,9 +1411,11 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
                             ?: photoSelection?.photos?.singleOrNull()?.mapLocationDetail()
                         val location = selectedLocation?.target ?: fallback?.target?.takeIf { personAllowed && it.mapPoint() != null }
                             ?: visiblePerson?.target?.takeIf { it.mapPoint() != null }
+                        val protectedSelection = selection is MapCardSelection.Observation || selectedLocation == null &&
+                            (fallback?.live == true || profile?.takeIf { personAllowed } == null && hovered?.protectedPosition == true)
                         val assistantPage = if (pickFor != 0L || searchOpen || activityCardVisible) null else muxAIMapPage(
                             visiblePerson?.personId, visiblePerson?.name.orEmpty(), selectedPlace?.id, location,
-                            selectedLocation?.title.orEmpty(),
+                            selectedLocation?.title.orEmpty(), protectedLocation = protectedSelection,
                         )
                         ReportMuxPageSelection(assistantPage)
                         MapBottomChrome(Modifier.fillMaxSize(), pickingLocation = pickFor != 0L,
@@ -1337,12 +1425,14 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
                                         onSelect = { activityId = it }, onClose = ::dismissActivity,
                                         onOpenSource = { item ->
                                             val request = activityContext
+                                                val requestAccess = profileAccessRevision
                                             sourceBusy = true
                                             sourceUnavailable = false
                                             scope.launch {
                                                 try {
                                                     val source = api.mapActivitySource(request.first, item.id)
-                                                    if (activityContext == request && activityId == item.id && isActive && !IncognitoState.on) {
+                                                    if (activityContext == request && requestAccess == profileAccessRevision &&
+                                                        activityId == item.id && isActive && !IncognitoState.on) {
                                                         if (source == null) sourceUnavailable = true else onOpenActivitySource(source)
                                                     }
                                                 } catch (e: Exception) {
@@ -1390,66 +1480,78 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
                                     onShare = { closeSearch(); shareState.start() })
                             },
                             left = {
-                                if (loaded != null || focused != null) Column {
-                                    if (activityAllowed && !searchOpen) {
-                                        if (activityFailed || activityCursor != null || settledPage < 0) {
-                                            TextButton(onClick = { requestedPage++ }, enabled = settledPage == requestedPage,
-                                                modifier = Modifier.background(MaterialTheme.colorScheme.surface, RoundedCornerShape(12.dp))) {
-                                                Text(when {
-                                                    settledPage != requestedPage -> "Loading activities…"
-                                                    activityFailed -> "Retry activities"
-                                                    else -> "Load more activities"
-                                                })
-                                            }
-                                        } else if (mineOnly && activities.isEmpty()) {
-                                            Text("No activities in this period", style = MaterialTheme.typography.bodySmall,
-                                                modifier = Modifier.background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp))
-                                                    .padding(horizontal = 8.dp, vertical = 4.dp))
-                                        }
-                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            MapFilterChip("Upcoming and recent", selected = !pastActivities) {
-                                                if (pastActivities) { dismissActivity(); pastActivities = false }
-                                            }
-                                            MapFilterChip("Past", selected = pastActivities) {
-                                                if (!pastActivities) { dismissActivity(); pastActivities = true }
-                                            }
-                                        }
-                                    }
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        MapLayerToggle("Photos", photosLayer, loading = photosLoading, onChange = { on ->
+                                if (loaded != null || focused != null) {
+                                    val showActivityFilters = activityAllowed && !searchOpen
+                                    val activityLoading = showActivityFilters && settledPage != requestedPage
+                                    MapFiltersMenu(photosLoading || activityLoading, active && !shareState.framing) { closeFilters ->
+                                        MapFilterMenuItem("Photos", photosLayer) {
+                                            closeFilters()
+                                            val on = !photosLayer
                                             if (selectedPerson > 0) focusedPhotoChoice = on else {
                                                 photosChoice = on
                                                 scope.launch { runCatching { api.graphSetMapPhotos(on) } }
                                             }
                                             if (on) { photosLoading = true; photosError = null }
-                                        }) { Icon(Glyphs.Gallery, contentDescription = null, modifier = Modifier.size(22.dp)) }
-                                        if (!mineOnly) MapLayerToggle("Guesses", guessesOn, onChange = { on ->
+                                        }
+                                        if (!mineOnly) MapFilterMenuItem("Guesses", guessesOn) {
+                                            closeFilters()
+                                            val on = !guessesOn
                                             guessesChoice = on
                                             scope.launch { runCatching { api.graphSetMapGuesses(on) } }
-                                        }) { Text("≈", modifier = Modifier.clearAndSetSemantics {}, fontSize = 22.sp) }
-                                        if (pickFor == 0L && !searchOpen) MapFilterChip("Mine only", selected = mineOnly) {
+                                        }
+                                        if (pickFor == 0L && !searchOpen) MapFilterMenuItem("Mine only", mineOnly) {
+                                            closeFilters()
                                             clearPerson()
+                                            dismissActivity()
                                             mineOnly = !mineOnly
+                                        }
+                                        if (showActivityFilters) {
+                                            MapFilterMenuItem("Upcoming and recent", !pastActivities) {
+                                                closeFilters()
+                                                if (pastActivities) { dismissActivity(); pastActivities = false }
+                                            }
+                                            MapFilterMenuItem("Past", pastActivities) {
+                                                closeFilters()
+                                                if (!pastActivities) { dismissActivity(); pastActivities = true }
+                                            }
+                                            if (!pastActivities && !activityFailed && activityCursor != null && !activityLoading) {
+                                                DropdownMenuItem(text = { Text("Load more activities") }, onClick = {
+                                                    closeFilters()
+                                                    requestedPage++
+                                                })
+                                            }
                                         }
                                     }
                                 }
                             },
                             notice = {
-                                finderNotice?.let { message ->
-                                    Row(Modifier.background(MaterialTheme.colorScheme.surface, RoundedCornerShape(12.dp)).padding(horizontal = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically) {
-                                        Text(message, style = MaterialTheme.typography.bodySmall)
-                                        if (!settingsReady && settingsFailed) {
-                                            TextButton(onClick = { worldRevision++ }) { Text("Retry") }
-                                        } else if (finder.failed) {
-                                            TextButton(onClick = { finderRetry++ }) { Text("Retry") }
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    if (activityAllowed && !searchOpen && activityFailed) {
+                                        TextButton(onClick = { requestedPage++ },
+                                            modifier = Modifier.background(MaterialTheme.colorScheme.surface, RoundedCornerShape(12.dp))) {
+                                            Text("Retry activities")
+                                        }
+                                    } else if (activityAllowed && !searchOpen && mineOnly && activities.isEmpty() && activityCursor == null) {
+                                        Text("No activities in this period", style = MaterialTheme.typography.bodySmall,
+                                            modifier = Modifier.background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp))
+                                                .padding(horizontal = 8.dp, vertical = 4.dp))
+                                    }
+                                    finderNotice?.let { message ->
+                                        Row(Modifier.background(MaterialTheme.colorScheme.surface, RoundedCornerShape(12.dp)).padding(horizontal = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically) {
+                                            Text(message, style = MaterialTheme.typography.bodySmall)
+                                            if (!settingsReady && settingsFailed) {
+                                                TextButton(onClick = { worldRevision++ }) { Text("Retry") }
+                                            } else if (finder.failed) {
+                                                TextButton(onClick = { finderRetry++ }) { Text("Retry") }
+                                            }
                                         }
                                     }
-                                }
-                                photosError?.let { msg ->
-                                    Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer,
-                                        modifier = Modifier.padding(horizontal = 12.dp)
-                                            .background(MaterialTheme.colorScheme.errorContainer, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 8.dp))
+                                    photosError?.let { msg ->
+                                        Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer,
+                                            modifier = Modifier.padding(horizontal = 12.dp)
+                                                .background(MaterialTheme.colorScheme.errorContainer, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 8.dp))
+                                    }
                                 }
                             })
                     }
@@ -1480,14 +1582,6 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
             confirmButton = { TextButton(onClick = { answer(true) }) { Text(ExactAddressesYes) } },
             dismissButton = { TextButton(onClick = { answer(false) }) { Text(ExactAddressesNo) } })
     }
-}
-
-@Composable
-private fun MapFilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    FilterChip(selected, onClick, label = { Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1) },
-        colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
-            containerColor = colors.surface, selectedContainerColor = colors.secondaryContainer))
 }
 
 @Composable
@@ -1542,30 +1636,25 @@ private fun MapSearchPanel(
     }
 }
 
-/** The Map's compact layer toggles, with labels on focus or long press. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun MapLayerToggle(label: String, checked: Boolean, loading: Boolean = false, onChange: (Boolean) -> Unit,
-    content: @Composable () -> Unit) {
-    val selected = MaterialTheme.colorScheme.primary
-    TooltipBox(
-        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
-        tooltip = { PlainTooltip { Text(label) } },
-        state = rememberTooltipState(),
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            FilledTonalIconToggleButton(
-                checked = checked,
-                onCheckedChange = onChange,
-                modifier = Modifier.size(48.dp)
-                    .then(if (checked) Modifier.border(1.5.dp, selected, CircleShape) else Modifier)
-                    .semantics { contentDescription = label },
-                content = content,
-            )
+internal fun MapFiltersMenu(loading: Boolean, active: Boolean, content: @Composable ColumnScope.(() -> Unit) -> Unit) {
+    var expanded by remember(active) { mutableStateOf(false) }
+    Box {
+        MapControlButton("Map filters", enabled = active, onClick = { expanded = !expanded }) {
+            Icon(Glyphs.Layers, null, Modifier.size(22.dp))
             if (loading) CircularProgressIndicator(Modifier.size(46.dp), strokeWidth = 2.dp)
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            content { expanded = false }
         }
     }
 }
+
+@Composable
+internal fun MapFilterMenuItem(label: String, checked: Boolean, onClick: () -> Unit) = DropdownMenuItem(
+    text = { Text(label) }, onClick = onClick, modifier = Modifier.semantics { selected = checked },
+    trailingIcon = { if (checked) Icon(Glyphs.Check, null, Modifier.size(18.dp)) },
+)
 
 /** The map's floating controls, top to bottom: search, share, location, plus, minus. */
 @Composable
@@ -1592,8 +1681,9 @@ internal fun MapControlButton(label: String, enabled: Boolean, onClick: () -> Un
     androidx.compose.material3.Surface(shape = CircleShape,
         color = colors.surface.copy(alpha = 0.88f),
         contentColor = colors.onSurface.copy(alpha = if (enabled) 1f else 0.38f), shadowElevation = 3.dp,
-        modifier = Modifier.size(48.dp).semantics { contentDescription = label }) {
-        Box(Modifier.fillMaxSize().clickable(enabled = enabled, onClick = onClick), contentAlignment = Alignment.Center) { content() }
+        modifier = Modifier.size(48.dp)) {
+        Box(Modifier.fillMaxSize().clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = label }, contentAlignment = Alignment.Center) { content() }
     }
 }
 

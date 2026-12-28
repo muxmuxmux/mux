@@ -11,8 +11,39 @@ import kotlinx.serialization.json.put
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class MuxAIMapCaptureTest {
+    @Test fun aSavedFinderMarkerStillRequiresACaptureThatOmitsItsPosition() {
+        val ordinary = GraphMapPerson(id = 3, name = "Alice", lat = 46.0, lon = -75.0)
+        val saved = ordinary.copy(markerId = "observation/42", observationId = 42, observationLive = false)
+        assertFalse(separateMapCapture(listOf(ordinary), hasStatus = false))
+        assertTrue(separateMapCapture(listOf(saved), hasStatus = false))
+        assertTrue(saved.protectedPosition)
+        assertFalse(ordinary.protectedPosition)
+        assertTrue(ordinary.copy(liveShare = true).protectedPosition)
+    }
+
+    @Test fun aProtectedCentreSuppliesNeitherAViewportAttachmentNorASharePictureCentre() {
+        val camera = GeoCamera(44.1253, -78.8724, 13.0)
+        assertNull(mapAIViewport(camera, devicePositionVisible = false, protectedViewport = true))
+        assertEquals(initialCamera(null, null), mapPictureCamera(camera, protectedViewport = true))
+        assertEquals(camera, mapPictureCamera(camera, protectedViewport = false))
+        assertEquals(MuxAIMapViewport(44.1253, -78.8724, 13.0), mapAIViewport(camera, devicePositionVisible = false))
+    }
+
+    @Test fun implicitMapSelectionKeepsAuthorizedPlacesAndOmitsProtectedLocationDetails() {
+        val point = MapsTarget(lat = 45.42, lng = -75.69, label = "Fixture location")
+        val privatePreview = muxAIMapPage(3, "Alice", "place-3", point, protectedLocation = true)
+        val ordinary = muxAIMapPage(3, "Alice", "place-3", point)
+        assertEquals(MuxAIPageContext(MuxAIPage.Map), privatePreview.context)
+        assertEquals(45.42, ordinary.context.latitude)
+        assertEquals(-75.69, ordinary.context.longitude)
+        assertEquals("place-3", ordinary.context.placeId)
+    }
+
     @Test fun onlySendingFromTheSameVisibleProfileAndMapCapturesTheViewport() = runTest {
         val requests = mutableListOf<JsonObject>()
         val api = Api(object : CoreClient {

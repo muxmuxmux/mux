@@ -924,6 +924,45 @@ func TestABackfillVersionBumpRereadsOnceWithoutDuplicates(t *testing.T) {
 	}
 }
 
+func TestRideEndpointBackfillRepairsExistingSourceWithoutDuplicates(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.email(f.now.Add(-time.Hour), "receipt@uber.com", "Uber", "Thanks for riding",
+		"Trip ID: FIXTURE-8855\nPickup: 100 Example Street\nDrop-off\n200 Example Road", "",
+		"mx.google.com; dmarc=pass header.from=uber.com")
+	if _, err := f.e.Backfill(ctx); err != nil {
+		t.Fatal(err)
+	}
+	before := f.all()
+	if len(before) != 1 || before[0].kind != trk.KindRide {
+		t.Fatalf("expected one tracked fixture ride: %+v", before)
+	}
+	sourceCount := len(f.items(before[0].conv))
+	// An earlier detector stored this exact source and omitted the unpunctuated drop-off.
+	if _, err := f.st.DB.ExecContext(ctx, `UPDATE most_tracking_source SET finding = json_remove(finding,'$.to') WHERE tracking_id = ?`, before[0].id); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.st.SetSourceState(ctx, AccountID, "backfill", "17"); err != nil {
+		t.Fatal(err)
+	}
+	if !f.e.BackfillDue(ctx) {
+		t.Fatal("the prior detector's local evidence should be reread")
+	}
+	if _, err := f.e.Backfill(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var endpoint string
+	if err := f.st.DB.QueryRowContext(ctx, `SELECT json_extract(finding, '$.to.name') FROM most_tracking_source WHERE tracking_id = ? AND authenticated = 1`,
+		before[0].id).Scan(&endpoint); err != nil {
+		t.Fatal(err)
+	}
+	after := f.all()
+	if endpoint != "200 Example Road" || len(after) != 1 || after[0].id != before[0].id ||
+		len(f.items(before[0].conv)) != sourceCount || f.e.BackfillDue(ctx) || f.sink.notified() != 0 {
+		t.Fatalf("expected the same authenticated ride and one silent repair: %q %+v", endpoint, after)
+	}
+}
+
 func TestRemindersAndArchiving(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()

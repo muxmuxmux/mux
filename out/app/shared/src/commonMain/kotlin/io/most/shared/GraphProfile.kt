@@ -56,8 +56,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -271,18 +273,55 @@ private fun rememberPersonStoryFeed(api: Api, personId: Long, groupId: Long = 0)
 /** The ring around a picture of someone with a new status or story (graph.md "Stories and statuses"). */
 fun Modifier.storyRing(on: Boolean, unseen: Boolean = true): Modifier {
     if (!on) return this
-    val colors = listOf(Color(0xFF25D366), Color(0xFF2AABEE), Color(0xFFD62976), Color(0xFF25D366))
-    val brush = Brush.sweepGradient(colors.map { it.copy(alpha = if (unseen) 1f else 0.45f) })
     // Behind the content, so the avatar's network badges and their surface stroke always sit on
     // top of the ring, whatever the badge count (views.md "Avatar badges").
     return drawBehind {
-        val stroke = StoryRingWidth.toPx()
-        drawCircle(brush, radius = size.minDimension / 2 - stroke / 2, style = Stroke(stroke))
+        drawContactStoryRing(center, size.minDimension / 2 - StoryRingWidth.toPx() / 2, unseen)
     }.padding(StoryRingInset)
+}
+
+private val StoryRingBrush = Brush.sweepGradient(
+    listOf(Color(0xFF25D366), Color(0xFF2AABEE), Color(0xFFD62976), Color(0xFF25D366)), Offset.Zero,
+)
+
+internal fun DrawScope.drawContactStoryRing(at: Offset, radius: Float, unseen: Boolean, opacity: Float = 1f) {
+    val alpha = if (unseen) opacity else opacity * 0.45f
+    translate(at.x, at.y) {
+        drawCircle(StoryRingBrush, radius = radius, center = Offset.Zero, alpha = alpha, style = Stroke(StoryRingWidth.toPx()))
+    }
 }
 
 internal val StoryRingWidth = 2.5.dp
 internal val StoryRingInset = 3.dp
+
+private fun GraphStoryPerson.isMapStory() = groupId == 0L && person.id > 0 &&
+    preview.key.isNotBlank() && !preview.status && !preview.isFriendStatus
+
+internal fun activeMapStoryRings(stories: List<GraphStoryPerson>, now: Long): Map<Long, Boolean> = buildMap {
+    for (story in stories) if (story.isMapStory() && (story.preview.expires == 0L || story.preview.expires > now)) {
+        put(story.person.id, get(story.person.id) == true || story.unseenTs > 0)
+    }
+}
+
+/** Draw from the app's existing profile-scoped story reads and hide a ring as soon as it expires. */
+@Composable
+internal fun rememberMapStoryRings(enabled: Boolean): Map<Long, Boolean> {
+    val profiles = LocalProfiles.current
+    val graph = LocalGraph.current
+    val stories = graph?.takeIf {
+        enabled && profiles?.loaded != false && it.state == "on" && it.storiesLive && it.profileId == profiles?.scopeId
+    }?.storyPeople.orEmpty()
+    var now by remember(stories) { mutableStateOf(nowMillis()) }
+    LaunchedEffect(stories) {
+        while (true) {
+            now = nowMillis()
+            val next = stories.asSequence().filter { it.isMapStory() }.map { it.preview.expires }
+                .filter { it > now }.minOrNull() ?: break
+            delay((next - now).coerceAtLeast(1))
+        }
+    }
+    return remember(stories, now) { activeMapStoryRings(stories, now) }
+}
 
 /** Whether a person has a status or story now, for the rings on hub rows and headers. */
 @Composable

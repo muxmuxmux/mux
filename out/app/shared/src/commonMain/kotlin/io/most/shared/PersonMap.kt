@@ -31,6 +31,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
@@ -51,6 +52,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.Channel.Factory.CONFLATED
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
@@ -126,22 +129,40 @@ internal suspend fun Api.personMapFocus(personId: Long, profileId: String = Glob
 internal suspend fun Api.mapPersonMatches(query: String, profileId: String = GlobalProfileId): List<MapPersonMatch> =
     client.request<MapPersonMatches>("graph.map.search_people", buildJsonObject { put("query", query); put("limit", 30); put("profile_id", profileId) }).people
 
+internal data class ProfileMapRead(val focus: PersonMapFocus? = null, val loading: Boolean = false, val failed: Boolean = false)
+
 @Composable
-internal fun rememberProfileMap(api: Api, personId: Long, enabled: Boolean): PersonMapFocus? {
+internal fun rememberProfileMap(api: Api, personId: Long, enabled: Boolean): ProfileMapRead {
     val profileId = LocalProfiles.current?.active ?: GlobalProfileId
-    val result by produceState<PersonMapFocus?>(null, api, personId, enabled, profileId) {
-        value = null
-        if (!enabled) return@produceState
+    var result by remember(api, personId, enabled, profileId) { mutableStateOf(ProfileMapRead(loading = enabled)) }
+    LaunchedEffect(api, personId, enabled, profileId) {
+        if (!enabled) return@LaunchedEffect
+        var accessRevision = 0
         val again = Channel<Unit>(CONFLATED).apply { trySend(Unit) }
         launch {
             api.client.events.collect {
-                if (it.type() == "graph.changed" || it.type() == "gphotos.changed" || personId in it.changedAvatarPeople()) again.trySend(Unit)
+                when {
+                    it.type() == "profiles.changed" -> {
+                        accessRevision++
+                        result = ProfileMapRead(loading = true)
+                        again.trySend(Unit)
+                    }
+                    it.type() == "graph.changed" || it.type() == "gphotos.changed" || personId in it.changedAvatarPeople() -> again.trySend(Unit)
+                }
             }
         }
         for (change in again) {
             AppForeground.await() // no core reads while the app is in the background; one refresh on return
             again.tryReceive() // this read also covers a change that arrived during the wait
-            try { value = api.personMapFocus(personId, profileId) } catch (e: Exception) { e.rethrowCancellation() }
+            val requestRevision = accessRevision
+            try {
+                val focus = api.personMapFocus(personId, profileId)
+                currentCoroutineContext().ensureActive()
+                if (requestRevision == accessRevision) result = ProfileMapRead(focus)
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+                if (requestRevision == accessRevision) result = result.copy(loading = false, failed = true)
+            }
         }
     }
     return result
@@ -370,8 +391,13 @@ internal fun ProfileMapPreview(api: Api, focus: PersonMapFocus, devices: List<Fi
     var activePhoto by remember(focus.personId) { mutableStateOf<GPhotosPersonPhoto?>(null) }
     var selectedObservation by remember(focus.personId) { mutableStateOf<Long?>(null) }
     val accounts = LocalAccounts.current
-    val reportTime = finderMapTime(devices, LocalScreenActive.current)
-    val markers = remember(devices, reportTime) { finderContactMarkers(devices, reportTime) }
+    val active = LocalScreenActive.current
+    val reportTime = finderMapTime(devices, active)
+    val markers = remember(devices, reportTime, live) { finderContactMarkers(devices, reportTime) + liveContactMarkers(live) }
+    val profileId = LocalProfiles.current?.active ?: GlobalProfileId
+    val online = rememberOnlinePeople(api, profileId, active && !IncognitoState.on)
+    val onlinePeople = remember(online, focus.personId) { online.filter { it.personId == focus.personId }.mapTo(HashSet()) { it.personId } }
+    val stories = rememberMapStoryRings(active && !IncognitoState.on)
     val observations = remember(devices, live) { devices.mapNotNull { it.savedMapPoint() } + live.map { MapPoint(it.lat, it.lng) } }
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         BoxWithConstraints(Modifier.fillMaxWidth().height(205.dp).clip(RoundedCornerShape(12.dp))) {
@@ -387,11 +413,14 @@ internal fun ProfileMapPreview(api: Api, focus: PersonMapFocus, devices: List<Fi
                 } }
                 WorldPeopleMap(api, GraphMapData(people = markers), frame.camera, onCamera = {}, modifier = Modifier.matchParentSize(),
                     onPerson = {
-                        selectedObservation = it.observationId
-                        activePhoto = null
-                        activePlaceId = null
+                        if (it.liveShare) onOpenMap() else {
+                            selectedObservation = it.observationId
+                            activePhoto = null
+                            activePlaceId = null
+                        }
                     },
-                    photos = previewCells, interactive = false, cachedTilesOnly = true, placePins = frame.places, onPhotos = { cells ->
+                    photos = previewCells, interactive = false, cachedTilesOnly = true, placePins = frame.places,
+                    onlinePeople = onlinePeople, stories = stories, onPhotos = { cells ->
                         activePhoto = cells.firstOrNull()?.key?.toIntOrNull()?.let { frame.photos.getOrNull(it) }
                         activePlaceId = null
                         selectedObservation = null
@@ -401,7 +430,6 @@ internal fun ProfileMapPreview(api: Api, focus: PersonMapFocus, devices: List<Fi
                     activePhoto = null
                     selectedObservation = null
                 }, modifier = Modifier.matchParentSize(), compact = true)
-                LiveRingsOverlay(api, live, frame.camera, onPerson = { onOpenMap() }, modifier = Modifier.matchParentSize())
             }
         }
         val activePlace = focus.places.firstOrNull { it.id == activePlaceId }

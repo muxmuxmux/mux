@@ -54,8 +54,9 @@ pin, and one status line under it.
 ### On the Map
 
 While a live location that mux follows is active, the Map ([graph.md](graph.md#map)) shows the
-person's picture at its newest point with a green **Live** label and a pulsing **live ring** (a still ring with reduced
-motion). Tapping it opens the person's card with **Directions** to the current point (see
+person's ordinary avatar at its newest point with the small green dot used for online presence.
+The dot appears once per marker. A marker at a live point is described as a live location.
+Tapping it opens the person's card with **Directions** to the current point (see
 [graph.md](graph.md#directions)), and **Profile**.
 
 - Only live locations from others show, one per person, the newest.
@@ -63,7 +64,7 @@ motion). Tapping it opens the person's card with **Directions** to the current p
 - The Map reads them every 30 seconds while it is on screen, and never off screen.
 - After a live location ends the person is not drawn from it any more; the last known point stays
   in the chat card only.
-- A shared picture of the Map ([graph.md](graph.md#map)) never shows the live rings.
+- A shared picture of the Map ([graph.md](graph.md#map)) omits live positions and presence dots.
 - The contact's Map preview shows the same active share. Its indicator disappears when the share
   ends or expires. [Find device locations](find-devices.md) use a contact’s ordinary Map pin
   and show Live while the provider’s current report is fresh.

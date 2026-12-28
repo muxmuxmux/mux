@@ -169,7 +169,8 @@ internal fun ProfileScreen(
     var discovery by remember(personId) { mutableStateOf(DiscoveryPreference()) }
     val snackbar = remember { SnackbarHostState() }
     val graphOn = LocalGraph.current?.state == "on"
-    val mapPreview = rememberProfileMap(api, personId, graphOn && !IncognitoState.on && person?.isSelf == false)
+    val profileMap = rememberProfileMap(api, personId, graphOn && !IncognitoState.on && person?.isSelf == false)
+    val mapPreview = profileMap.focus
     var keep by remember(personId, graphOn) { mutableStateOf<GraphKeep?>(null) }
     var changingKeep by remember(personId, graphOn) { mutableStateOf(false) }
     // The person's scoped email addresses for the Message action.
@@ -498,14 +499,17 @@ internal fun ProfileScreen(
             val photoFacts = factsBySection[ProfileSection.Photos].orEmpty()
             val placeFacts = factsBySection[ProfileSection.Places].orEmpty()
             val showMap = graphOn && !IncognitoState.on && details.combinedSourcesVisible
+            val hasFinderAccount = LocalAccounts.current.any { it.network.isFinderNetwork() }
             val finderRead = rememberFinderDevices(api, lookupProfileId,
-                enabled = !IncognitoState.on && p.identities.any { it.network.isFinderNetwork() }, personId = p.id,
+                enabled = !IncognitoState.on && (showMap && hasFinderAccount || p.identities.any { it.network.isFinderNetwork() }),
+                personId = p.id,
                 withMapContact = showMap)
             val finderDevices = finderRead.devices
             val mapDevices = if (showMap) finderRead.visibleOnMap(mineOnly = false) else emptyList()
-            val mapLive = rememberLivePositions(api, enabled = showMap && !p.isSelf && LocalScreenActive.current)
-                .positions.filter { it.personId == p.id }
+            val liveRead = rememberLivePositions(api, enabled = showMap && !p.isSelf && LocalScreenActive.current)
+            val mapLive = liveRead.positions.filter { it.personId == p.id }
             val mapFocus = mapPreview ?: PersonMapFocus(p.id, p.displayName, p.avatar)
+            val hasMapPoints = mapFocus.points.isNotEmpty() || mapDevices.isNotEmpty() || mapLive.isNotEmpty()
             val content = ProfileContent(
                 isSelf = p.isSelf, identityRows = rows.size,
                 reachable = p.newChats.count { it.available || it.network == "steam" }, graphOn = graphOn,
@@ -515,7 +519,7 @@ internal fun ProfileScreen(
                 github = graphOn && p.identities.any { it.network == "github" },
                 workFacts = workFacts.isNotEmpty(), channelFacts = channelFacts.isNotEmpty(),
                 googlePhotos = details.hasPhotos,
-                hasMap = showMap && (mapFocus.points.isNotEmpty() || mapDevices.isNotEmpty() || mapLive.isNotEmpty()),
+                hasMap = showMap,
             )
             val sections = profileSections(content)
             val summary = if (p.isSelf) "You · Settings › People & contacts › My addresses" else ""
@@ -650,7 +654,15 @@ internal fun ProfileScreen(
                                         onPhotoMap = { city -> onOpenPhotoMap(city, p.id, p.displayName) })
                                 }
                                 ProfileSection.Map -> ProfileCard(section) {
-                                    ProfileMapPreview(api, mapFocus, mapDevices, mapLive, onOpenFinderMap) { onOpenPersonMap(mapFocus) }
+                                    if (hasMapPoints) {
+                                        ProfileMapPreview(api, mapFocus, mapDevices, mapLive, onOpenFinderMap) { onOpenPersonMap(mapFocus) }
+                                    } else {
+                                        Text(when {
+                                            profileMap.loading || finderRead.loading || liveRead.loading -> "Loading locations…"
+                                            profileMap.failed || finderRead.failed -> "Couldn’t load locations"
+                                            else -> "No locations available"
+                                        }, Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.bodyMedium)
+                                    }
                                 }
                                 ProfileSection.Connections -> Column {
                                     ProfileCard(section) {

@@ -290,6 +290,14 @@ func mapTrackingPlaces(places map[string]MapTrackingPlace, f trk.Finding, source
 	}
 	add := func(role string, place trk.MapPlace, airport string) {
 		if place.Address != "" || place.Point != nil || airport != "" {
+			prior := places[role]
+			// A repeated address supplies no new point. Keep the original coordinate and
+			// its source only when the later ride evidence names the same address.
+			if f.Kind == trk.KindRide && (place.Point == nil || !place.Point.Valid()) &&
+				prior.Point != nil && prior.Point.Valid() && airport == prior.Airport &&
+				place.Address != "" && strings.EqualFold(strings.TrimSpace(place.Address), strings.TrimSpace(prior.Address)) {
+				return
+			}
 			places[role] = MapTrackingPlace{MapPlace: place, Airport: airport, Role: role, Source: source}
 		}
 	}

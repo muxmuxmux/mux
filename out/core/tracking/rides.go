@@ -56,19 +56,18 @@ func rideByName(name string) *RideService {
 }
 
 var (
-	fareRe       = regexp.MustCompile(`(?i)\b(?:total|fare|amount charged|you paid|trip fare)\b[^\n0-9$€£]{0,24}?((?:CA|US|A|C|NZ)?\$|€|£|CHF|EUR|USD|CAD|GBP)\s?(\d{1,4}[.,]\d{2})`)
-	driverRe     = regexp.MustCompile(`(?:You rode with|[Yy]our driver(?:,| was| is)?|Driver:|[Dd]river)\s+([A-Z][a-z]{1,20})\b`)
-	carRe        = regexp.MustCompile(`(?i)\b(?:vehicle|car)\s*:\s*([^\n]{3,40})|\bin an? ((?:white|black|silver|grey|gray|blue|red|green)\s+[A-Z][A-Za-z]+(?:\s+[A-Z0-9][A-Za-z0-9]+)?)`)
-	rideIDRe     = regexp.MustCompile(`(?i)\b(?:trip|ride)\s*(?:id|#|number)\s*[:#]?\s*([A-Za-z0-9-]{6,40})\b`)
-	pickupLineRe = regexp.MustCompile(`(?im)^\s*(?:pick[- ]?up(?: location)?|from)\s*:\s*([^\n]{3,90})$`)
-	dropLineRe   = regexp.MustCompile(`(?im)^\s*(?:drop[- ]?off(?: location)?|to|destination)\s*:\s*([^\n]{3,90})$`)
-	// A receipt's two stops: a time on its own line, the address on the next.
-	stopRe        = regexp.MustCompile(`(?m)^\s*((?:[01]?\d|2[0-3]):[0-5]\d(?:\s*[AaPp]\.?[Mm]\.?)?)\s*\n\s*([^\n]{5,90})$`)
-	scheduledRe   = regexp.MustCompile(`(?i)\b(?:scheduled|reserved|reservation)\b`)
-	arrivingRe2   = regexp.MustCompile(`(?i)\b(?:is arriving|arriving now|arriving in|is here|has arrived|on (?:the|their) way to (?:you|pick))\b`)
-	completedRe   = regexp.MustCompile(`(?i)\b(?:thanks for riding|thanks for travell?ing|your (?:\w+ )*trip with|receipt|you rode with|trip (?:summary|completed))\b`)
-	foodRe        = regexp.MustCompile(`(?i)\b(?:uber ?eats|eats order|your order|restaurant|grocery|courier|delivered to your door)\b`)
-	receiptLinkRe = regexp.MustCompile(`(?i)href\s*=\s*["'](https://[^"']*(?:receipt|trips|rides|invoice)[^"']*)["']`)
+	fareRe         = regexp.MustCompile(`(?i)\b(?:total|fare|amount charged|you paid|trip fare)\b[^\n0-9$€£]{0,24}?((?:CA|US|A|C|NZ)?\$|€|£|CHF|EUR|USD|CAD|GBP)\s?(\d{1,4}[.,]\d{2})`)
+	driverRe       = regexp.MustCompile(`(?:You rode with|[Yy]our driver(?:,| was| is)?|Driver:|[Dd]river)\s+([A-Z][a-z]{1,20})\b`)
+	carRe          = regexp.MustCompile(`(?i)\b(?:vehicle|car)\s*:\s*([^\n]{3,40})|\bin an? ((?:white|black|silver|grey|gray|blue|red|green)\s+[A-Z][A-Za-z]+(?:\s+[A-Z0-9][A-Za-z0-9]+)?)`)
+	rideIDRe       = regexp.MustCompile(`(?i)\b(?:trip|ride)\s*(?:id|#|number)\s*[:#]?\s*([A-Za-z0-9-]{6,40})\b`)
+	rideEndpointRe = regexp.MustCompile(`(?i)^(pick[- ]?up(?: location)?|from|drop[- ]?off(?: location)?|to|destination)(?:[\t ]*:[\t ]*(.*))?$`)
+	rideStopRe     = regexp.MustCompile(`(?i)^((?:[01]?\d|2[0-3]):[0-5]\d(?:[\t ]*[AP]\.?M\.?)?)(?:[\t ]+[·•–—-][\t ]+(.+))?$`)
+	rideNonPlaceRe = regexp.MustCompile(`(?i)^(?:total|subtotal|fare|trip (?:fare|id)|driver|vehicle|you rode with|thanks for riding|view receipt|receipt)\b`)
+	scheduledRe    = regexp.MustCompile(`(?i)\b(?:scheduled|reserved|reservation)\b`)
+	arrivingRe2    = regexp.MustCompile(`(?i)\b(?:is arriving|arriving now|arriving in|is here|has arrived|on (?:the|their) way to (?:you|pick))\b`)
+	completedRe    = regexp.MustCompile(`(?i)\b(?:thanks for riding|thanks for travell?ing|your (?:\w+ )*trip with|receipt|you rode with|trip (?:summary|completed))\b`)
+	foodRe         = regexp.MustCompile(`(?i)\b(?:uber ?eats|eats order|your order|restaurant order|grocery order|courier delivery|delivered to your door)\b`)
+	receiptLinkRe  = regexp.MustCompile(`(?i)href\s*=\s*["'](https://[^"']*(?:receipt|trips|rides|invoice)[^"']*)["']`)
 )
 
 // rideRules finds a ride in a service's email or text.
@@ -143,20 +142,12 @@ func rideRules(in *Input) []Finding {
 		t := time.Date(day.Year(), day.Month(), day.Day(), cs[0].h, cs[0].m, 0, 0, time.UTC)
 		return atLocal(t, nil, loc)
 	}
-	if m := pickupLineRe.FindStringSubmatch(text); m != nil {
-		f.From.Name = strings.TrimSpace(m[1])
-	}
-	if m := dropLineRe.FindStringSubmatch(text); m != nil {
-		f.To.Name = strings.TrimSpace(m[1])
-	}
-	if stops := stopRe.FindAllStringSubmatch(text, 2); len(stops) == 2 {
-		f.Start, f.End = at(stops[0][1]), at(stops[1][1])
-		if f.From.Name == "" {
-			f.From.Name = strings.TrimSpace(stops[0][2])
-		}
-		if f.To.Name == "" {
-			f.To.Name = strings.TrimSpace(stops[1][2])
-		}
+	pickup, dropoff, stops := rideEndpoints(in.Text)
+	f.From.Name, f.To.Name = pickup.address, dropoff.address
+	if len(stops) == 2 && pickup.agreesWith(stops[0].address) && dropoff.agreesWith(stops[1].address) {
+		f.Start, f.End = at(stops[0].clock), at(stops[1].clock)
+		f.From.Name = firstNonEmpty(f.From.Name, stops[0].address)
+		f.To.Name = firstNonEmpty(f.To.Name, stops[1].address)
 	}
 	if f.Start.Local == "" {
 		// "scheduled for Sat 12 Dec at 6:00 PM", "pick-up at 18:00", or the text's own time.
@@ -173,6 +164,65 @@ func rideRules(in *Input) []Finding {
 	}
 	f.Line = StatusLabel(KindRide, f.Status)
 	return []Finding{f}
+}
+
+type labeledRideStop struct {
+	address   string
+	ambiguous bool
+}
+
+func (p *labeledRideStop) add(address string) {
+	if address == "" || p.ambiguous {
+		return
+	}
+	if p.address != "" && !strings.EqualFold(p.address, address) {
+		p.address = ""
+		p.ambiguous = true
+		return
+	}
+	p.address = address
+}
+
+func (p labeledRideStop) agreesWith(address string) bool {
+	return !p.ambiguous && (p.address == "" || strings.EqualFold(p.address, address))
+}
+
+type timedRideStop struct {
+	clock, address string
+}
+
+func rideEndpoints(body string) (pickup, dropoff labeledRideStop, stops []timedRideStop) {
+	lines := strings.Split(body, "\n")
+	for i, line := range lines {
+		line = strings.TrimSpace(line)
+		if m := rideEndpointRe.FindStringSubmatch(line); m != nil {
+			place := rideStopAddress(lines, i, m[2])
+			label := strings.ToLower(m[1])
+			if label == "from" || strings.HasPrefix(label, "pick") {
+				pickup.add(place)
+			} else {
+				dropoff.add(place)
+			}
+		}
+		if m := rideStopRe.FindStringSubmatch(line); m != nil && len(stops) < 3 {
+			if place := rideStopAddress(lines, i, m[2]); place != "" {
+				stops = append(stops, timedRideStop{clock: m[1], address: place})
+			}
+		}
+	}
+	return
+}
+
+func rideStopAddress(lines []string, at int, inline string) string {
+	address := strings.TrimSpace(inline)
+	for i := at + 1; address == "" && i < len(lines) && i <= at+2; i++ {
+		address = strings.TrimSpace(lines[i])
+	}
+	if len(address) < 3 || len(address) > 160 || rideEndpointRe.MatchString(address) ||
+		rideStopRe.MatchString(address) || rideNonPlaceRe.MatchString(address) {
+		return ""
+	}
+	return address
 }
 
 // rideKeys are a ride's match keys: its trip ID, or the service and the half hours around its

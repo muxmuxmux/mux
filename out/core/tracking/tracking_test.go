@@ -259,6 +259,45 @@ London Heathrow (LHR) 10:05 - Toronto (YYZ) 13:10
 	}
 }
 
+func TestFlightEndpointsStayWithTheirOwnLeg(t *testing.T) {
+	findings := Detect(Input{Network: "gmail", TS: msgTime(), From: "travel@expedia.com", Domain: "expedia.com", Zone: toronto,
+		Subject: "Your flights",
+		Text:    "AC 856 Sat 12 Dec 2026\nYYZ → LHR\n\nBA 098 Sun 13 Dec 2026\nLHR → AAL\n\nAC 860 Mon 14 Dec 2026\nDeparture airport: AMS\n"})
+	if len(findings) != 3 {
+		t.Fatalf("got %d flight findings", len(findings))
+	}
+	want := [][3]string{{"AC856", "YYZ", "LHR"}, {"BA98", "LHR", "AAL"}, {"AC860", "AMS", ""}}
+	for i, f := range findings {
+		if got := [3]string{f.Airline + f.Number, f.From.Code, f.To.Code}; got != want[i] {
+			t.Errorf("leg %d: got %v, want %v", i, got, want[i])
+		}
+	}
+	if _, ok := AirportMapPoint(findings[1].To.Code); !ok {
+		t.Fatal("the explicitly named endpoint should be in the local airport table")
+	}
+}
+
+func TestFlightSingleAirportAndConflictingRoutesStayPartial(t *testing.T) {
+	for _, tt := range []struct {
+		name, routes string
+		from, to     string
+	}{
+		{"unlabeled airport", "Toronto (YYZ)", "", ""},
+		{"repeated flight with missing route", "AC 856 Sat 12 Dec 2026\nYYZ → LHR", "YYZ", "LHR"},
+		{"conflicting destinations", "YYZ → LHR\nYYZ → AMS", "YYZ", ""},
+		{"multiple unpaired airports", "Toronto (YYZ) London (LHR) Amsterdam (AMS)", "", ""},
+		{"labeled destination", "Arrival airport: London (LHR)", "", "LHR"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			findings := Detect(Input{Network: "gmail", TS: msgTime(), From: "info@aircanada.ca", Domain: "aircanada.ca", Zone: toronto,
+				Subject: "Your flight", Text: "AC 856 Sat 12 Dec 2026\n" + tt.routes})
+			if len(findings) != 1 || findings[0].From.Code != tt.from || findings[0].To.Code != tt.to {
+				t.Fatalf("want %q → %q, got %+v", tt.from, tt.to, findings)
+			}
+		})
+	}
+}
+
 func TestAirlineChangeWithOnlyABookingCode(t *testing.T) {
 	fs := Detect(Input{Network: "gmail", TS: msgTime(), From: "info@aircanada.ca", Subject: "Your flight has been delayed",
 		Text: "Your flight has been delayed. Booking reference: QX7K2B. New departure time 19:05.", Domain: "aircanada.ca"})
@@ -662,6 +701,39 @@ func TestUberReceipt(t *testing.T) {
 	b := BuildCard(1, &r.Details, toronto).Brief
 	if b.Lead != "Uber · 100 Example Street → Toronto Pearson" || b.When != "Fri 19:41" || b.Extra != "CA$23.45" {
 		t.Fatalf("brief: %+v", b)
+	}
+}
+
+func TestRideEndpointsUseExplicitStopsAndLeaveUnknownsBlank(t *testing.T) {
+	for _, tt := range []struct{ name, body, from, to string }{
+		{"labels on separate lines", "Pickup location\n100 Example Street\n\nDrop-off\nExample Restaurant, 200 Example Road", "100 Example Street", "Example Restaurant, 200 Example Road"},
+		{"timed receipt pair", "7:41 PM • 100 Example Street\n8:02 PM • 200 Example Road", "100 Example Street", "200 Example Road"},
+		{"only pickup", "Pickup: 100 Example Street", "100 Example Street", ""},
+		{"three unlabeled stops", "7:41 PM\n100 Example Street\n8:02 PM\n200 Example Road\n8:12 PM\n300 Example Lane", "", ""},
+		{"conflicting pickups", "Pickup: 100 Example Street\nPickup: 200 Example Road\nDrop-off: 300 Example Lane", "", "300 Example Lane"},
+		{"label followed by receipt total", "Drop-off\nTotal $25.50", "", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			findings := Detect(Input{Network: "gmail", TS: msgTime(), From: "noreply@uber.com", Domain: "uber.com", Zone: toronto,
+				Subject: "Thanks for riding", Text: tt.body})
+			if len(findings) != 1 || findings[0].Kind != KindRide || findings[0].From.Name != tt.from || findings[0].To.Name != tt.to {
+				t.Fatalf("want %q → %q, got %+v", tt.from, tt.to, findings)
+			}
+		})
+	}
+}
+
+func TestRideTextFillsOnlyTheMissingEndpointOfMatchingMarkup(t *testing.T) {
+	html := `<script type="application/ld+json">
+		{"@context":"https://schema.org","@type":"TaxiReservation","reservationNumber":"FIXTURE-8855",
+		 "provider":{"name":"Uber"},"pickupTime":"2026-12-12T05:30:00-05:00",
+		 "pickupLocation":{"name":"100 Example Street","address":"100 Example Street"}}
+		</script>`
+	findings := Detect(Input{Network: "gmail", TS: msgTime(), From: "noreply@uber.com", Domain: "uber.com", Zone: toronto,
+		Subject: "Thanks for riding", Text: "Trip ID: FIXTURE-8855\nPickup: Other Location\nDrop-off\n200 Example Road", HTML: html})
+	if len(findings) != 1 || findings[0].Method != MethodMarkup || findings[0].From.Name != "100 Example Street" ||
+		findings[0].To.Name != "200 Example Road" {
+		t.Fatalf("expected the markup pickup and same-trip text drop-off, got %+v", findings)
 	}
 }
 

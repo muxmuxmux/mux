@@ -234,7 +234,7 @@ private fun OnlinePinLabel() {
 }
 
 /** The online dot's colour. */
-private val OnlineGreen = Color(0xFF31A24C)
+internal val OnlineGreen = Color(0xFF31A24C)
 
 internal fun presenceBadgeNetworks(networks: List<String>): List<String> =
     networks.filter { it.isNotBlank() && networkGlyph(it) !== Glyphs.Generic }.distinct()
