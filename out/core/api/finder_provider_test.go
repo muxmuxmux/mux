@@ -5,12 +5,37 @@ import (
 	"encoding/base64"
 	"errors"
 	"os"
+	"strings"
 	"testing"
 	"time"
+
+	"maunium.net/go/mautrix/bridgev2"
 
 	"most/core/sources/finder"
 	"most/core/store"
 )
+
+func TestProviderFinderAppleVerificationForm(t *testing.T) {
+	options := []string{"Text a code to trusted phone 1 ending in 0101", "Text a code to trusted phone 2 ending in 0102"}
+	step := appleFinderStep(&finder.AppleVerificationPrompt{Options: options}, "")
+	if step.StepID != "most.applefindmy.method" || step.Type != bridgev2.LoginStepTypeUserInput || len(step.UserInputParams.Fields) != 1 {
+		t.Fatalf("unexpected Apple delivery form: %+v", step)
+	}
+	field := step.UserInputParams.Fields[0]
+	if field.ID != "method" || field.Type != bridgev2.LoginInputFieldTypeSelect || field.DefaultValue != "" ||
+		len(field.Options) != 2 || field.Options[1] != options[1] {
+		t.Fatalf("Apple delivery needs an explicit choice of a masked option: %+v", field)
+	}
+	step = appleFinderStep(&finder.AppleVerificationPrompt{TextCodeRequested: true}, "")
+	if step.StepID != "most.applefindmy.code" || !strings.Contains(step.Instructions, "when it arrives") {
+		t.Fatalf("unexpected Apple SMS code form: %+v", step)
+	}
+	step = appleFinderStep(&finder.AppleVerificationPrompt{}, "")
+	if step.StepID != "most.applefindmy.code" || !strings.Contains(step.Instructions, "If you have") ||
+		!strings.Contains(step.Instructions, "icloud.com/find") {
+		t.Fatalf("unexpected Apple trusted-device form: %+v", step)
+	}
+}
 
 func TestProviderFinderProjectionKeepsManualRecordsAndExactKeys(t *testing.T) {
 	c, _ := newBareCore(t)
