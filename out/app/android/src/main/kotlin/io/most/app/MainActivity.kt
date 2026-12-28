@@ -526,6 +526,11 @@ class MainActivity : ComponentActivity() {
         if (io.most.shared.GPhotosHook.access.value != io.most.shared.GPhotosAccess.Unavailable) GooglePhotos.start(this)
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        CodeNotifications.muxWindowFocused = hasFocus
+    }
+
     override fun onUserInteraction() {
         super.onUserInteraction()
         AndroidAppUpdate.Input.touched()

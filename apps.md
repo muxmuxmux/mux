@@ -654,27 +654,22 @@ release evidence.
   [chat-networks.md](chat-networks.md#notifications)). The app shows a notification for each one,
   except for the conversation open on screen.
 - **One-time codes** (see [views.md](views.md#one-time-codes)):
-  - A message with a code posts on the "One-time codes" channel (high importance, vibration)
-    instead of its conversation's notification. The title is the grouped code, the text is the
-    issuer and source, the subtext says when it expires, and `setTimeoutAfter` withdraws it at
-    expiry.
-  - Its actions are **Copy 123 456** and **Not a code**. Tapping the notification opens the
-    source chat. **Not a code** opens a dialog in `mux` with the rule choices.
-  - **Copy** starts `CopyCodeActivity`, a translucent
-    activity with no UI. It copies the code with `ClipDescription.EXTRA_IS_SENSITIVE`, withdraws
-    the notification and finishes. Starting an activity collapses the shade, so the user is back
-    in the app they were signing in to; a broadcast would leave the shade open. **[unverified on
-    One UI]** that the shade collapses.
-  - Android 13 and later confirm the copy themselves, so `mux` adds no toast there. Android 10–12
-    get a short "Code copied" toast.
-  - On a secure lock screen the public version reads "Verification code" and the issuer, with no
-    code. Copy from the lock screen asks to unlock first.
-  - While `mux` is in the foreground, no code notification is posted; the in-app banner shows the
-    code.
-  - With **Copy codes automatically** on, the service copies a high-confidence code as it arrives
-    if the keyguard is not locked. The core leaves out codes below the threshold and those a
-    user rule rules out, so neither is ever copied. Writing the clipboard from the background is allowed on Android
-    10 and later, where only reading is restricted **[unverified on Android 16 and One UI]**.
+  - The conversation notification shows the fresh code and its issuer with the original network
+    icon, channel and profile stack. Mute, quiet delivery, held summaries and the open-chat rule
+    apply. There is no separate notification or overlay on Android.
+  - **Copy code** and **Not a code** are Android notification actions. Copy opens a translucent,
+    focused activity to copy the exact fresh code and return to the previous app. It marks the
+    clipboard entry sensitive. **Not a code** opens the rule choices and, if saved, removes the
+    code and its actions while leaving the source message in the notification.
+  - A code expires without marking the message read. While Mux is running, the original
+    notification remains with the code removed. Android expires a code-bearing notification as
+    a safeguard if Mux cannot update it. The public lock-screen version and notification stack
+    preview hide the code. Copy from the lock screen requires an unlocked phone.
+  - With **Copy codes automatically** on, Mux tries to copy a high-confidence code when its
+    Android window is focused and the phone is unlocked. The notification says **Copied** only
+    after Android reports the new sensitive clipboard entry. If automatic copy is unavailable,
+    use **Copy code**. Android 13 and later confirm a copy themselves. Android 10–12 get a short
+    confirmation.
 
 - **Live Updates** (see [tracking.md](tracking.md#android-live-updates)): deliveries, flights and
   scheduled rides post on the silent "Live updates" channel, one ongoing notification per tracking

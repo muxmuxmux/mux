@@ -5,15 +5,77 @@ import (
 	"encoding/base64"
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"maunium.net/go/mautrix/bridgev2"
 
+	"most/core/secrets"
 	"most/core/sources/finder"
 	"most/core/store"
 )
+
+func TestFinderRefreshDistinguishesMissingAndUnreadableSavedSessions(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		bad   bool
+		stage string
+		kind  string
+		state string
+		err   error
+	}{
+		{"missing credential", false, "saved_session_missing", "authentication-required", "BAD_CREDENTIALS", finder.ErrSignIn},
+		{"unreadable credential store", true, "saved_session_read", "unavailable", "CONNECTED", finder.ErrUnavailable},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, _ := newBareCore(t)
+			path := filepath.Join(t.TempDir(), "finder-credentials.json")
+			s, err := secrets.NewFileStore(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			const damaged = "fixture private data unavailable"
+			if tc.bad {
+				if err := os.WriteFile(path, []byte(damaged), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			c.secrets = s
+			c.github.mu.Lock()
+			c.github.foreground = true
+			c.github.mu.Unlock()
+			id := finder.AccountID(store.AppleFindMyNetwork, "fixture-owner")
+			if err := c.Store.UpsertAccount(c.ctx, &store.Account{
+				ID: id, LoginID: id, Network: store.AppleFindMyNetwork, Kind: store.FinderAccountKind, State: "CONNECTED",
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			_, err = c.refreshFinder(c.ctx, id)
+			if !errors.Is(err, tc.err) {
+				t.Fatalf("refresh error = %v, want %v", err, tc.err)
+			}
+			account, err := c.Store.GetAccount(c.ctx, id)
+			if err != nil || account == nil || account.State != tc.state {
+				t.Fatalf("expected %s after %s, read error: %v", tc.state, tc.stage, err)
+			}
+			var persisted finderRefreshState
+			found, err := c.Store.SourceStateJSON(c.ctx, id, "provider.refresh", &persisted)
+			want := finderRefreshDiagnostic{Stage: tc.stage, Kind: tc.kind}
+			if err != nil || !found || persisted.LastFailure == nil || *persisted.LastFailure != want || persisted.Failures != 1 {
+				t.Fatalf("refresh diagnosis = %+v, expected fixed stage/class, read error: %v", persisted.LastFailure, err)
+			}
+			if tc.bad {
+				after, err := os.ReadFile(path)
+				if err != nil || string(after) != damaged {
+					t.Fatal("the unreadable credential store was modified")
+				}
+			}
+		})
+	}
+}
 
 func TestProviderFinderAppleVerificationForm(t *testing.T) {
 	options := []string{"Text a code to trusted phone 1 ending in 0101", "Text a code to trusted phone 2 ending in 0102"}
@@ -27,17 +89,20 @@ func TestProviderFinderAppleVerificationForm(t *testing.T) {
 		t.Fatalf("Apple delivery needs an explicit choice of a masked option: %+v", field)
 	}
 	step = appleFinderStep(&finder.AppleVerificationPrompt{TextCodeRequested: true}, "")
-	if step.StepID != "most.applefindmy.code" || !strings.Contains(step.Instructions, "when it arrives") {
+	if step.StepID != "most.applefindmy.code" || !strings.Contains(step.Instructions, "when it arrives") ||
+		step.UserInputParams.Fields[0].Type != bridgev2.LoginInputFieldType2FACode {
 		t.Fatalf("unexpected Apple SMS code form: %+v", step)
 	}
 	step = appleFinderStep(&finder.AppleVerificationPrompt{TrustedDevicePromptRequested: true}, "")
 	if step.StepID != "most.applefindmy.code" || !strings.Contains(step.Instructions, "Check your trusted Apple devices") ||
-		strings.Contains(step.Instructions, "text request") {
+		strings.Contains(step.Instructions, "text request") ||
+		step.UserInputParams.Fields[0].Type != bridgev2.LoginInputFieldTypePassword {
 		t.Fatalf("unexpected Apple trusted-device prompt code form: %+v", step)
 	}
 	step = appleFinderStep(&finder.AppleVerificationPrompt{}, "")
 	if step.StepID != "most.applefindmy.code" || !strings.Contains(step.Instructions, "If you have") ||
-		!strings.Contains(step.Instructions, "icloud.com/find") {
+		!strings.Contains(step.Instructions, "icloud.com/find") ||
+		step.UserInputParams.Fields[0].Type != bridgev2.LoginInputFieldTypePassword {
 		t.Fatalf("unexpected Apple trusted-device form: %+v", step)
 	}
 }
@@ -201,6 +266,83 @@ type finderFixtureSession struct {
 }
 
 func (s *finderFixtureSession) Close() error { s.closed = true; return nil }
+
+type finderRenewingFixture struct {
+	finderFixtureSession
+	replacement *finderRenewingFixture
+}
+
+func (*finderRenewingFixture) Refresh(context.Context) ([]finder.Device, error) {
+	return nil, finder.ErrSignIn
+}
+
+func (s *finderRenewingFixture) Resume(_ context.Context, save finder.SaveRenewedSession) (finder.Session, error) {
+	if err := save([]byte("fixture-renewed")); err != nil || s.replacement == nil {
+		return nil, finder.ErrUnavailable
+	}
+	return s.replacement, nil
+}
+
+func (*finderRenewingFixture) Devices() ([]finder.Device, error) { return nil, finder.ErrUnavailable }
+
+func (*finderRenewingFixture) Credentials() ([]byte, error) { return []byte("fixture-after-open"), nil }
+
+func TestFinderRefreshPreservesRenewalOnDeviceListFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name, stage, saved string
+		opened             bool
+	}{
+		{"renewed service unavailable", "renew", "fixture-renewed", false},
+		{"opened session snapshot unavailable", "snapshot", "fixture-after-open", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, _ := newBareCore(t)
+			path, storeKey := filepath.Join(t.TempDir(), "secrets.enc"), make([]byte, 32)
+			encrypted, err := secrets.NewEncryptedFileStore(path, storeKey)
+			if err != nil {
+				t.Fatal(err)
+			}
+			c.secrets = encrypted
+			c.github.mu.Lock()
+			c.github.foreground = true
+			c.github.mu.Unlock()
+
+			id := finder.AccountID(store.AppleFindMyNetwork, "fixture-owner")
+			key := finderSecretKey(id)
+			if err := c.secrets.Put(key, "fixture-expired"); err != nil {
+				t.Fatal(err)
+			}
+			if err := c.Store.UpsertAccount(c.ctx, &store.Account{
+				ID: id, LoginID: id, Network: store.AppleFindMyNetwork, Kind: store.FinderAccountKind, State: "CONNECTED",
+			}); err != nil {
+				t.Fatal(err)
+			}
+			original := &finderRenewingFixture{}
+			if tc.opened {
+				original.replacement = &finderRenewingFixture{}
+			}
+			connection := c.finderConnection(id)
+			connection.epoch, connection.session = c.ctx, original
+			state, err := c.refreshFinder(c.ctx, id)
+			if !errors.Is(err, finder.ErrUnavailable) || state.Failures != 1 || state.Refreshed || state.LastFailure == nil ||
+				state.LastFailure.Stage != tc.stage || state.Next <= c.now().UnixMilli() {
+				t.Fatalf("device-list failure bypassed the usual refresh backoff: %v", err)
+			}
+			account, err := c.Store.GetAccount(c.ctx, id)
+			if err != nil || account == nil || account.State != "CONNECTED" || !original.closed ||
+				(tc.opened && !original.replacement.closed) || connection.session != nil || connection.roster.Load() != nil {
+				t.Fatal("device-list failure signed out the account or kept an unusable session")
+			}
+			reader, err := secrets.OpenExistingEncryptedReader(filepath.Dir(path), storeKey)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if saved, err := reader(key); err != nil || saved != tc.saved {
+				t.Fatalf("next refresh would not find the replacement in the encrypted store: %v", err)
+			}
+		})
+	}
+}
 
 func TestProviderFinderClosesOnlyEndedForegroundSessions(t *testing.T) {
 	c := &Core{}

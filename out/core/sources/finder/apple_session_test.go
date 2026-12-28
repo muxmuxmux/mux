@@ -87,11 +87,26 @@ func TestAppleFindMyExpiredSessionRecoversOnlyForTheSameAccount(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			session, err := (&Apple{sdk: sdk}).Open(t.Context(), AccountID(AppleNetwork, auth.AccountID), encoded)
+			var persisted []byte
+			session, err := (&Apple{sdk: sdk}).Open(t.Context(), AccountID(AppleNetwork, auth.AccountID), encoded, func(credential []byte) error {
+				persisted = credential
+				return nil
+			})
 			if resumeCalls != 1 || !errors.Is(err, tt.wantErr) {
 				t.Fatalf("open error = %v, want %v, renewal attempts = %d", err, tt.wantErr, resumeCalls)
 			}
 			if tt.wantErr != nil {
+				if len(persisted) != 0 {
+					t.Fatal("a rejected renewal reached the credential store")
+				}
+				var failure *AppleRefreshFailure
+				if !errors.As(err, &failure) {
+					t.Fatal("failed renewal lost its safe stage")
+				}
+				if tt.authStatus != http.StatusOK &&
+					(failure.Stage != "renew" || failure.Status != tt.authStatus) {
+					t.Fatal("renewal failure lost its phase or HTTP status")
+				}
 				if session != nil || oldFindCalls != 1 || newFindCalls != 0 {
 					t.Fatal("failed renewal opened a second Find My session")
 				}
@@ -111,6 +126,122 @@ func TestAppleFindMyExpiredSessionRecoversOnlyForTheSameAccount(t *testing.T) {
 				*renewed.SessionToken != "fixture-rotated" || renewed.TrustToken != "fixture-renewed-trust" ||
 				renewed.FindMyServiceURL != tt.service {
 				t.Fatal("renewed credentials or exact Find My service were lost")
+			}
+			var stored appleCredentials
+			if err := json.Unmarshal(persisted, &stored); err != nil || stored.SessionToken == nil ||
+				*stored.SessionToken != *renewed.SessionToken || stored.FindMyServiceURL != renewed.FindMyServiceURL {
+				t.Fatal("the verified rotation was not saved")
+			}
+		})
+	}
+}
+
+func TestAppleFindMySavesRenewalBeforeDeviceServiceRecovers(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		warm      bool
+		writeFail bool
+	}{
+		{name: "cold open"},
+		{name: "existing foreground session", warm: true},
+		{name: "credential store unavailable", writeFail: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const owner = "fixture-owner"
+			const roster = `{"content":[{"id":"fixture-phone","fmlyShare":false}],"serverContext":{"token":"fixture-context"}}`
+			accountID := AccountID(AppleNetwork, owner)
+			oldToken := "fixture-expired"
+			oldCredentials, err := json.Marshal(appleCredentials{AuthContext: icloud.AuthContext{
+				AccountID: owner, ClientID: "fixture-client", SessionToken: &oldToken,
+				FindMyServiceURL: "https://fixture-find.icloud.com", SetupServiceURL: "https://fixture-setup.icloud.com",
+			}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var persisted []byte
+			oldReads, renewals, newReads, saves := 0, 0, 0, 0
+			sdk, err := icloud.New(icloud.WithHTTPTransport(appleTransport{base: appleFixtureTransport(func(r *http.Request) (*http.Response, error) {
+				header := http.Header{"Content-Type": {"application/json"}}
+				status, body := http.StatusOK, roster
+				switch r.URL.Host {
+				case "fixture-find.icloud.com":
+					oldReads++
+					if !tc.warm || oldReads != 1 {
+						status, body = http.StatusUnauthorized, "{}"
+					}
+				case "fixture-setup.icloud.com":
+					renewals++
+					if renewals != 1 || !strings.HasSuffix(r.URL.Path, "/accountLogin") {
+						t.Fatal("recovery repeated authentication")
+					}
+					body = `{"hsaTrustedBrowser":true,"dsInfo":{"dsid":"fixture-owner"},"webservices":{"findme":{"url":"https://renewed-find.icloud.com"}}}`
+					header.Set("X-Apple-Session-Token", "fixture-current")
+					header.Set("X-Apple-TwoSV-Trust-Token", "fixture-current-trust")
+					header.Add("Set-Cookie", "fixture_current=scope; Domain=icloud.com; Path=/; Secure; Max-Age=3600")
+				case "renewed-find.icloud.com":
+					newReads++
+					cookie, err := r.Cookie("fixture_current")
+					if len(persisted) == 0 || err != nil || cookie.Value != "scope" {
+						t.Fatal("the device service was read before saving the qualified replacement session")
+					}
+					if newReads == 1 {
+						status, body = http.StatusServiceUnavailable, "{}"
+					}
+				default:
+					t.Fatal("unexpected Apple service")
+				}
+				return &http.Response{StatusCode: status, Header: header, Body: io.NopCloser(strings.NewReader(body))}, nil
+			})}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			apple := &Apple{sdk: sdk}
+			save := func(credential []byte) error {
+				saves++
+				if tc.writeFail {
+					return errors.New("fixture write unavailable")
+				}
+				persisted = credential
+				return nil
+			}
+			var session Session
+			if tc.warm {
+				original, openErr := apple.Open(t.Context(), accountID, oldCredentials, save)
+				if openErr != nil {
+					t.Fatal(openErr)
+				}
+				defer original.Close()
+				if _, err = original.Refresh(t.Context()); !errors.Is(err, ErrSignIn) {
+					t.Fatalf("expired foreground session error = %v", err)
+				}
+				session, err = original.(*appleSession).Resume(t.Context(), save)
+			} else {
+				session, err = apple.Open(t.Context(), accountID, oldCredentials, save)
+			}
+			var failure *AppleRefreshFailure
+			if session != nil || !errors.Is(err, ErrUnavailable) || !errors.As(err, &failure) || saves != 1 {
+				t.Fatalf("renewed device service or credential write error = %v", err)
+			}
+			if tc.writeFail {
+				if failure.Stage != "saved_session_write" || newReads != 0 || len(persisted) != 0 {
+					t.Fatal("a failed credential write opened the renewed Find My service")
+				}
+				return
+			}
+			var saved appleCredentials
+			if failure.Stage != "open_renewed" || failure.Status != http.StatusServiceUnavailable ||
+				json.Unmarshal(persisted, &saved) != nil || saved.SessionToken == nil || *saved.SessionToken != "fixture-current" ||
+				saved.AccountID != owner || saved.TrustToken != "fixture-current-trust" || newReads != 1 {
+				t.Fatal("the transient device service failure lost the qualified renewal")
+			}
+			session, err = apple.Open(t.Context(), accountID, persisted, save)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer session.Close()
+			devices, err := session.Devices()
+			if err != nil || len(devices) != 1 || devices[0].ID != "fixture-phone" || newReads != 2 || renewals != 1 || saves != 1 {
+				t.Fatalf("next attempt could not use the saved renewal directly: %v", err)
 			}
 		})
 	}

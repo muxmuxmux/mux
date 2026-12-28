@@ -217,7 +217,7 @@ fun OneTimeCodesPage(api: Api) {
         val autoCopyHint = when {
             !p.otpCodes -> "Turn on One-time codes first"
             platformCapabilities.macSystemSources -> "Copy codes from live paired SMS while this Mac is unlocked"
-            else -> "Only while the phone is unlocked; the copy is marked sensitive"
+            else -> "While Mux has focus and the phone is unlocked"
         }
         CodesRow("Copy codes automatically", autoCopyHint) {
             Switch(checked = p.otpAutoCopy && p.otpCodes, enabled = p.otpCodes, onCheckedChange = { setCodes(autoCopy = it) })

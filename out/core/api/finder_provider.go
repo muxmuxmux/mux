@@ -12,6 +12,9 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/rs/zerolog"
+
+	"most/core/secrets"
 	"most/core/sources/finder"
 	"most/core/store"
 )
@@ -45,9 +48,31 @@ type finderRoster struct {
 }
 
 type finderRefreshState struct {
-	Next      int64 `json:"next_at"`
-	Failures  int   `json:"failures,omitempty"`
-	Refreshed bool  `json:"refreshed,omitempty"`
+	Next        int64                    `json:"next_at"`
+	Failures    int                      `json:"failures,omitempty"`
+	Refreshed   bool                     `json:"refreshed,omitempty"`
+	LastFailure *finderRefreshDiagnostic `json:"last_failure,omitempty"`
+}
+
+type finderRefreshDiagnostic struct {
+	Stage  string `json:"stage"`
+	Kind   string `json:"kind"`
+	Status int    `json:"status,omitempty"`
+}
+
+func finderRefreshFailure(stage string, err error) *finderRefreshDiagnostic {
+	var apple *finder.AppleRefreshFailure
+	var retry *finder.RetryAfter
+	switch {
+	case errors.As(err, &apple):
+		return &finderRefreshDiagnostic{Stage: apple.Stage, Kind: apple.Kind, Status: apple.Status}
+	case errors.Is(err, finder.ErrSignIn):
+		return &finderRefreshDiagnostic{Stage: stage, Kind: "authentication-required"}
+	case errors.As(err, &retry):
+		return &finderRefreshDiagnostic{Stage: stage, Kind: "rate-limited"}
+	default:
+		return &finderRefreshDiagnostic{Stage: stage, Kind: "unavailable"}
+	}
 }
 
 func finderSecretKey(id string) string { return "finder/session/" + id }
@@ -208,13 +233,19 @@ func (c *Core) refreshFinder(ctx context.Context, id string) (finderRefreshState
 	if err = c.Store.SetSourceStateJSON(ctx, id, "provider.refresh", state); err != nil {
 		return state, finder.ErrUnavailable
 	}
-	err = c.readFinderDevices(ctx, connection, account)
+	stage, err := c.readFinderDevices(ctx, connection, account)
 	if ctx.Err() != nil {
 		return state, ctx.Err()
 	}
 	if err == nil {
-		state.Failures = 0
+		state.Failures, state.LastFailure = 0, nil
 	} else {
+		state.LastFailure = finderRefreshFailure(stage, err)
+		issue := zerolog.Ctx(ctx).Warn().Str("stage", state.LastFailure.Stage).Str("kind", state.LastFailure.Kind)
+		if state.LastFailure.Status != 0 {
+			issue.Int("status", state.LastFailure.Status)
+		}
+		issue.Msg("Find device refresh failed")
 		connection.roster.Store(nil)
 		if connection.session != nil {
 			_ = connection.session.Close()
@@ -239,63 +270,72 @@ func (c *Core) refreshFinder(ctx context.Context, id string) (finderRefreshState
 	return state, err
 }
 
-func (c *Core) readFinderDevices(ctx context.Context, connection *finderConnection, account *store.Account) error {
+func (c *Core) readFinderDevices(ctx context.Context, connection *finderConnection, account *store.Account) (string, error) {
 	if connection.epoch != ctx && connection.session != nil {
 		_ = connection.session.Close()
 		connection.session = nil
 	}
+	key := finderSecretKey(account.ID)
+	save := func(credential []byte) error { return c.secrets.Put(key, string(credential)) }
+	readSnapshot := true
 	var devices []finder.Device
 	var err error
 	if connection.session == nil {
-		secret, err := c.secrets.Get(finderSecretKey(account.ID))
+		secret, err := c.secrets.Get(key)
+		if errors.Is(err, secrets.ErrNotFound) {
+			return "saved_session_missing", finder.ErrSignIn
+		}
 		if err != nil {
-			return finder.ErrSignIn
+			return "saved_session_read", finder.ErrUnavailable
 		}
 		connector, err := c.finderConnector(account.Network)
 		if err != nil {
-			return err
+			return "open", err
 		}
-		connection.session, err = connector.Open(ctx, account.ID, []byte(secret))
+		connection.session, err = connector.Open(ctx, account.ID, []byte(secret), save)
 		if err != nil {
-			return err
+			return "open", err
 		}
 		connection.epoch = ctx
-		devices, err = connection.session.Devices()
-		if err != nil {
-			return err
-		}
 	} else {
+		readSnapshot = false
 		devices, err = connection.session.Refresh(ctx)
 		if errors.Is(err, finder.ErrSignIn) {
 			if resumer, ok := connection.session.(interface {
-				Resume(context.Context) (finder.Session, error)
+				Resume(context.Context, finder.SaveRenewedSession) (finder.Session, error)
 			}); ok {
-				replacement, resumeErr := resumer.Resume(ctx)
+				replacement, resumeErr := resumer.Resume(ctx, save)
 				if resumeErr != nil {
-					return resumeErr
+					return "renew", resumeErr
 				}
 				_ = connection.session.Close()
 				connection.session = replacement
-				devices, err = replacement.Devices()
+				readSnapshot, err = true, nil
 			}
 		}
 		if err != nil {
-			return err
+			return "refresh", err
 		}
 	}
 	if ctx.Err() != nil {
-		return ctx.Err()
+		return "", ctx.Err()
 	}
 	credential, err := connection.session.Credentials()
-	if err != nil || c.secrets.Put(finderSecretKey(account.ID), string(credential)) != nil {
-		return finder.ErrUnavailable
+	if err != nil || save(credential) != nil {
+		return "saved_session_write", finder.ErrUnavailable
+	}
+	if readSnapshot {
+		devices, err = connection.session.Devices()
+		if err != nil {
+			return "snapshot", err
+		}
 	}
 	roster, err := c.projectFinderDevices(ctx, account, devices)
 	if err != nil {
-		return err
+		return "save_observations", err
 	}
 	connection.roster.Store(&finderRoster{epoch: ctx, devices: roster})
-	return nil
+	return "", nil
 }
 
 func (c *Core) projectFinderDevices(ctx context.Context, account *store.Account, devices []finder.Device) (map[string]finder.Device, error) {

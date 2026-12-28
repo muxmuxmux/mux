@@ -292,10 +292,10 @@ func TestAppleFindMyUsesVerifiedDiscoveryAndOneSoundRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	apple := &Apple{sdk: sdk}
-	if _, err = apple.Open(t.Context(), AccountID(AppleNetwork, "other-owner"), raw); !errors.Is(err, ErrSignIn) || requests != 0 {
+	if _, err = apple.Open(t.Context(), AccountID(AppleNetwork, "other-owner"), raw, nil); !errors.Is(err, ErrSignIn) || requests != 0 {
 		t.Fatalf("mismatched account used provider credentials: %v, %d requests", err, requests)
 	}
-	session, err := apple.Open(t.Context(), AccountID(AppleNetwork, "fixture-owner"), raw)
+	session, err := apple.Open(t.Context(), AccountID(AppleNetwork, "fixture-owner"), raw, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -392,7 +392,7 @@ func TestAppleFindMyConflictingRosterSurvivesSDKDeduplication(t *testing.T) {
 				t.Fatal(err)
 			}
 			apple := &Apple{sdk: sdk}
-			session, err := apple.Open(t.Context(), AccountID(AppleNetwork, "fixture-owner"), raw)
+			session, err := apple.Open(t.Context(), AccountID(AppleNetwork, "fixture-owner"), raw, nil)
 			if err != nil {
 				t.Fatal(err)
 			}

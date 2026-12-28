@@ -864,8 +864,9 @@ fun App(
                     NavHost(stack, modifier = modifier, singlePane = true, desktopWorkspace = true, content = render)
                 }
                 MessageSpeechPlayback(api, messageSpeech, profiles.scopeId)
-                // A fresh one-time code shows above every screen (views.md "One-time codes").
-                OneTimeCodeBanner(api, onOpen = { id, title -> push(Screen.Channel(id, title)) })
+                if (!platformCapabilities.nativeCodeNotifications) {
+                    OneTimeCodeBanner(api, onOpen = { id, title -> push(Screen.Channel(id, title)) })
+                }
                 correctionItemId?.let { OneTimeCodeCorrectionDialog(api, it, onDismiss = { correctionItemId = null }) }
                 // LocalSend's explicit share-sheet entry point (localsend.md).
                 LocalSendHost(api) { id, title -> push(Screen.Channel(id, title)) }

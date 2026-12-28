@@ -50,10 +50,7 @@ class MostApp : Application() {
         Notifications.createChannels(this)
         Calls.createChannels(this)
         CallNotifications.createChannels(this)
-        CodeNotifications.createChannel(this)
-        // The in-app banner's Copy marks the clip sensitive too (views.md "One-time codes").
-        io.most.shared.OneTimeCodeClipboard.copy = { code, label -> CodeNotifications.copySensitive(this, code, label) }
-        io.most.shared.OneTimeCodeNotices.withdraw = { itemId -> CodeNotifications.cancel(this, CodeNotifications.notificationId(itemId)) }
+        io.most.shared.OneTimeCodeNotices.withdraw = { itemId -> Notifications.updateCode(this, itemId) }
         // On-device transcription (apps.md "On-device language tools").
         io.most.shared.LanguageTools.speech = io.most.shared.AndroidSpeechEngine(this)
         io.most.shared.installAndroidTranslation(this) { from, to, text ->

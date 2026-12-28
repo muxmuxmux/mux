@@ -39,6 +39,7 @@ import io.most.shared.NotificationCategories
 import io.most.shared.UiState
 import io.most.shared.long
 import io.most.shared.networkLabel
+import io.most.shared.oneTimeCodeOf
 import io.most.shared.visibleNotificationSummaryRows
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonArray
@@ -118,6 +119,7 @@ object Notifications {
         val blast: BlastNotice? = null,
         /** The item, so a mux assistant rule can fold its notification into a group (mux-ai.md "Rules"). */
         val itemId: Long = 0,
+        val otp: NotificationCode? = null,
     )
     private val history = HashMap<Long, ArrayDeque<Line>>()
     private val conversations = HashMap<Long, Conversation>()
@@ -307,16 +309,15 @@ object Notifications {
         val blast = blastId?.takeIf { it > 0 }?.let {
             BlastNotice(it, item.id, (evt["blast_name"] as? JsonPrimitive)?.content.orEmpty().ifBlank { "Blast" })
         }
-        // A one-time code keeps its own notification unless this message was routed to a Blast.
-        if (blast == null && evt["otp"] != null &&
-            CodeNotifications.onItemAdded(context, evt, silent = held || delivery == "silent",
-                category = category, nativeAllowed = sends && postAllowed)
-        ) return
-        if (!sends || !postAllowed) return
         // A GitHub thread's title carries why the user is notified, "Review · initech/api#12 …" (github.md).
         val reason = (evt["github_reason"] as? JsonPrimitive)?.content.orEmpty()
         val conv = decode<Conversation>(evt["conversation"])?.let { if (reason.isNotEmpty()) it.copy(title = "$reason · ${it.title}") else it } ?: return
         if (item.fromMe) return
+        val now = System.currentTimeMillis()
+        val code = oneTimeCodeOf(evt)?.takeIf {
+            matchesNotificationCode(it, item.id, conv.id, conv.network, now)
+        }?.let { CodeNotifications.forNotification(context, it) }
+        if (!sends || !postAllowed) return
         if (appResumed && (UiState.visibleConversationId == conv.id || (blast != null && UiState.visibleBlastId == blast.id))) return
         // Measure the delivery gap before preparing media. Provider timestamps may be historical
         // (for example, when several recent messages arrive together after a reconnect).
@@ -327,13 +328,20 @@ object Notifications {
             item.senderName, conv.kind, conv.avatar, conv.title).uri
         val senderKey = (evt["item"] as? JsonObject)?.get("sender_identity_id")?.let { (it as? JsonPrimitive)?.content }
         // Photos, stickers, GIFs and video frames show inline; voice notes and files keep their label.
-        val picture = NotificationMedia.pictureFor(context, item)
-        val line = Line(item.summary.ifBlank { "New message" }, item.ts, item.senderName.ifBlank { conv.title }, senderKey, senderAvatar, picture,
-            email = io.most.shared.emailNotificationLine(item, conv.title), blast = blast, itemId = item.id)
+        val picture = if (code == null) NotificationMedia.pictureFor(context, item) else null
+        val line = Line(code?.let { "Verification code" } ?: item.summary.ifBlank { "New message" }, item.ts,
+            item.senderName.ifBlank { conv.title }, senderKey, senderAvatar, picture,
+            email = if (code == null) io.most.shared.emailNotificationLine(item, conv.title) else null,
+            blast = blast, itemId = item.id, otp = code)
+        code?.let {
+            val app = context.applicationContext
+            val itemId = it.code.itemId
+            stackHandler.postDelayed({ updateCode(app, itemId) }, (it.code.expiresAt - System.currentTimeMillis()).coerceAtLeast(0))
+        }
         // A mux assistant rule already claimed this item: it goes to the rule's group, never its own notification.
         val ruleGroup = if (held) null else synchronized(this) { pendingRuleGroups.remove(item.id) }
         if (ruleGroup != null) {
-            addToRuleGroup(context, ruleGroup, conv, line, category, ownerOf(evt))
+            addToRuleGroup(context, ruleGroup, conv, line, category, ownerOf(evt), allowAlert = code == null || delivery != "silent")
             return
         }
         synchronized(this) {
@@ -361,6 +369,68 @@ object Notifications {
 
     /** Messages held for a profile's summary, per conversation, until the chat next notifies or is read. */
     private val heldLines = HashMap<Long, ArrayDeque<Line>>()
+
+    /** Notification actions only apply to the code item Android is currently displaying. */
+    internal fun currentCodeAction(context: Context, notificationId: Int, itemId: Long): NotificationCode? {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val active = runCatching { manager.activeNotifications }.getOrNull() ?: return null
+        val posted = active.firstOrNull {
+            it.tag == null && it.id == notificationId && it.notification.extras?.getLong(CodeNotifications.EXTRA_ITEM) == itemId
+        } ?: return null
+        if (!NotificationCategoryPolicy.allows(NotificationCategoryPolicy.of(posted.notification))) return null
+        val now = System.currentTimeMillis()
+        return synchronized(this) {
+            val lines = history.entries.firstOrNull { (conversation, lines) ->
+                this.notificationId(conversation) == notificationId && lines.any { it.itemId == itemId }
+            }?.value
+            val entry = lines?.firstOrNull { it.itemId == itemId }?.otp
+                ?: ruleGroups.values.firstOrNull { group -> ruleGroupId(group.key) == notificationId }
+                    ?.lines?.firstOrNull { (_, line) -> line.itemId == itemId }?.second?.otp
+            entry?.takeUnless { it.code.expired(now) }
+        }
+    }
+
+    /** Expiry and corrections remove only this code. Successful Copy updates its status. */
+    internal fun updateCode(context: Context, itemId: Long, copied: Boolean = false) {
+        fun Line.updated(): Line {
+            if (this.itemId != itemId) return this
+            val offer = otp ?: return this
+            return if (copied) copy(otp = NotificationCode(offer.code, copied = true)) else copy(otp = null)
+        }
+
+        val (conversation, group) = synchronized(this) {
+            var conversation: Long? = null
+            var group: String? = null
+            for ((id, lines) in history) {
+                val index = lines.indexOfFirst { it.itemId == itemId && it.otp != null }
+                if (index < 0) continue
+                lines[index] = lines[index].updated()
+                conversation = id
+                break
+            }
+            for (lines in heldLines.values) {
+                val index = lines.indexOfFirst { it.itemId == itemId && it.otp != null }
+                if (index >= 0) lines[index] = lines[index].updated()
+            }
+            for ((key, entry) in ruleGroups) {
+                val index = entry.lines.indexOfFirst { (_, line) -> line.itemId == itemId && line.otp != null }
+                if (index < 0) continue
+                val (id, line) = entry.lines[index]
+                entry.lines[index] = id to line.updated()
+                group = key
+                break
+            }
+            conversation to group
+        }
+        if (conversation == null && group == null) return
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val active = runCatching { manager.activeNotifications.toList() }.getOrNull() ?: return
+        fun displaying(id: Int) = active.any {
+            it.id == id && it.tag == null && it.notification.extras?.getLong(CodeNotifications.EXTRA_ITEM) == itemId
+        }
+        if (conversation != null && displaying(notificationId(conversation))) post(context, conversation, alert = false, silent = true)
+        if (group != null && displaying(ruleGroupId(group))) postRuleGroup(context, group, alert = false)
+    }
 
     fun onCategorySettings(context: Context, settings: NotificationCategories) {
         synchronized(this) {
@@ -578,10 +648,13 @@ object Notifications {
         if (conv == null) return
         val category = synchronized(this) { categoriesByConversation[conversationId] }
         val owner = synchronized(this) { owners[conversationId] } ?: NotificationProfile.Default
-        addToRuleGroup(context, ref, conv, line, category, owner)
+        addToRuleGroup(context, ref, conv, line, category, owner, allowAlert = line.otp == null)
     }
 
-    private fun addToRuleGroup(context: Context, ref: RuleGroupRef, conv: Conversation, line: Line, category: NoticeCategory?, owner: NotificationProfile) {
+    private fun addToRuleGroup(
+        context: Context, ref: RuleGroupRef, conv: Conversation, line: Line, category: NoticeCategory?,
+        owner: NotificationProfile, allowAlert: Boolean,
+    ) {
         val now = System.currentTimeMillis()
         val alert = synchronized(this) {
             val g = ruleGroups.getOrPut(ref.key) { RuleGroup(ref.key, ref.windowMs, now, ArrayDeque(), conv, category, owner) }
@@ -594,7 +667,7 @@ object Notifications {
             g.conv = conv; g.category = category; g.owner = owner
             fresh
         }
-        postRuleGroup(context, ref.key, alert)
+        postRuleGroup(context, ref.key, alert && allowAlert)
     }
 
     private fun forgetInRuleGroups(context: Context, conversationId: Long) {
@@ -627,7 +700,12 @@ object Notifications {
             else networkLabel(conv.network) + (account?.let { " · " + accountName(it) } ?: "")
         val countText = if (g.count == 1) "1 new message" else "${g.count} new messages"
         val style = NotificationCompat.InboxStyle().setBigContentTitle(title).setSummaryText(countText)
-        for ((_, l) in g.lines) style.addLine(listOfNotNull(l.sender, l.email?.subject ?: l.text).joinToString(": "))
+        val now = System.currentTimeMillis()
+        val otp = g.lines.lastOrNull { (_, line) -> line.otp?.code?.expired(now) == false }?.second?.otp
+        for ((_, l) in g.lines) {
+            val line = otp?.takeIf { it === l.otp }?.text(now) ?: l.email?.subject ?: l.text
+            style.addLine(listOfNotNull(l.sender, line).joinToString(": "))
+        }
         val group = RULE_GROUP_KEY + key
         // A secure lock screen that hides sensitive content shows only the count.
         val icon = NotificationIcons.noticeSmallIcon(conv.network)
@@ -659,6 +737,7 @@ object Notifications {
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setSubText(listOf(g.owner.headerBadge, "Grouped by a mux assistant rule").filter { it.isNotBlank() }.joinToString(" · "))
             .setWhen(g.lines.last().second.ts)
+            .apply { otp?.let { addCodeActions(this, context, ruleGroupId(key), it, now) } }
             .build()
         try {
             nmc.notify(ruleGroupId(key), n)
@@ -971,6 +1050,8 @@ object Notifications {
         // subject and, on the newest, the body.
         val emailLines = lines.filter { it.email != null }
         val emailText = io.most.shared.emailNotificationText(emailLines.mapNotNull { it.email })
+        val now = System.currentTimeMillis()
+        val otp = lines.lastOrNull { it.otp?.code?.expired(now) == false }?.otp
         val appearance = notificationConversationAppearance(
             conv, emailText != null, emailLines.mapNotNull { it.email?.sender }.distinct().size,
         )
@@ -996,7 +1077,8 @@ object Notifications {
                     Person.Builder().setName(name).setKey(key).setIcon(avatarIcon(context, l.avatar, conv.network, name)).build()
                 }
             }
-            val text = email?.messageText(showBody = l === emailLines.last()) ?: l.text
+            val text = otp?.takeIf { it === l.otp }?.text(now) ?:
+                email?.messageText(showBody = l === emailLines.last()) ?: l.text
             val message = NotificationCompat.MessagingStyle.Message(text, l.ts, sender)
             l.picture?.let { message.setData(it.mime, it.uri) }
             messaging.addMessage(message)
@@ -1088,7 +1170,7 @@ object Notifications {
             .setAutoCancel(true)
             .apply { profileColor(profile)?.let { setColor(it) } }
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-            .setAllowSystemGeneratedContextualActions(spec.allowGenerated)
+            .setAllowSystemGeneratedContextualActions(otp == null && spec.allowGenerated)
             .setSubText(header)
             .setShortcutId(shortcut.id)
             .setGroup(profile.groupKey(GROUP_KEY))
@@ -1100,7 +1182,10 @@ object Notifications {
                 }
             }
             .apply {
-                if (blast == null) {
+                if (otp != null) {
+                    if (blast == null) addAction(markRead)
+                    addCodeActions(this, context, notificationId(conversationId), otp, now)
+                } else if (blast == null) {
                     if (conv.network !in io.most.shared.ReceiveOnlyEmailNetworks) addAction(reply)
                     addAction(markRead)
                 }
@@ -1129,6 +1214,15 @@ object Notifications {
                 // Permission revoked between the check and the post.
             }
         }
+    }
+
+    private fun addCodeActions(
+        builder: NotificationCompat.Builder, context: Context, id: Int, offer: NotificationCode, now: Long,
+    ) {
+        CodeNotifications.addActions(builder, context, id, offer)
+        // The live expiry update keeps the message. Android also removes a stale code-bearing
+        // notification if Mux's process cannot deliver that update.
+        builder.setTimeoutAfter((offer.code.expiresAt - now).coerceAtLeast(1) + 5_000)
     }
 
     private data class PendingStackPost(val group: String, val token: String, val category: NoticeCategory?)
@@ -1232,7 +1326,8 @@ object Notifications {
                         ?: extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()
                 } else null
                 val preview = if (canMirror && allowed.size == 1) {
-                    NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(n)
+                    if (extras?.containsKey(CodeNotifications.EXTRA_ITEM) == true) "Verification code"
+                    else NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(n)
                         ?.messages?.lastOrNull()?.text?.toString()
                         ?: extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString()
                 } else null

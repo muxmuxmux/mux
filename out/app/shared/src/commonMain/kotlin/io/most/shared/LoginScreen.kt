@@ -1,6 +1,9 @@
 package io.most.shared
 
 import androidx.compose.foundation.Image
+import androidx.compose.ui.autofill.ContentType
+import androidx.compose.ui.semantics.contentType
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.RadioButton
 import androidx.compose.foundation.selection.selectableGroup
@@ -287,7 +290,9 @@ fun LoginScreen(api: Api, network: String, flowId: String, flowName: String, onD
                         Spacer(Modifier.height(4.dp))
                     }
                     when (step.type) {
-                        "user_input" -> UserInputStep(step, busy) { values -> submit(resp.loginId, step.stepId, values) }
+                        "user_input" -> UserInputStep(network, resp.loginId, step, busy) { values ->
+                            submit(resp.loginId, step.stepId, values)
+                        }
                         "display_and_wait" -> {
                             val d = step.displayAndWait ?: DisplayAndWait()
                             // GitHub's device code is entered on GitHub's own page (github.md).
@@ -322,9 +327,9 @@ fun LoginScreen(api: Api, network: String, flowId: String, flowName: String, onD
 }
 
 @Composable
-private fun UserInputStep(step: LoginStep, busy: Boolean, onSubmit: (Map<String, String>) -> Unit) {
+private fun UserInputStep(network: String, loginId: String, step: LoginStep, busy: Boolean, onSubmit: (Map<String, String>) -> Unit) {
     val fields = step.userInput?.fields.orEmpty()
-    val values = remember(step.stepId) { mutableStateMapOf<String, String>().apply { fields.forEach { put(it.id, it.defaultValue) } } }
+    val values = remember(loginId, step.stepId) { mutableStateMapOf<String, String>().apply { fields.forEach { put(it.id, it.defaultValue) } } }
     for (f in fields) {
         if (f.type == "select" && f.options.isNotEmpty()) {
             SelectField(f, values[f.id].orEmpty()) { values[f.id] = it }
@@ -338,15 +343,20 @@ private fun UserInputStep(step: LoginStep, busy: Boolean, onSubmit: (Map<String,
             "url", "domain" -> KeyboardType.Uri
             else -> KeyboardType.Text
         }
+        val appleSmsCode = network == FinderProvider.Apple.network && step.stepId == "most.applefindmy.code" &&
+            f.id == "code" && f.type == "2fa_code"
+        val modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
         OutlinedTextField(
             value = values[f.id].orEmpty(), onValueChange = { values[f.id] = it },
             label = { Text(f.name + if (f.optional) " (optional)" else "") },
             supportingText = if (f.description.isNotBlank()) ({ Text(f.description) }) else null,
             placeholder = if (f.type == "phone_number") ({ Text("+421 900 000 000") }) else null,
             singleLine = true,
-            visualTransformation = if (f.type == "password") PasswordVisualTransformation() else VisualTransformation.None,
+            visualTransformation = if (f.type == "password" || appleSmsCode) PasswordVisualTransformation() else VisualTransformation.None,
             keyboardOptions = KeyboardOptions(keyboardType = keyboard),
-            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+            modifier = if (appleSmsCode && !busy && values[f.id].isNullOrEmpty()) {
+                modifier.semantics { contentType = ContentType.SmsOtpCode }
+            } else modifier,
         )
     }
     Spacer(Modifier.height(8.dp))
