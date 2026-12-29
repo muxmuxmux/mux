@@ -144,7 +144,7 @@ func (c *Core) handleFinder(ctx context.Context, method string, raw json.RawMess
 		return devices, err
 	case "finder.routes.list", "finder.routes.set", "finder.routes.open", "finder.routes.ping":
 		return c.handleFinderRoutes(ctx, method, raw)
-	case "finder.accounts.refresh", "finder.devices.play_sound":
+	case "finder.accounts.refresh", "finder.accounts.refresh_status", "finder.devices.play_sound":
 		return c.handleConnectedFinder(ctx, method, raw)
 	default:
 		return nil, errors.New("unknown Find devices operation")

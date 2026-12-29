@@ -67,10 +67,19 @@ Signing in again from an account's settings requires that same Apple Account and
 
 Provider refreshes run while Mux is on screen. Each account gets one refresh attempt per
 15 minutes at most, and provider Retry-After and failure backoff can extend that interval.
+A refresh reserves its normal interval when its first provider request is ready to go out.
+Leaving before that request does not postpone the next check. When the request may have reached
+the provider, the interval still applies.
 A failed refresh records its phase, error class and HTTP status when available. A temporary
 error reading the encrypted credential store keeps the account connected and follows the same
 backoff. A missing saved session requires signing in again.
-If the provider is still loading family devices, Mux allows one additional roster request within that attempt.
+If Apple supplies a continuation and its device discovery has not already requested locations
+during the family readiness check, Mux asks once for current locations in that same attempt.
+That request takes the place of further family polling for the fresh session. An existing
+session retains its single retry when Apple is still loading family devices.
+The account screen shows when the next check can run, when it last succeeded, and any more
+recent failure. Each visible device row shows its saved time, provider report time when
+available, and whether its saved observation has a location.
 Leaving the app cancels provider requests and closes the foreground session. Account removal clears the session, device observations
 and channels on this device.
 

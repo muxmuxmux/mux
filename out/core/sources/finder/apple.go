@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/portpowered/go-icloud/pkg/dependencies/webtransport"
 	"github.com/portpowered/go-icloud/pkg/icloud"
 )
 
@@ -300,7 +301,8 @@ func (a *Apple) open(ctx context.Context, credentials appleCredentials) (*appleS
 	capture := appleRosterCapture{host: origin.Hostname()}
 	session, err := a.sdk.OpenFindMySession(context.WithValue(ctx, appleRosterKey{}, &capture),
 		icloud.OpenFindMySessionRequest{Auth: credentials.AuthContext, IncludeFamily: true},
-		icloud.WithFindMyMonitorInterval(0), icloud.WithFindMyFamilyPolling(500*time.Millisecond, 1))
+		icloud.WithFindMyMonitorInterval(0), icloud.WithFindMyFamilyPolling(500*time.Millisecond, 1),
+		icloud.WithFindMyScheduler(appleFamilyScheduler{}))
 	if err != nil {
 		return nil, err
 	}
@@ -336,9 +338,49 @@ func (s *appleSession) Devices() ([]Device, error) {
 	return s.devices(snapshot), nil
 }
 
+// LocationsAfterOpen adds the locating request that the SDK's initial roster read omits.
+// If the SDK already ran its family follow-up during opening, that request located devices.
+func (s *appleSession) LocationsAfterOpen(ctx context.Context) ([]Device, error) {
+	snapshot, err := s.Snapshot()
+	if err != nil {
+		return nil, appleFailure(err)
+	}
+	server, _ := snapshot.ServerContext.Get()
+	if len(s.LastResponses()) > 1 || !webtransport.HasFindMyContext(server) {
+		return s.devices(snapshot), nil
+	}
+	return s.Refresh(context.WithValue(ctx, appleColdLocateKey{}, true))
+}
+
+type appleColdLocateKey struct{}
+type appleFamilyScheduler struct{}
+
+var errAppleColdLocationChecked = errors.New("initial Find My location check completed")
+
+func (appleFamilyScheduler) Wait(ctx context.Context, request icloud.FindMyWaitRequest) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if request.Kind == icloud.FindMyFamilyPollWait && ctx.Value(appleColdLocateKey{}) == true {
+		// Reuse the snapshot that the locating response already updated.
+		return errAppleColdLocationChecked
+	}
+	timer := time.NewTimer(request.Delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}
+
 func (s *appleSession) Refresh(ctx context.Context) ([]Device, error) {
 	capture := appleRosterCapture{host: s.rosterHost}
 	snapshot, err := s.FindMySession.Refresh(context.WithValue(ctx, appleRosterKey{}, &capture), icloud.RefreshFindMyRequest{Locate: true})
+	if errors.Is(err, errAppleColdLocationChecked) {
+		snapshot, err = s.Snapshot()
+	}
 	s.updateRosterEvidence(&capture, err == nil)
 	if err != nil {
 		return nil, appleRefreshFailure("refresh", "RefreshFindMy", err)
@@ -456,6 +498,9 @@ func (t appleTransport) RoundTrip(request *http.Request) (*http.Response, error)
 		// challenge without sending anything or supplying provider credentials or success.
 		return &http.Response{Status: "403 Forbidden", StatusCode: http.StatusForbidden, Body: http.NoBody,
 			Header: http.Header{"X-Mux-Local-Policy": {"sms-delivery-requires-selection"}}, Request: request}, nil
+	}
+	if err := BeforeRefreshRequest(request.Context()); err != nil {
+		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(request.Context(), 25*time.Second)
 	response, err := t.base.RoundTrip(request.Clone(ctx))

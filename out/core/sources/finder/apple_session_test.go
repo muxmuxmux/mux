@@ -13,6 +13,109 @@ import (
 	"github.com/portpowered/go-icloud/pkg/icloud"
 )
 
+func checkAppleFindMyLocateRequest(t *testing.T, r *http.Request, locate bool) {
+	t.Helper()
+	var payload struct {
+		ClientContext struct {
+			ShouldLocate   *bool  `json:"shouldLocate"`
+			SelectedDevice string `json:"selectedDevice"`
+		} `json:"clientContext"`
+		IsUpdatingAllLocations *bool `json:"isUpdatingAllLocations"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+		t.Fatal(err)
+	}
+	client := payload.ClientContext
+	if locate {
+		if !strings.HasSuffix(r.URL.Path, "/refreshClient") || client.ShouldLocate == nil || !*client.ShouldLocate ||
+			client.SelectedDevice != "all" || payload.IsUpdatingAllLocations == nil || !*payload.IsUpdatingAllLocations {
+			t.Fatal("expected the bounded provider refresh to locate the devices")
+		}
+	} else if !strings.HasSuffix(r.URL.Path, "/initClient") || client.ShouldLocate != nil ||
+		client.SelectedDevice != "" || payload.IsUpdatingAllLocations != nil {
+		t.Fatal("the initial discovery request unexpectedly asked to locate devices")
+	}
+}
+
+func TestAppleFindMyColdCheckLocatesOnce(t *testing.T) {
+	for _, tc := range []struct {
+		name                              string
+		familyWaiting, familyStillWaiting bool
+		locationCapability, emptyContext  bool
+	}{
+		{name: "cold roster and one locate", locationCapability: true},
+		{name: "reuse initial family locate", familyWaiting: true, locationCapability: true},
+		{name: "one locate even when family starts loading", familyStillWaiting: true, locationCapability: true},
+		{name: "require provider location capability"},
+		{name: "no locating request without a continuation", emptyContext: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const roster = `{"content":[{"id":"fixture-tablet","name":"Tablet","features":{"LOC":true},"fmlyShare":false}],"serverContext":%s%s}`
+			const waiting = `,"userInfo":{"hasMembers":true,"membersInfo":{"member":{"deviceFetchStatus":"LOADING"}}}`
+			auth := icloud.AuthContext{AccountID: "fixture-owner", ClientID: "fixture-client",
+				FindMyServiceURL: "https://fixture-find.icloud.com"}
+			encoded, err := json.Marshal(auth)
+			if err != nil {
+				t.Fatal(err)
+			}
+			calls := 0
+			sdk, err := icloud.New(icloud.WithHTTPTransport(appleTransport{base: appleFixtureTransport(func(r *http.Request) (*http.Response, error) {
+				calls++
+				if calls > 2 {
+					t.Fatal("the cold check exceeded its provider request budget")
+				}
+				checkAppleFindMyLocateRequest(t, r, calls == 2)
+				server, family := `{"token":"fixture-context"}`, ""
+				if tc.emptyContext {
+					server = "{}"
+				}
+				if tc.familyWaiting && calls == 1 || tc.familyStillWaiting && calls == 2 {
+					family = waiting
+				}
+				output := fmt.Sprintf(roster, server, family)
+				if calls == 2 {
+					output = fmt.Sprintf(`{"content":[{"id":"fixture-tablet","name":"Tablet","features":{"LOC":%t},"fmlyShare":false,`+
+						`"location":{"latitude":40,"longitude":-70,"timeStamp":1700000000000,"isOld":false,"locationFinished":true}}],"serverContext":%s%s}`,
+						tc.locationCapability, server, family)
+				}
+				return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}},
+					Body: io.NopCloser(strings.NewReader(output))}, nil
+			})}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			opened, err := (&Apple{sdk: sdk}).Open(t.Context(), AccountID(AppleNetwork, auth.AccountID), encoded, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer opened.Close()
+			expectedOpenCalls := 1
+			if tc.familyWaiting {
+				expectedOpenCalls = 2
+			}
+			if calls != expectedOpenCalls {
+				t.Fatalf("open made %d provider requests, want %d", calls, expectedOpenCalls)
+			}
+			devices, err := opened.(*appleSession).LocationsAfterOpen(t.Context())
+			expectedCalls := 2
+			if tc.emptyContext {
+				expectedCalls = 1
+			}
+			if err != nil || calls != expectedCalls || len(devices) != 1 || devices[0].ID != "fixture-tablet" {
+				t.Fatalf("cold check: %d requests, %d devices, error %v", calls, len(devices), err)
+			}
+			position := devices[0].Position
+			if tc.locationCapability && !tc.emptyContext {
+				if position == nil || position.Lat != 40 || position.Lng != -70 || devices[0].LastSeen.UnixMilli() != 1700000000000 {
+					t.Fatal("failed to project Apple's location and report time")
+				}
+			} else if position != nil {
+				t.Fatal("projected a location without a qualified provider observation")
+			}
+		})
+	}
+}
+
 func TestAppleFindMyExpiredSessionRecoversOnlyForTheSameAccount(t *testing.T) {
 	const renewedOrigin = "https://renewed-find.icloud.com"
 	for _, tt := range []struct {
@@ -59,6 +162,7 @@ func TestAppleFindMyExpiredSessionRecoversOnlyForTheSameAccount(t *testing.T) {
 				case "renewed-find.icloud.com":
 					newFindCalls++
 					status, output = http.StatusOK, `{"content":[{"id":"fixture-phone","fmlyShare":false}],"serverContext":{"token":"fixture-context"}}`
+					checkAppleFindMyLocateRequest(t, r, newFindCalls == 2)
 				case "fixture-setup.icloud.com":
 					resumeCalls++
 					if !strings.HasSuffix(r.URL.Path, "/accountLogin") {
@@ -116,6 +220,9 @@ func TestAppleFindMyExpiredSessionRecoversOnlyForTheSameAccount(t *testing.T) {
 			devices, err := session.Devices()
 			if err != nil || len(devices) != 1 || devices[0].ID != "fixture-phone" || oldFindCalls != 1 || newFindCalls != 1 {
 				t.Fatalf("Find My did not resume the exact roster: %v, old/new reads = %d/%d", err, oldFindCalls, newFindCalls)
+			}
+			if _, err := session.(*appleSession).LocationsAfterOpen(t.Context()); err != nil || newFindCalls != 2 || resumeCalls != 1 {
+				t.Fatalf("renewal did not complete one cold locate: %v, renewals = %d, new reads = %d", err, resumeCalls, newFindCalls)
 			}
 			saved, err := session.Credentials()
 			if err != nil {

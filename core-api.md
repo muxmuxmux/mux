@@ -1048,6 +1048,11 @@ It also offers the actions the hub, person view and merge screens need:
   to the exact existing connected account in that profile. A verified account's devices are marked
   with source `provider`. The app can request an
   immediate check with `finder.accounts.refresh` only when the account is due and visible.
+  `finder.accounts.refresh_status` reads the existing schedule for the exact `account_id` and
+  `profile_id` without contacting the provider. The result includes `next_at`, optional
+  `last_success_at` and the safe `last_failure` if present. Device observations and location
+  availability use the conversation checks of `finder.devices.list`.
+  A refresh that completes successfully also returns `refreshed: true`.
   `finder.devices.play_sound` takes the exact device conversation and active profile. Core checks
   the current verified account, exact discovered device, capability and action cooldown before
   sending. Family-shared Apple devices use the available actions in Apple Find My. A successful

@@ -48,6 +48,24 @@ type Connector interface {
 	Open(context.Context, string, []byte, SaveRenewedSession) (Session, error)
 }
 
+type refreshReservationKey struct{}
+
+// WithRefreshReservation lets a scheduled check reserve its durable slot before its first request.
+func WithRefreshReservation(ctx context.Context, reserve func(context.Context) error) context.Context {
+	return context.WithValue(ctx, refreshReservationKey{}, reserve)
+}
+
+// BeforeRefreshRequest checks cancellation and reserves the scheduled check at dispatch.
+func BeforeRefreshRequest(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if reserve, ok := ctx.Value(refreshReservationKey{}).(func(context.Context) error); ok {
+		return reserve(ctx)
+	}
+	return nil
+}
+
 type Verification struct {
 	AccountID   string
 	Label       string
