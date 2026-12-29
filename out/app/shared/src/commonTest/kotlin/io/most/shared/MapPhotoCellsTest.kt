@@ -52,7 +52,7 @@ class MapPhotoCellsTest {
     }
 
     @Test
-    fun viewportAndPhotoSheetBothRequestAllTimeForTheSelectedPerson() = runTest {
+    fun viewportAndPhotoSheetBothRequestAllTimeForTheSelectedPersonAndProfile() = runTest {
         val calls = mutableListOf<Pair<String, JsonObject>>()
         val api = Api(object : CoreClient {
             override val events: SharedFlow<JsonObject> = MutableSharedFlow()
@@ -62,10 +62,11 @@ class MapPhotoCellsTest {
             }
         })
         val query = photoCellQuery(GeoCamera(48.2, 16.37, 6), tile, w, h, personId = 7)
-        api.gphotosMapCells(query)
-        api.gphotosCellPhotos(query.personId, listOf(GPhotosMapCell(key = "6/4/5/0")))
+        api.gphotosMapCells(query, "profile-fixture")
+        api.gphotosCellPhotos(query.personId, listOf(GPhotosMapCell(key = "6/4/5/0")), "profile-fixture")
         assertEquals(listOf("gphotos.map_cells", "gphotos.map_photos"), calls.map { it.first })
         for ((_, params) in calls) {
+            assertEquals(JsonPrimitive("profile-fixture"), params["profile_id"])
             assertEquals(JsonPrimitive(7L), params["person_id"])
             assertEquals(JsonPrimitive(0L), params["since"])
         }

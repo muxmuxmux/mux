@@ -64,11 +64,12 @@ internal data class FinderDevicesState(
 internal fun rememberFinderDevices(
     api: Api, profileId: String, enabled: Boolean, personId: Long? = null, retry: Int = 0,
     conversationId: Long? = null, withMapContact: Boolean = false,
+    sharedAccess: androidx.compose.runtime.State<Int>? = null,
 ): FinderDevicesState {
     if (!enabled) return FinderDevicesState()
     val foreground by AppForeground.visible.collectAsState()
     val active = LocalScreenActive.current && foreground
-    val access = rememberMapLocationAccess(api, enabled = withMapContact)
+    val access = sharedAccess ?: rememberMapLocationAccess(api, enabled = withMapContact)
     val revision = access.value
     var state by remember(api, personId, profileId, conversationId, withMapContact, revision) {
         mutableStateOf(FinderDevicesState(loading = true))

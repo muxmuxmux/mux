@@ -24,6 +24,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.Serializable
@@ -56,20 +57,29 @@ internal data class LiveMapRead(val positions: List<LivePosition> = emptyList(),
 
 /** Profile memberships can change without changing the active profile ID. */
 @Composable
-internal fun rememberMapLocationAccess(api: Api, enabled: Boolean): State<Int> {
-    val access = remember(api, enabled) { mutableIntStateOf(0) }
-    LaunchedEffect(api, enabled) {
-        if (enabled) api.client.events.collect { if (it.type() == "profiles.changed") access.intValue++ }
+internal fun rememberMapLocationAccess(api: Api, enabled: Boolean, protectSources: Boolean = false): State<Int> {
+    val access = remember(api, enabled, protectSources) { mutableIntStateOf(0) }
+    LaunchedEffect(api, enabled, protectSources) {
+        if (enabled) api.client.events.collect {
+            when (it.type()) {
+                "profiles.changed" -> access.intValue++
+                "discovery.changed", "account.changed", "account.removed", "people.changed", "conversation.removed", "conversation.deleted" ->
+                    if (protectSources) access.intValue++
+            }
+        }
     }
     return access
 }
 
 /** The live positions of the current profile, re-read while the Map is on screen. */
 @Composable
-internal fun rememberLivePositions(api: Api, enabled: Boolean = true): LiveMapRead {
-    val profile = LocalProfiles.current?.active ?: GlobalProfileId
-    val access = rememberMapLocationAccess(api, enabled)
+internal fun rememberLivePositions(
+    api: Api, enabled: Boolean = true, profile: String = LocalProfiles.current?.active ?: GlobalProfileId,
+    sharedAccess: State<Int>? = null, poll: Boolean = true,
+): LiveMapRead {
+    val access = sharedAccess ?: rememberMapLocationAccess(api, enabled)
     val revision = access.value
+    val periodic by androidx.compose.runtime.rememberUpdatedState(poll)
     var list by remember(api, profile, enabled, revision) { mutableStateOf<List<LivePosition>>(emptyList()) }
     var now by remember(api, profile, enabled, revision) { mutableStateOf(nowMillis()) }
     var loaded by remember(api, profile, enabled, revision) { mutableStateOf(false) }
@@ -80,17 +90,21 @@ internal fun rememberLivePositions(api: Api, enabled: Boolean = true): LiveMapRe
             api.client.events.collect { event ->
                 if (event.type() == "profiles.changed") return@collect
                 val ids = event.changedAvatarPeople()
-                if (event.type() == "discovery.changed" || liveEventMatters(event.type(), event["item"] as? JsonObject) ||
+                if (event.type() in setOf("discovery.changed", "core.ready") || liveEventMatters(event.type(), event["item"] as? JsonObject) ||
                     (ids.isNotEmpty() && list.any { it.personId in ids })) {
                     refresh.trySend(Unit)
                 }
             }
         }
+        refresh.trySend(Unit)
         launch {
-            while (true) {
-                AppForeground.await()
-                refresh.trySend(Unit)
-                delay(LiveMapRefreshMs)
+            androidx.compose.runtime.snapshotFlow { periodic }.collectLatest { enabled ->
+                if (!enabled) return@collectLatest
+                while (true) {
+                    delay(LiveMapRefreshMs)
+                    AppForeground.await()
+                    refresh.trySend(Unit)
+                }
             }
         }
         for (u in refresh) {

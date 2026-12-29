@@ -1,6 +1,11 @@
 package io.most.shared
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.graphics.asComposeCanvas
@@ -16,6 +21,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonArray
@@ -26,12 +32,123 @@ import org.jetbrains.skia.Surface
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.test.fail
 
 /** The contact profile follows the core's events without reading once per event of a burst. */
 @OptIn(ExperimentalComposeUiApi::class, InternalComposeUiApi::class, ExperimentalCoroutinesApi::class)
 class ProfileScreenReloadOffscreenTest {
+    @Test
+    fun profilePhotoPermissionClearsEvenWhenTheReplacementReadFails() {
+        val events = MutableSharedFlow<JsonObject>(extraBufferCapacity = 16)
+        var readFails = false
+        val api = Api(object : CoreClient {
+            override val events = events
+            override suspend fun call(method: String, params: JsonObject): JsonElement {
+                assertEquals("person.details", method)
+                check(!readFails) { "Fixture detail read unavailable" }
+                return buildJsonObject { put("has_photos", true) }
+            }
+        })
+        MuxOffscreenPanel.test(content = {
+            ContactDetailsPresentation(api, 1, "fixture-work", onProfileChanged = {}) { details ->
+                if (details.hasPhotos) Text("Profile can show photos")
+            }
+        }) { panel ->
+            assertTrue(panel.shows("Profile can show photos"))
+            readFails = true
+            assertTrue(events.tryEmit(buildJsonObject { put("type", "profiles.changed") }))
+            panel.frame()
+            assertFalse(panel.shows("Profile can show photos"))
+            readFails = false
+            assertTrue(events.tryEmit(buildJsonObject { put("type", "profiles.changed") }))
+            panel.frame()
+            assertTrue(panel.shows("Profile can show photos"))
+        }
+    }
+
+    @Test
+    fun restrictedContactKeepsTheMapCardAndUsesOnlyVisibleLocationReads() {
+        val events = MutableSharedFlow<JsonObject>(extraBufferCapacity = 16)
+        val work = "fixture-work"
+        val account = "fixture-apple-account"
+        var aggregateReads = 0
+        var deviceVisible = false
+        val openedMaps = mutableListOf<String>()
+        val openedDevices = mutableListOf<Long>()
+        val device = FinderDeviceSummary(account, "applefindmy", "fixture-tablet", "Family tablet",
+            location = FinderLocation(40.0, -70.0), conversationId = 7, personId = 1,
+            source = "provider", relationship = "family_shared", mapContact = FinderMapContact(1, "Alice", ""))
+        val api = Api(object : CoreClient {
+            override val events = events
+            override suspend fun call(method: String, params: JsonObject): JsonElement = when (method) {
+                "profiles.list" -> MostJson.encodeToJsonElement(ProfileList(listOf(Profile(work))))
+                "prefs.get" -> buildJsonObject { put(ActiveProfilePref, work) }
+                "person.get" -> MostJson.encodeToJsonElement(PersonDetail(1, displayName = "Alice"))
+                "person.details" -> buildJsonObject { put("combined_sources_visible", false) }
+                "finder.devices.list" -> {
+                    assertEquals(JsonPrimitive(work), params["profile_id"])
+                    assertEquals(JsonPrimitive(1), params["person_id"])
+                    assertEquals(JsonPrimitive(true), params["with_map_contact"])
+                    MostJson.encodeToJsonElement(if (deviceVisible) listOf(device) else emptyList())
+                }
+                "live.map" -> {
+                    assertEquals(JsonPrimitive(work), params["profile"])
+                    buildJsonArray {}
+                }
+                "graph.map.person" -> {
+                    aggregateReads++
+                    MostJson.encodeToJsonElement(PersonMapFocus(1, places = listOf(
+                        PersonMapPlace("fixture-private", "Hidden address", 10.0, 20.0))))
+                }
+                else -> buildJsonArray {}
+            }
+        })
+        val graph = GraphUiState(api, work).apply { state = "on" }
+        var profiles by mutableStateOf<ProfileState?>(null)
+        // Load the actual custom profile so both current-profile requests use its exact scope.
+        MuxOffscreenPanel.test(content = {
+            val scoped = profiles
+            if (scoped != null && scoped.loaded) {
+                CompositionLocalProvider(LocalGraph provides graph, LocalProfiles provides scoped,
+                    LocalAccounts provides listOf(Account(account, network = "applefindmy"))) {
+                    ProfileScreen(api, 1, onBack = {}, onMessage = {}, onMessageSteam = { _, _ -> }, onAllActivity = {},
+                        onEdit = {}, onOpenConversation = { _, _ -> }, onOpenMap = { openedMaps += it },
+                        onOpenFinderMap = { openedDevices += it }, onOpenPersonMap = { fail("Opened a combined map") })
+                }
+            }
+        }) { panel ->
+            profiles = ProfileState(api, this).also { it.load() }
+            panel.frame()
+            assertTrue(panel.shows("Connections"))
+            assertTrue(panel.shows("Map"))
+            assertTrue(panel.shows("No locations available"))
+            assertEquals(0, aggregateReads)
+
+            deviceVisible = true
+            assertTrue(events.tryEmit(buildJsonObject { put("type", "finder.devices.changed") }))
+            panel.frame()
+            assertTrue(panel.shows("Map"))
+            assertTrue(panel.shows("Family tablet"))
+            assertTrue(panel.shows("Open Map"))
+            assertFalse(panel.shows("No locations available"))
+            panel.click("Open Map")
+            assertEquals(listOf(""), openedMaps)
+            panel.click("Show on map")
+            assertEquals(listOf(7L), openedDevices)
+            assertEquals(0, aggregateReads)
+
+            deviceVisible = false
+            assertTrue(events.tryEmit(buildJsonObject { put("type", "profiles.changed") }))
+            panel.frame()
+            assertTrue(panel.shows("Map"))
+            assertFalse(panel.shows("Family tablet"))
+            assertTrue(panel.shows("No locations available"))
+            assertEquals(0, aggregateReads)
+        }
+    }
+
     @Test
     fun aBurstOfEventsReadsThePersonAndTheFactsOnceMoreAfterTheReadInFlight() = runTest {
         val events = MutableSharedFlow<JsonObject>(extraBufferCapacity = 16)

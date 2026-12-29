@@ -197,7 +197,8 @@ private fun SteamPlayingPin(api: Api, friend: SteamPlayingContact, onOpen: () ->
         .clickable(onClickLabel = "Open $name’s profile", onClick = onOpen)
         .padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Box {
-            Avatar(name, "steam", friend.avatar, api, size = PinAvatar)
+            Avatar(name, "steam", friend.avatar, api, size = PinAvatar,
+                presence = LocalPersonPresence.current?.people?.get(friend.personId)?.label)
             Box(Modifier.align(Alignment.BottomEnd).clip(MaterialTheme.shapes.small)
                 .background(MaterialTheme.colorScheme.surface).padding(2.dp)) {
                 NetworkIcon("steam", 13)
@@ -219,7 +220,8 @@ private fun OnlinePin(api: Api, contact: OnlineContact, showStoryLine: Boolean, 
     Column(Modifier.width(PinItemWidth).clip(MaterialTheme.shapes.medium)
         .clickable(onClickLabel = "Open $name’s profile, $presence", onClick = onOpen)
         .padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        PresencePinAvatar(api, name, contact.avatar, networks, online = true)
+        PresencePinAvatar(api, name, contact.avatar, networks,
+            presence = LocalPersonPresence.current?.people?.get(contact.personId)?.label ?: PersonPresence.Online.label)
         Text(name.substringBefore(' '), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp))
         if (showStoryLine) OnlinePinLabel()
@@ -233,20 +235,14 @@ private fun OnlinePinLabel() {
         modifier = Modifier.padding(horizontal = 4.dp))
 }
 
-/** The online dot's colour. */
-internal val OnlineGreen = Color(0xFF31A24C)
-
 internal fun presenceBadgeNetworks(networks: List<String>): List<String> =
     networks.filter { it.isNotBlank() && networkGlyph(it) !== Glyphs.Generic }.distinct()
 
 @Composable
-private fun PresencePinAvatar(api: Api, label: String, avatar: String, networks: List<String>, online: Boolean) {
+private fun PresencePinAvatar(api: Api, label: String, avatar: String, networks: List<String>, presence: String?) {
     Box {
-        Avatar(label, "", avatar, api, size = PinAvatar)
+        Avatar(label, "", avatar, api, size = PinAvatar, presence = presence)
         AvatarBadges(networks, PinAvatar)
-        if (online) Box(Modifier.align(Alignment.BottomStart).size(14.dp).clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surface).padding(2.dp).clip(CircleShape)
-            .background(OnlineGreen))
     }
 }
 
@@ -258,7 +254,8 @@ private fun NearbyEndpointPin(endpoint: NearbyEndpoint, api: Api, showStoryLine:
     Column(Modifier.width(PinItemWidth).clip(MaterialTheme.shapes.medium)
         .clickable(onClickLabel = action, onClick = onOpen)
         .padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        PresencePinAvatar(api, label, "", presenceBadgeNetworks(listOf(endpoint.network)), endpoint.online)
+        PresencePinAvatar(api, label, "", presenceBadgeNetworks(listOf(endpoint.network)),
+            PersonPresence.Online.label.takeIf { endpoint.online })
         Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp))
         if (endpoint.online) OnlinePinLabel() else if (showStoryLine) PinStoryLabel(null, Modifier)
@@ -291,7 +288,10 @@ private fun StoryPin(api: Api, entry: GraphStoryPerson, showStoryLine: Boolean, 
         .clickable(onClickLabel = if (entry.preview.key.isBlank()) "Open contact profile for $name" else "View stories from $name on $sources", onClick = onOpen)
         .padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Box {
-            Box(Modifier.storyRing(entry.preview.key.isNotBlank(), entry.unseenTs > 0)) { Avatar(name, "", person.avatar, api, size = PinAvatar - 6) }
+            Box(Modifier.storyRing(entry.preview.key.isNotBlank(), entry.unseenTs > 0)) {
+                val presence = LocalPersonPresence.current?.people?.get(person.id)?.label.takeIf { entry.groupId == 0L }
+                Avatar(name, "", person.avatar, api, size = PinAvatar - 6, presence = presence)
+            }
             Row(Modifier.align(Alignment.BottomEnd).clip(MaterialTheme.shapes.small)
                 .background(MaterialTheme.colorScheme.surface).padding(2.dp), horizontalArrangement = Arrangement.spacedBy(1.dp)) {
                 entry.networks.forEach { NetworkIcon(it, 11) }

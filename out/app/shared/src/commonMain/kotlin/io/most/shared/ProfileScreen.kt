@@ -169,8 +169,6 @@ internal fun ProfileScreen(
     var discovery by remember(personId) { mutableStateOf(DiscoveryPreference()) }
     val snackbar = remember { SnackbarHostState() }
     val graphOn = LocalGraph.current?.state == "on"
-    val profileMap = rememberProfileMap(api, personId, graphOn && !IncognitoState.on && person?.isSelf == false)
-    val mapPreview = profileMap.focus
     var keep by remember(personId, graphOn) { mutableStateOf<GraphKeep?>(null) }
     var changingKeep by remember(personId, graphOn) { mutableStateOf(false) }
     // The person's scoped email addresses for the Message action.
@@ -460,6 +458,11 @@ internal fun ProfileScreen(
             stories.indexOfFirst { it.key == key }.coerceAtLeast(0), onDismiss = { storyAt = null },
             onOpenChat = onMessage) }
         ContactDetailsPresentation(api, p.id, profileId, onProfileChanged = { scope.launch { load() } }) { details ->
+            val mapEnabled = graphOn && !IncognitoState.on
+            val showCombinedMap = mapEnabled && details.combinedSourcesVisible
+            val showMap = mapEnabled && (!p.isSelf || showCombinedMap)
+            val profileMap = rememberProfileMap(api, p.id, showCombinedMap && !p.isSelf)
+            val mapPreview = profileMap.focus
             val fieldActions = ProfileFieldActions(
                 email = { address -> scope.launch {
                     try {
@@ -473,7 +476,7 @@ internal fun ProfileScreen(
                 } },
                 calendar = onOpenDate,
                 city = onOpenMap.takeIf { graphOn },
-                map = mapPreview.takeIf { graphOn && details.combinedSourcesVisible },
+                map = mapPreview,
                 address = onOpenAddressMap,
                 discordProfile = { nativeId -> scope.launch {
                     val identity = p.identities.singleOrNull { it.network == "discord" && it.nativeId == nativeId }
@@ -498,7 +501,6 @@ internal fun ProfileScreen(
             val channelFacts = factsBySection[ProfileSection.Channels].orEmpty()
             val photoFacts = factsBySection[ProfileSection.Photos].orEmpty()
             val placeFacts = factsBySection[ProfileSection.Places].orEmpty()
-            val showMap = graphOn && !IncognitoState.on && details.combinedSourcesVisible
             val hasFinderAccount = LocalAccounts.current.any { it.network.isFinderNetwork() }
             val finderRead = rememberFinderDevices(api, lookupProfileId,
                 enabled = !IncognitoState.on && (showMap && hasFinderAccount || p.identities.any { it.network.isFinderNetwork() }),
@@ -655,7 +657,9 @@ internal fun ProfileScreen(
                                 }
                                 ProfileSection.Map -> ProfileCard(section) {
                                     if (hasMapPoints) {
-                                        ProfileMapPreview(api, mapFocus, mapDevices, mapLive, onOpenFinderMap) { onOpenPersonMap(mapFocus) }
+                                        ProfileMapPreview(api, mapFocus, mapDevices, mapLive, onOpenFinderMap) {
+                                            if (showCombinedMap) onOpenPersonMap(mapFocus) else onOpenMap("")
+                                        }
                                     } else {
                                         Text(when {
                                             profileMap.loading || finderRead.loading || liveRead.loading -> "Loading locations…"

@@ -70,12 +70,7 @@ internal fun DrawScope.drawMapPerson(marker: PlacedMapPerson, at: Offset, face: 
         drawText(text, topLeft = Offset(at.x - text.size.width / 2f, at.y - text.size.height / 2f), alpha = style.alpha)
     }
     if (storyUnseen != null) drawContactStoryRing(at, radius + 1.5f * d, storyUnseen, opacity)
-    if (presence) {
-        val dot = at + Offset(-radius * .72f, radius * .72f)
-        val outer = (face * .14f).coerceIn(3.5f * d, 7f * d)
-        drawCircle(surface.copy(alpha = opacity), outer, dot)
-        drawCircle(OnlineGreen.copy(alpha = opacity), outer - 1.5f * d, dot)
-    }
+    if (presence) drawAvatarPresence(at, face, surface, opacity)
 }
 
 internal fun DrawScope.drawMapAvatarFrame(at: Offset, face: Float, density: Float, accent: Color,

@@ -872,7 +872,9 @@ It also offers the actions the hub, person view and merge screens need:
   of that person's eligible photos. Each place has a stable opaque ID, its evidence, certainty
   tier and actual precision. A place marked `redundant_marker` is omitted from pins, camera fit
   and the contact summary. Specific places carry the evidence of any suppressed ancestors.
-  For a place with photo evidence, `graph.map.place_photos` reads a bounded preview of the exact
+  Photo previews, counts, bounds and photo-derived places require the profile to include the
+  Google Photos account with its Graph source on. For a place with photo evidence,
+  `graph.map.place_photos` uses the same `profile_id` and reads a bounded preview of the exact
   Google Photos city group for the supplied person and opaque place ID. A street point is included
   only while supported by a currently allowed exact address lookup. Exact places also include
   their coarser point. Photo
@@ -882,9 +884,14 @@ It also offers the actions the hub, person view and merge screens need:
   with west greater than east crosses the antimeridian. The focused interactive map uses the
   existing viewport and photo viewer requests for the same person. `graph.map.search_people`
   takes `query` and optional `limit`; it searches known Map people locally by name or linked
-  identity, and includes people with linked geotagged photos and no home. Each result includes
+  identity, and includes people with linked geotagged photos and no home when Google Photos is
+  available in that profile. Each result includes
   an approximate map point. A photo-only result uses one of its stored rounded photo points and
   identifies that origin. These queries do not geocode, contact providers, or download media.
+- Map photo layer: `gphotos.map_cells` and `gphotos.map_photos` take the active `profile_id`,
+  or use Global when omitted. They return empty results if that scope cannot read the Google
+  Photos account or its Graph source is off. An explicit `everything` uses all eligible local
+  photo sources.
 - the graph history pass (see [directory.md](directory.md#history-pass)): `history.status` answers
   the switch, the pause, why the device holds the pass, and each account's state and progress;
   `history.set` takes `enabled` and `paused`.

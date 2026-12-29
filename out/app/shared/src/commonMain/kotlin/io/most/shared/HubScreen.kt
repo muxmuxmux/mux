@@ -519,8 +519,10 @@ internal fun HubScreen(
     val stripSteam = rememberSteamPlaying(api, profileId,
         chrome.loaded && unfilteredStrip && !session.searching && !selection.active &&
             profiles?.loaded != false && accounts.any { it.network == "steam" })
-    val stripOnline = rememberOnlinePeople(api, profileId,
-        chrome.loaded && unfilteredStrip && !session.searching && !selection.active && profiles?.loaded != false)
+    val presence = LocalPersonPresence.current
+    val stripOnline = presence?.online.orEmpty().takeIf {
+        chrome.loaded && unfilteredStrip && !session.searching && !selection.active && profiles?.loaded != false
+    }.orEmpty()
     val showNearby = chrome.loaded && unfilteredStrip && !session.searching && !selection.active && profiles?.loaded != false
     val stripNearby = rememberNearbyEndpoints(api, profileId, showNearby,
         pollLocal = accounts.any { it.network in nearbyEndpointNetworks })
@@ -694,7 +696,7 @@ internal fun HubScreen(
     }
     val graphOn = LocalGraph.current?.state == "on"
     // The Map entry's live dot: people sharing a live location now (views.md "Channel rail").
-    val liveCount = rememberLiveSharingCount(api, enabled = graphOn)
+    val liveCount = presence?.live?.positions?.size ?: 0
     val photoStats = GPhotosState.status.collectAsState().value?.stats
     LaunchedEffect(photos, photoStats?.people) {
         if (photos && photoStats?.people == 0) chrome.pick(null)

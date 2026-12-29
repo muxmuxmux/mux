@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -104,9 +105,13 @@ internal fun stripTiles(
 }
 
 @Composable
-internal fun rememberOnlinePeople(api: Api, profileId: String?, visible: Boolean): List<OnlineContact> {
-    var contacts by remember(api, profileId, visible) { mutableStateOf(emptyList<OnlineContact>()) }
-    LaunchedEffect(api, profileId, visible) {
+internal fun rememberOnlinePeople(api: Api, profileId: String?, visible: Boolean,
+    sharedAccess: androidx.compose.runtime.State<Int>? = null,
+): List<OnlineContact> {
+    val access = sharedAccess ?: rememberMapLocationAccess(api, visible)
+    val revision = access.value
+    var contacts by remember(api, profileId, visible, revision) { mutableStateOf(emptyList<OnlineContact>()) }
+    LaunchedEffect(api, profileId, visible, revision) {
         if (!visible) return@LaunchedEffect
         val refresh = Channel<Unit>(Channel.CONFLATED)
         launch {
@@ -120,7 +125,8 @@ internal fun rememberOnlinePeople(api: Api, profileId: String?, visible: Boolean
         refresh.trySend(Unit)
         for (update in refresh) {
             AppForeground.await() // no core reads while the app is in the background; one refresh on return
-            contacts = try {
+            if (access.value != revision) break
+            val next = try {
                 api.client.request<List<OnlineContact>>("presence.online", buildJsonObject {
                     put("profile_id", profileId ?: EverythingProfileId)
                 })
@@ -128,6 +134,9 @@ internal fun rememberOnlinePeople(api: Api, profileId: String?, visible: Boolean
                 e.rethrowCancellation()
                 emptyList()
             }
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            if (access.value != revision) break
+            contacts = next
         }
     }
     return contacts

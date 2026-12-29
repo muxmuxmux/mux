@@ -962,12 +962,18 @@ context, so the layers merge instead of piling up.
     hairline edge in the surface colour and a subtle shadow;
   - **a likely place** (see [Where people live](#where-people-live)): a dashed ring around the
     face; **a guess**: the face slightly faded inside a wide, soft halo;
-  - **online or live location**: one small green presence dot on the ordinary avatar marker, while
-    the person is online or the marker shows a current live location;
-  - **a story**: the contact’s usual colorful story ring while an active story is visible in the
-    current profile. The ring can appear with the green dot.
+  - **online or live location**: the same small green dot at the lower start of the avatar as in
+    the Hub. It reflects verified online presence or a current, profile-visible live location for
+    the person. An incoming live share or a current linked device observation has an avatar at
+    the reported point, even when the person has no saved place;
+  - **my live location**: after centering on the phone’s current location, the verified My profile
+    person appears at that point as an ordinary avatar with the same green dot. The point is kept
+    in the foreground Map until it expires or access changes. It is never saved as an address or shared;
+  - **a story**: the contact’s usual colorful story ring while a direct personal story is active and
+    visible in the current profile. The ring can appear with the green dot.
 - A shared picture of the Map shows people only, each at their city. It omits photos, live
-  positions, presence dots, story rings and exact homes.
+  positions, presence dots, story rings and exact homes. A camera centered on the phone’s current
+  location uses the ordinary public Map framing for sharing and is unavailable to Mux AI capture.
 
 ### Exact addresses
 

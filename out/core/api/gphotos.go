@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"most/core/sources/gphotos"
+	"most/core/store"
 )
 
 // Google Photos (google-photos.md): parts downloaded in the core with the in-app browser's cookies,
@@ -775,14 +776,39 @@ func (c *Core) handleGPhotos(method string, params json.RawMessage) (result any,
 		list, err := gphotos.PhotoPeople(c.ctx, c.Store, p.Sort)
 		return map[string]any{"people": list}, ok, err
 
-	case "gphotos.map_photos":
+	case "gphotos.map_cells", "gphotos.map_photos":
 		p, err := parse[struct {
-			PersonID int64  `json:"person_id"`
-			Since    int64  `json:"since"`
-			Cell     string `json:"cell"`
+			ProfileID string  `json:"profile_id"`
+			PersonID  int64   `json:"person_id"`
+			Since     int64   `json:"since"`
+			Cell      string  `json:"cell"`
+			Zoom      int     `json:"zoom"`
+			South     float64 `json:"south"`
+			West      float64 `json:"west"`
+			North     float64 `json:"north"`
+			East      float64 `json:"east"`
 		}](params)
 		if err != nil {
 			return nil, ok, err
+		}
+		if p.ProfileID == "" {
+			p.ProfileID = store.GlobalProfile
+		}
+		visible, err := c.mapPhotosVisible(p.ProfileID)
+		if err != nil {
+			return nil, ok, err
+		}
+		if method == "gphotos.map_cells" {
+			if !visible {
+				return map[string]any{"cells": []gphotos.MapCell{}}, ok, nil
+			}
+			// The Photos layer is counted within the viewport on the zoom's grid.
+			cells, err := gphotos.MapCells(c.ctx, c.Store, gphotos.MapQuery{PersonID: p.PersonID, Since: p.Since, Zoom: p.Zoom,
+				South: p.South, West: p.West, North: p.North, East: p.East})
+			return map[string]any{"cells": cells}, ok, err
+		}
+		if !visible {
+			return map[string]any{"photos": []gphotos.PersonPhoto{}, "total": 0}, ok, nil
 		}
 		// One cell's photos, for the sheet a tap on a group of photos opens.
 		if p.Cell != "" {
@@ -791,25 +817,6 @@ func (c *Core) handleGPhotos(method string, params json.RawMessage) (result any,
 		}
 		list, total, err := gphotos.MapPhotos(c.ctx, c.Store, p.PersonID, p.Since, 5000)
 		return map[string]any{"photos": list, "total": total}, ok, err
-
-	case "gphotos.map_cells":
-		// The Photos layer: per-cell counts in the viewport, at the zoom's grid (google-photos.md
-		// "Photos on the Map").
-		p, err := parse[struct {
-			PersonID int64   `json:"person_id"`
-			Since    int64   `json:"since"`
-			Zoom     int     `json:"zoom"`
-			South    float64 `json:"south"`
-			West     float64 `json:"west"`
-			North    float64 `json:"north"`
-			East     float64 `json:"east"`
-		}](params)
-		if err != nil {
-			return nil, ok, err
-		}
-		cells, err := gphotos.MapCells(c.ctx, c.Store, gphotos.MapQuery{PersonID: p.PersonID, Since: p.Since, Zoom: p.Zoom,
-			South: p.South, West: p.West, North: p.North, East: p.East})
-		return map[string]any{"cells": cells}, ok, err
 
 	case "gphotos.faces_needed":
 		// People with a Google Photos name and no picture, with the phone photos to look at. The

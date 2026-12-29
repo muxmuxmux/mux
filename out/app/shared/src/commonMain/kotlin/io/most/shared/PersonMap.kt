@@ -394,9 +394,7 @@ internal fun ProfileMapPreview(api: Api, focus: PersonMapFocus, devices: List<Fi
     val active = LocalScreenActive.current
     val reportTime = finderMapTime(devices, active)
     val markers = remember(devices, reportTime, live) { finderContactMarkers(devices, reportTime) + liveContactMarkers(live) }
-    val profileId = LocalProfiles.current?.active ?: GlobalProfileId
-    val online = rememberOnlinePeople(api, profileId, active && !IncognitoState.on)
-    val onlinePeople = remember(online, focus.personId) { online.filter { it.personId == focus.personId }.mapTo(HashSet()) { it.personId } }
+    val presence = LocalPersonPresence.current?.people.orEmpty().takeIf { active && !IncognitoState.on }.orEmpty()
     val stories = rememberMapStoryRings(active && !IncognitoState.on)
     val observations = remember(devices, live) { devices.mapNotNull { it.savedMapPoint() } + live.map { MapPoint(it.lat, it.lng) } }
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -420,7 +418,7 @@ internal fun ProfileMapPreview(api: Api, focus: PersonMapFocus, devices: List<Fi
                         }
                     },
                     photos = previewCells, interactive = false, cachedTilesOnly = true, placePins = frame.places,
-                    onlinePeople = onlinePeople, stories = stories, onPhotos = { cells ->
+                    presence = presence, stories = stories, onPhotos = { cells ->
                         activePhoto = cells.firstOrNull()?.key?.toIntOrNull()?.let { frame.photos.getOrNull(it) }
                         activePlaceId = null
                         selectedObservation = null
@@ -606,14 +604,23 @@ private fun MapPhotoThumbnail(api: Api, photo: GPhotosPersonPhoto, size: Dp, mod
 
 @Composable
 private fun PlacePhotoEvidence(api: Api, personId: Long, placeId: String) {
-    val photos by produceState(emptyList<GPhotosPersonPhoto>(), api, personId, placeId) {
-        try {
-            value = api.client.request<GPhotosPersonPhotos>("graph.map.place_photos", buildJsonObject {
-                put("person_id", personId)
-                put("place_id", placeId)
-            }).photos.filter { it.uri.isNotBlank() }.distinctBy { it.uri }
-        } catch (e: Exception) {
-            e.rethrowCancellation()
+    val profileId = LocalProfiles.current?.active ?: GlobalProfileId
+    val active = LocalScreenActive.current
+    val access = rememberMapLocationAccess(api, enabled = active)
+    val revision = access.value
+    val photos by key(api, personId, placeId, profileId, active, revision) {
+        produceState(emptyList<GPhotosPersonPhoto>()) {
+            if (!active) return@produceState
+            try {
+                val scoped = api.client.request<GPhotosPersonPhotos>("graph.map.place_photos", buildJsonObject {
+                    put("person_id", personId)
+                    put("place_id", placeId)
+                    put("profile_id", profileId)
+                }).photos.filter { it.uri.isNotBlank() }.distinctBy { it.uri }
+                if (access.value == revision) value = scoped
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+            }
         }
     }
     if (photos.isEmpty()) return

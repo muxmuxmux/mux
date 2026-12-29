@@ -8,6 +8,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -435,6 +436,20 @@ fun App(
     val floatingFootprint = remember { FloatingMuxAIFootprint() }
     val showFloatingMuxAI = floatingMuxAI.enabled || floatingMuxAIState.expanded ||
         floatingMuxAIState.navigationConversation != null || browser.sharing
+    val presenceScreen = when (stack.top.screen) {
+        Screen.Hub, is Screen.HubChannel, is Screen.GraphMap, is Screen.Profile, is Screen.Person,
+        is Screen.Channel -> true
+        else -> false
+    }
+    val presenceProfile = profiles.scopeId ?: EverythingProfileId
+    val presenceEnabled = profiles.loaded && presenceScreen
+    val presenceAccess = rememberMapLocationAccess(api, presenceEnabled, protectSources = true)
+    var finderPresenceRetry by remember(api, presenceProfile) { mutableIntStateOf(0) }
+    val retryFinderPresence: () -> Unit = remember(api, presenceProfile) { { finderPresenceRetry++ } }
+    val presence = rememberScopedPersonPresence(api, presenceProfile, presenceEnabled,
+        locations = graph.state == "on", finderAccounts = accounts.any { it.network.isFinderNetwork() },
+        pollLive = stack.top.screen is Screen.GraphMap || stack.top.screen == Screen.Hub && home.selected == RailView.Map.layoutKey,
+        access = presenceAccess, finderRetry = finderPresenceRetry, retryFinder = retryFinderPresence)
     MostTheme { androidx.compose.runtime.CompositionLocalProvider(
         LocalMessageSpeech provides messageSpeech,
         LocalMuxPageRoute provides pageRoute,
@@ -445,6 +460,7 @@ fun App(
         LocalOpenConversationMatter provides { id -> push(Screen.FollowUpDetail(id)) },
         LocalFloatingMuxAIFootprint provides floatingFootprint,
         LocalAccounts provides accounts, LocalProfiles provides profiles, LocalGraph provides graph,
+        LocalPersonPresence provides presence,
         LocalDiagnosticsSnapshot provides remember(api) { coreDiagnosticsSnapshot(api) },
         LocalCalendarEventEditor provides { form -> push(form) },
         LocalOpenTalkSettings provides { push(Screen.TalkSettings) },
