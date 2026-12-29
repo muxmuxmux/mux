@@ -148,4 +148,27 @@ class GraphReadsOffscreenTest {
             assertEquals(reads.associateWith { 2 }, core.counts(reads))
         }
     }
+
+    @Test
+    fun aStoryChangeDuringAFullGraphReadStillGetsItsOwnRead() = runTest {
+        val core = Core()
+        val api = Api(core)
+        val reads = listOf("graph.status", "graph.story_rings", "graph.decorate")
+        withScene({ rememberGraphState(api) }) { settle ->
+            settle()
+            assertEquals(reads.associateWith { 1 }, core.counts(reads))
+
+            core.answers = CompletableDeferred()
+            assertTrue(core.events.tryEmit(buildJsonObject { put("type", "graph.changed") }))
+            settle()
+            assertEquals(mapOf("graph.status" to 2, "graph.story_rings" to 1, "graph.decorate" to 1), core.counts(reads))
+
+            assertTrue(core.events.tryEmit(buildJsonObject { put("type", "graph.stories.changed") }))
+            settle()
+            assertEquals(mapOf("graph.status" to 2, "graph.story_rings" to 1, "graph.decorate" to 1), core.counts(reads))
+            core.answers.complete(Unit)
+            settle()
+            assertEquals(mapOf("graph.status" to 2, "graph.story_rings" to 3, "graph.decorate" to 2), core.counts(reads))
+        }
+    }
 }

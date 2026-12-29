@@ -69,6 +69,13 @@ func (g *Graph) FocusMapPersonInProfile(ctx context.Context, id int64, profileID
 	if err != nil {
 		return nil, nil, err
 	}
+	if choice != nil && (!in.includesPhotoAccount() || !g.SourceOn(ctx, SourceGPhotos)) {
+		kind, _, _ := strings.Cut(choice.Key, ":")
+		switch kind {
+		case LocPhotoAccepted, LocPhotoHome, LocPhotoArea:
+			choice = nil
+		}
+	}
 	loc := applyChoice(id, combineLocation(id, candidates[id]), choice)
 	return p, focusedMapPlaces(loc, focusCandidates), nil
 }

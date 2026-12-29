@@ -250,19 +250,37 @@ internal fun ContactDetailsPresentation(
     var busy by remember(personId, profileId) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
+    var accessRevision by remember(personId, profileId) { mutableStateOf(0) }
+    var combinedSourcesVisible by remember(personId, profileId) { mutableStateOf(false) }
+    var hasPhotos by remember(personId, profileId) { mutableStateOf(false) }
     suspend fun refresh() {
+        val revision = accessRevision
         try {
-            details = api.contactFields(personId, profileId)
-            error = null
+            val fresh = api.contactFields(personId, profileId)
+            if (revision == accessRevision) {
+                details = fresh
+                combinedSourcesVisible = fresh.combinedSourcesVisible
+                hasPhotos = fresh.hasPhotos
+                error = null
+            }
         } catch (e: Exception) {
             e.rethrowCancellation()
-            error = aboutLoadError(e.message)
+            if (revision == accessRevision) error = aboutLoadError(e.message)
         }
     }
     LaunchedEffect(api, personId, profileId) {
         api.client.refreshOnEvents({ event ->
-            event.type() in setOf("people.changed", "directory.changed", "profile.about.changed", "profiles.changed", "account.changed") ||
-                (event.type() == "contact.details_changed" && event.long("person_id") == personId)
+            when (event.type()) {
+                "profiles.changed", "account.changed", "account.removed" -> {
+                    accessRevision++
+                    combinedSourcesVisible = false
+                    hasPhotos = false
+                    true
+                }
+                "people.changed", "directory.changed", "profile.about.changed" -> true
+                "contact.details_changed" -> event.long("person_id") == personId
+                else -> false
+            }
         }) { refresh() }
     }
     suspend fun openSavedContact(): Boolean {
@@ -273,7 +291,7 @@ internal fun ContactDetailsPresentation(
         savedContact = card to fields
         return true
     }
-    content(ContactDetailsView(details.rows, details.canAddLocal, details.hasPhotos, details.combinedSourcesVisible,
+    content(ContactDetailsView(details.rows, details.canAddLocal, hasPhotos, combinedSourcesVisible,
         error, { editing = true }, ::openSavedContact, { storage = it }))
     savedContact?.let { (card, fields) ->
         AlertDialog(onDismissRequest = { savedContact = null }, title = { Text(card.name.ifBlank { "Saved contact" }) },

@@ -2,6 +2,7 @@ package api
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -18,6 +19,14 @@ type mapFocusResult struct {
 	Archived bool                   `json:"archived,omitempty"`
 	Places   []graph.PersonMapPlace `json:"places"`
 	gphotos.FocusPhotos
+}
+
+func (c *Core) mapPhotosVisible(profileID string) (bool, error) {
+	if c.graph == nil || !c.graph.SourceOn(c.ctx, graph.SourceGPhotos) {
+		return false, nil
+	}
+	accounts, all, err := c.reads.ProfileAccounts(c.ctx, profileID)
+	return all || accounts[gphotos.AccountID], err
 }
 
 func (c *Core) personMapFocus(personID int64, photoLimit int, profileID string) (*mapFocusResult, error) {
@@ -40,6 +49,10 @@ func (c *Core) personMapFocus(personID int64, photoLimit int, profileID string) 
 	if person.Archived {
 		return out, nil
 	}
+	visible, err := c.mapPhotosVisible(profileID)
+	if err != nil || !visible {
+		return out, err
+	}
 	if photoLimit <= 0 {
 		photoLimit = 24
 	}
@@ -52,12 +65,16 @@ func (c *Core) personMapFocus(personID int64, photoLimit int, profileID string) 
 }
 
 // mapPlacePhotos resolves the place again so stale or foreign place IDs cannot return media.
-func (c *Core) mapPlacePhotos(personID int64, placeID string) ([]gphotos.PersonPhoto, error) {
+func (c *Core) mapPlacePhotos(personID int64, placeID, profileID string) ([]gphotos.PersonPhoto, error) {
 	empty := []gphotos.PersonPhoto{}
 	if placeID == "" {
 		return empty, nil
 	}
-	_, places, err := c.graph.FocusMapPerson(c.ctx, personID)
+	visible, err := c.mapPhotosVisible(profileID)
+	if err != nil || !visible {
+		return empty, err
+	}
+	_, places, err := c.graph.FocusMapPersonInProfile(c.ctx, personID, profileID)
 	if err != nil {
 		return nil, err
 	}
@@ -105,15 +122,29 @@ func (c *Core) searchMapPeople(query string, limit int, profileID string) ([]map
 	if err != nil {
 		return nil, err
 	}
-	var needPhoto []int64
-	for id := range eligible {
-		if _, ok := homes[strconv.FormatInt(id, 10)]; !ok {
-			needPhoto = append(needPhoto, id)
-		}
-	}
-	photoPoints, err := gphotos.PeopleMapPhotoPoints(c.ctx, c.Store, needPhoto)
+	var photoPoints map[int64]gphotos.MapPhotoPoint
+	visible, err := c.mapPhotosVisible(profileID)
 	if err != nil {
 		return nil, err
+	}
+	if visible {
+		var needPhoto []int64
+		for id := range eligible {
+			if _, ok := homes[strconv.FormatInt(id, 10)]; !ok {
+				needPhoto = append(needPhoto, id)
+			}
+		}
+		photoPoints, err = gphotos.PeopleMapPhotoPoints(c.ctx, c.Store, needPhoto)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		homes = maps.Clone(homes)
+		for id, home := range homes {
+			if slices.ContainsFunc(home.Why, func(e graph.Evidence) bool { return e.Source == graph.SourceGPhotos }) {
+				delete(homes, id)
+			}
+		}
 	}
 	seen := map[int64]bool{}
 	for _, m := range matches {

@@ -1153,6 +1153,10 @@ The user pins the chats and groups they care about to the top of the hub.
        interleaved the same way as new stories. They sit behind every other tile, nearby ones
        included. Viewing a story moves that person here when the strip next refreshes.
 
+    Person avatars in Hub rows and pins use the same green dot at the lower start as the Map.
+    A verified network reports the contact online, or a current live location is visible to the
+    active profile. A live location adds the dot without adding a new tile to the Online tier.
+
     A person appears once, in the first tier that includes them. A pinned person gets no extra
     tile. Their pin shows their story ring and preview, but the whole pin opens the chat, even when
     they have a story. Their stories stay reachable from their contact profile, which the chat's
@@ -2069,12 +2073,15 @@ that is loading or has no available locations.
    person. The graph's connections and avatar reads stay with the open profile across scrolling
    and collapsing. Changes to contacts, Graph or source access refresh the connections, and
    a changed avatar refreshes its picture.
-2. **Map**: one cached preview for this contact, immediately after Connections. It fits the
-   saved places from visible sources, including individually labelled addresses and Find device
-   observations. Each device keeps its provider, saved time and reported last-seen time. A
-   device's position is separate from the contact's addresses. An active live share shows the
-   contact's avatar with the same small green dot used for online presence. **Open Map** opens
-   the interactive Map focused on the contact.
+2. **Map**: one cached preview for this contact, immediately after Connections while Graph is
+   on and Incognito is off. A restricted profile still shows the section, including its empty
+   state. Combined places and photos require access to their combined sources. Find device
+   observations and active live shares use the visible conversations of the current profile.
+   Each device keeps its provider, saved time and reported last-seen time. A device's position
+   is separate from the contact's addresses. An active live share shows the contact's avatar
+   with the same small green dot used for online presence. **Open Map** opens the interactive
+   Map for the current profile. It focuses on the contact when the combined sources are
+   available. A visible device's **Show on map** opens its exact observation.
 3. **About**: other names, dates, bio, status, language, notes and custom fields. A fact shows its
    type on the left, with its values stacked on the right and source icons at the end of each value.
    Tapping the icons explains the sources. The section keeps review actions and

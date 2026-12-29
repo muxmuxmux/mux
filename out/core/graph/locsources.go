@@ -12,6 +12,7 @@ import (
 	"github.com/nyaruka/phonenumbers"
 
 	"most/core/graph/geo"
+	"most/core/sources/gphotos"
 )
 
 // The location sources (graph.md "Where people live"): each gives candidates for where people live.
@@ -169,6 +170,9 @@ func textCandidates(ctx context.Context, g *Graph, in *LocationInput) ([]Locatio
 
 // photoCandidates: the photo home (accepted or inferred) and the city most seen in.
 func photoCandidates(ctx context.Context, g *Graph, in *LocationInput) ([]LocationCandidate, error) {
+	if !in.includesPhotoAccount() {
+		return nil, nil
+	}
 	var out []LocationCandidate
 	for _, p := range in.Persons {
 		if !p.fromPhotos() {
@@ -230,6 +234,10 @@ func photoCandidates(ctx context.Context, g *Graph, in *LocationInput) ([]Locati
 			Evidence: fmt.Sprintf("Most photos with you are in %s: %s across %s", pl.Name, days, months)})
 	}
 	return out, nil
+}
+
+func (in *LocationInput) includesPhotoAccount() bool {
+	return in.contactAccounts == nil || in.contactAccounts[gphotos.AccountID]
 }
 
 // profileCandidate places a profile's location text.

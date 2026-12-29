@@ -794,13 +794,14 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 
 	case "graph.map.place_photos":
 		p, err := parse[struct {
-			PersonID int64  `json:"person_id"`
-			PlaceID  string `json:"place_id"`
+			PersonID  int64  `json:"person_id"`
+			PlaceID   string `json:"place_id"`
+			ProfileID string `json:"profile_id"`
 		}](params)
 		if err != nil {
 			return nil, ok, err
 		}
-		photos, err := c.mapPlacePhotos(p.PersonID, p.PlaceID)
+		photos, err := c.mapPlacePhotos(p.PersonID, p.PlaceID, p.ProfileID)
 		return map[string]any{"photos": photos}, ok, err
 
 	case "graph.map.person":

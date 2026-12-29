@@ -58,6 +58,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.serialization.SerialName
@@ -223,6 +224,13 @@ class GraphUiState(val api: Api, val profileId: String? = null, private val prof
 
     private var storiesRefreshGeneration = 0L
 
+    /** Membership and links can change without changing the selected profile ID. */
+    internal fun invalidateStories() {
+        storiesRefreshGeneration++
+        storyPeople = emptyList()
+        storiesLive = false
+    }
+
     suspend fun refreshStories() {
         val generation = ++storiesRefreshGeneration
         // Stories are scoped to the active profile; until it is known the snapshot stays.
@@ -251,14 +259,15 @@ class GraphUiState(val api: Api, val profileId: String? = null, private val prof
     /** Today's moments per person, for the hub's lifts and moment lines (graph.md "Moments"). */
     var decorations by mutableStateOf<Map<Long, GraphDecoration>>(emptyMap())
 
-    suspend fun refresh() {
-        val st = try { api.graphStatus() } catch (e: Exception) { e.rethrowCancellation(); return }
+    suspend fun refresh(): Boolean {
+        val st = try { api.graphStatus() } catch (e: Exception) { e.rethrowCancellation(); return false }
         state = st.state
         statusKnown = true
         refreshStories()
         decorations = if (st.state == "on") {
             try { api.graphDecorate().associateBy { it.personId } } catch (e: Exception) { e.rethrowCancellation(); decorations }
         } else emptyMap()
+        return true
     }
 }
 
@@ -274,48 +283,61 @@ fun rememberGraphState(api: Api, profileId: String? = null, profilesLoaded: () -
         snapshotFlow { StripSnapshot.saved }.first { it != null }
         g.seedFromSnapshot()
     }
-    // Stories wait for the active profile; ask as soon as it is known.
     LaunchedEffect(g) {
-        snapshotFlow { profilesLoaded() }.first { it }
-        g.refreshStories()
-    }
-    LaunchedEffect(g) {
-        val stories = Channel<Unit>(Channel.CONFLATED)
+        val wake = Channel<Unit>(Channel.CONFLATED)
+        var graphPending = false
+        var storiesPending = false
+        fun request(graph: Boolean = false) {
+            if (graph) graphPending = true else storiesPending = true
+            wake.trySend(Unit)
+        }
         launch {
-            for (ignored in stories) {
-                AppForeground.await() // no core reads while the app is in the background; one refresh on return
-                stories.tryReceive() // this read also covers a change that arrived during the wait
-                g.refreshStories()
-                delay(500)
+            for (ignored in wake) {
+                AppForeground.await()
+                // A full read includes stories. Take all queued work after the foreground wait,
+                // and let requests received during a read schedule their own follow-up.
+                wake.tryReceive()
+                val readGraph = graphPending
+                val readStories = storiesPending
+                graphPending = false
+                storiesPending = false
+                if (readGraph && g.refresh()) continue
+                if (readStories) {
+                    g.refreshStories()
+                    delay(500)
+                }
             }
         }
-        val changed = Channel<Unit>(Channel.CONFLATED)
         launch {
-            for (ignored in changed) {
-                AppForeground.await() // no core reads while the app is in the background; one refresh on return
-                changed.tryReceive() // this read also covers a change that arrived during the wait
-                g.refresh()
+            var previousMinute: Long? = null
+            var previouslyLoaded = false
+            snapshotFlow { (MinuteClock.now / 60_000) to profilesLoaded() }.collect { (minute, loaded) ->
+                if (previousMinute?.div(15) != minute / 15) request(graph = true)
+                else if (previousMinute != minute || loaded && !previouslyLoaded) request()
+                previousMinute = minute
+                previouslyLoaded = loaded
             }
+        }
+        launch {
+            snapshotFlow { g.storyPeople.asSequence().map { it.preview.expires }.filter { it > 0 }.minOrNull() }
+                .collectLatest { nextExpiry ->
+                    if (nextExpiry == null) return@collectLatest
+                    delay((nextExpiry - nowMillis()).coerceAtLeast(0))
+                    request()
+                }
         }
         api.client.events.collect { evt ->
             when (evt.type()) {
-                "graph.changed" -> changed.trySend(Unit)
-                "graph.stories.changed", "profile.about.changed", "profiles.changed" -> stories.trySend(Unit)
+                "graph.changed" -> request(graph = true)
+                "graph.stories.changed", "profile.about.changed" -> request()
+                "profiles.changed", "account.removed", "discovery.changed", "people.changed" -> {
+                    g.invalidateStories()
+                    request()
+                }
                 "graph.reread_contacts" -> PhoneContactsHook.resync?.invoke()
             }
         }
     }
-    val nextExpiry = g.storyPeople.asSequence().map { it.preview.expires }.filter { it > 0 }.minOrNull()
-    LaunchedEffect(g, nextExpiry) {
-        if (nextExpiry != null) {
-            delay((nextExpiry - nowMillis()).coerceAtLeast(0))
-            AppForeground.await() // no core reads while the app is in the background; one refresh on return
-            g.refreshStories()
-        }
-    }
-    LaunchedEffect(g, MinuteClock.now / 60_000) { g.refreshStories() }
-    // At start too, once the effect above listens for changes.
-    LaunchedEffect(g, MinuteClock.now / 900_000) { g.refresh() }
     return g
 }
 

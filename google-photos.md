@@ -874,7 +874,9 @@ them and crop avatars from them.
 - The [Map](graph.md#map) has a **Photos** icon toggle. It draws photos with an indexed place as
   small thumbnails anchored to their stored coarse location. Photos close together show up to
   three available previews and a count. A photo stack keeps its own marker at places shared
-  with people (see [graph.md](graph.md#layers)). The Map includes photos from all time.
+  with people (see [graph.md](graph.md#layers)). The Map includes photos from all time when its
+  current profile includes Google Photos and the Graph source is on. The All view also reads
+  eligible photos indexed on the phone independently of Takeout.
 - The core counts photos per map cell. It sends only cells in and around the view and supplies up
   to three available previews per cell.
 - Tapping a single photo or a photo stack opens its thumbnails in the Map's nonmodal bottom card.

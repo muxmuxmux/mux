@@ -49,17 +49,17 @@ data class GPhotosMapCell(val key: String = "", val lat: Double = 0.0, val lon: 
 private data class GPhotosMapCells(val cells: List<GPhotosMapCell> = emptyList())
 
 /** The Photos layer's cells for [q]: counted in the core, only the viewport's (google-photos.md "Photos on the Map"). */
-suspend fun Api.gphotosMapCells(q: PhotoCellQuery): List<GPhotosMapCell> =
+suspend fun Api.gphotosMapCells(q: PhotoCellQuery, profileId: String): List<GPhotosMapCell> =
     client.request<GPhotosMapCells>("gphotos.map_cells", buildJsonObject {
-        put("person_id", q.personId); put("since", 0L); put("zoom", q.zoom)
+        put("profile_id", profileId); put("person_id", q.personId); put("since", 0L); put("zoom", q.zoom)
         put("south", q.south); put("west", q.west); put("north", q.north); put("east", q.east)
     }).cells
 
 /** The photos of [cells] (each listed once), newest first: what a tapped group of photos shows. */
-suspend fun Api.gphotosCellPhotos(personId: Long, cells: List<GPhotosMapCell>): List<GPhotosPersonPhoto> =
+suspend fun Api.gphotosCellPhotos(personId: Long, cells: List<GPhotosMapCell>, profileId: String): List<GPhotosPersonPhoto> =
     cells.map { it.key.split('/').take(3).joinToString("/") }.distinct().flatMap { key ->
         client.request<GPhotosPersonPhotos>("gphotos.map_photos", buildJsonObject {
-            put("person_id", personId); put("since", 0L); put("cell", key)
+            put("profile_id", profileId); put("person_id", personId); put("since", 0L); put("cell", key)
         }).photos
     }.distinctBy { it.uri.ifBlank { "t${it.taken}/${it.city}" } }.sortedByDescending { it.taken }
 

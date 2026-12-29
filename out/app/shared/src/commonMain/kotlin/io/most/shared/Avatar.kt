@@ -90,7 +90,7 @@ fun avatarTextSize(size: Float, text: String): Float = if (text.length > 1) size
  */
 @Composable
 fun Avatar(title: String, network: String, avatarUri: String = "", api: Api? = null, size: Int = 44,
-    networks: List<String> = emptyList(), preview: ImageBitmap? = null) {
+    networks: List<String> = emptyList(), preview: ImageBitmap? = null, presence: String? = null) {
     val image by key(api, avatarUri) {
         produceState<ImageBitmap?>(null) {
             value = if (api != null) avatarBitmap(api, avatarUri, size * 3) else null
@@ -111,6 +111,7 @@ fun Avatar(title: String, network: String, avatarUri: String = "", api: Api? = n
             }
         }
         AvatarBadges(if (networks.filter { it.isNotBlank() }.distinct().size > 1) networks else listOf(network), size)
+        presence?.let { AvatarPresence(size, it) }
     }
 }
 
