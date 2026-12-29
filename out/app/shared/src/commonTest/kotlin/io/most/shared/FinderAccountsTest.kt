@@ -2,9 +2,26 @@ package io.most.shared
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlinx.serialization.decodeFromString
 
 class FinderAccountsTest {
+    @Test
+    fun describesADeferredCheckAndItsSavedFailure() {
+        val now = 1_700_000_000_000L
+        val status = MostJson.decodeFromString<FinderRefreshStatus>(
+            """{"next_at":${now + 120_000},"last_success_at":$now,
+                "last_failure":{"stage":"refresh","kind":"rate-limited","status":429}}""",
+        )
+        assertFalse(status.refreshed)
+        assertEquals("Next check in 2 min", status.nextCheckLabel(now))
+        assertEquals("Next check in less than a minute", status.nextCheckLabel(now + 110_000))
+        assertEquals("Ready to check while Mux is open", status.nextCheckLabel(now + 120_000))
+        assertEquals(now, status.lastSuccessAt)
+        assertEquals("The Find service asked Mux to wait after the last check.", status.lastFailure?.label())
+    }
+
     @Test
     fun acceptsOnlyExplicitMapPoints() {
         val point = FinderLocation(45.42, -75.69)

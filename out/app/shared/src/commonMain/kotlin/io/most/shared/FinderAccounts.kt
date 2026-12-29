@@ -81,7 +81,34 @@ internal fun FinderDeviceSummary.relationshipLabel(): String? = when {
 }
 
 @Serializable
-private data class FinderRefreshResult(val refreshed: Boolean = false)
+internal data class FinderRefreshStatus(
+    val nextAt: Long = 0,
+    val refreshed: Boolean = false,
+    val lastSuccessAt: Long = 0,
+    val lastFailure: FinderRefreshFailure? = null,
+) {
+    fun nextCheckLabel(now: Long): String = when {
+        nextAt <= now -> "Ready to check while Mux is open"
+        nextAt - now <= 30_000 -> "Next check in less than a minute"
+        else -> "Next check ${friendlyTime(nextAt, now)}"
+    }
+}
+
+@Serializable
+internal data class FinderRefreshFailure(val kind: String) {
+    fun label(): String = when (kind) {
+        "authentication-required" -> "Last check needs you to sign in again."
+        "rate-limited" -> "The Find service asked Mux to wait after the last check."
+        else -> "Last check could not refresh devices."
+    }
+}
+
+private suspend fun Api.finderRefreshStatus(
+    method: String, accountId: String, profileId: String,
+): FinderRefreshStatus = client.request(method, buildJsonObject {
+    put("account_id", accountId)
+    put("profile_id", profileId)
+})
 
 @Composable
 internal fun rememberOpenFinderDashboard(provider: FinderProvider): () -> String? {
@@ -201,7 +228,9 @@ internal fun FinderAccountDevices(
     val scope = rememberCoroutineScope()
     val foreground by AppForeground.visible.collectAsState()
     val active = foreground && LocalScreenActive.current
-    var devices by remember(account.id, profileId) { mutableStateOf<List<FinderDeviceSummary>?>(null) }
+    val access = rememberMapLocationAccess(api, active)
+    val revision = access.value
+    var devices by remember(account.id, profileId, revision) { mutableStateOf<List<FinderDeviceSummary>?>(null) }
     var edit by remember(account.id, profileId) { mutableStateOf<FinderDeviceSummary?>(null) }
     var remove by remember(account.id, profileId) { mutableStateOf(false) }
     var removing by remember(account.id, profileId) { mutableStateOf(false) }
@@ -211,14 +240,24 @@ internal fun FinderAccountDevices(
     val connected = account.loginId.isNotBlank()
     var refreshing by remember(account.id, profileId) { mutableStateOf(false) }
     var refreshMessage by remember(account.id, profileId) { mutableStateOf<String?>(null) }
+    var refreshStatus by remember(account.id, profileId, revision) { mutableStateOf<FinderRefreshStatus?>(null) }
+    var reloadStatus by remember(account.id, profileId) { mutableStateOf(0) }
 
-    LaunchedEffect(api, account.id, profileId, active, reload) {
+    LaunchedEffect(api, account.id, profileId, active, revision, reload) {
         if (!active) return@LaunchedEffect
         observeAccountReads(api.client.events, eventTypes = AccountListEvents + "finder.devices.changed",
             read = { api.finderAccountDevices(account.id, profileId) }, onValue = {
-                devices = it
-                loadError = null
+                if (access.value == revision) {
+                    devices = it
+                    loadError = null
+                }
             }, onError = { loadError = it.message ?: "Couldn't read devices." })
+    }
+    LaunchedEffect(api, account.id, profileId, active, connected, revision, reloadStatus) {
+        if (!active || !connected) return@LaunchedEffect
+        observeAccountReads(api.client.events, eventTypes = AccountListEvents + "finder.devices.changed",
+            read = { api.finderRefreshStatus("finder.accounts.refresh_status", account.id, profileId) },
+            onValue = { if (access.value == revision) refreshStatus = it }, onError = { refreshStatus = null })
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -236,20 +275,30 @@ internal fun FinderAccountDevices(
                 actionError = null
                 scope.launch {
                     try {
-                        val result = api.client.request<FinderRefreshResult>("finder.accounts.refresh", buildJsonObject {
-                            put("account_id", account.id)
-                            put("profile_id", profileId)
-                        })
-                        refreshMessage = if (result.refreshed) "Devices refreshed."
-                            else "Mux will check again when this account is due."
+                        val result = api.finderRefreshStatus("finder.accounts.refresh", account.id, profileId)
+                        if (access.value == revision) {
+                            refreshStatus = result
+                            if (result.refreshed) refreshMessage = "Devices refreshed."
+                        }
                     } catch (failure: Exception) {
                         failure.rethrowCancellation()
                         actionError = failure.message ?: "Couldn't refresh devices."
-                    } finally { refreshing = false }
+                    } finally {
+                        refreshing = false
+                        reloadStatus++
+                    }
                 }
             }) { Text(if (refreshing) "Checking devices…" else "Check for updates") }
         }
         refreshMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+        if (connected) refreshStatus?.let { status ->
+            val style = MaterialTheme.typography.bodySmall
+            if (account.state != "BAD_CREDENTIALS") Text(status.nextCheckLabel(MinuteClock.now), style = style)
+            if (status.lastSuccessAt > 0) {
+                FriendlyTime(status.lastSuccessAt, style = style, prefix = "Last successful check ")
+            }
+            status.lastFailure?.let { Text(it.label(), style = style) }
+        }
         loadError?.let {
             Text(it, color = MaterialTheme.colorScheme.error)
             TextButton(onClick = { reload++ }) { Text("Try again") }
@@ -269,7 +318,11 @@ internal fun FinderAccountDevices(
                     Text(device.name, style = MaterialTheme.typography.bodyLarge)
                     Text(listOfNotNull(finderReportedStatus(device.status), device.relationshipLabel()).joinToString(" · "),
                         style = MaterialTheme.typography.bodySmall)
-                    if (device.recordedAt > 0) Text("Saved ${shortDate(device.recordedAt)}", style = MaterialTheme.typography.bodySmall)
+                    FinderObservationTimes(device.recordedAt, device.lastSeenAt)
+                    if (connected) {
+                        Text(if (device.location != null) "Location available" else "No location in the saved report",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
                     if (device.conversationId > 0) TextButton(onClick = {
                         AppNavigation.request(NavRequest.Conversation(device.conversationId, device.name))
                     }) { Text("Open device") }

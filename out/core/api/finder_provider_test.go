@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -266,6 +267,145 @@ type finderFixtureSession struct {
 }
 
 func (s *finderFixtureSession) Close() error { s.closed = true; return nil }
+
+type finderRefreshFixture struct {
+	finderFixtureSession
+	read func(context.Context) ([]finder.Device, error)
+}
+
+func (s *finderRefreshFixture) Refresh(ctx context.Context) ([]finder.Device, error) {
+	return s.read(ctx)
+}
+
+func (*finderRefreshFixture) Credentials() ([]byte, error) { return []byte("fixture-session"), nil }
+
+func TestFinderRefreshCancellationReservesOnlyDispatchedRequests(t *testing.T) {
+	for _, dispatched := range []bool{false, true} {
+		name := "before dispatch"
+		if dispatched {
+			name = "after dispatch"
+		}
+		t.Run(name, func(t *testing.T) {
+			c, _ := newBareCore(t)
+			c.github.mu.Lock()
+			c.github.foreground = true
+			c.github.mu.Unlock()
+			id := finder.AccountID(store.AppleFindMyNetwork, "fixture-owner")
+			if err := c.Store.UpsertAccount(c.ctx, &store.Account{
+				ID: id, LoginID: id, Network: store.AppleFindMyNetwork, Kind: store.FinderAccountKind, State: "CONNECTED",
+			}); err != nil {
+				t.Fatal(err)
+			}
+			foreground, cancel := context.WithCancel(c.ctx)
+			defer cancel()
+			connection := c.finderConnection(id)
+			connection.epoch = foreground
+			dueCalls := 0
+			connection.session = &finderRefreshFixture{read: func(ctx context.Context) ([]finder.Device, error) {
+				dueCalls++
+				if !dispatched {
+					cancel()
+					return nil, finder.BeforeRefreshRequest(ctx)
+				}
+				if err := finder.BeforeRefreshRequest(ctx); err != nil {
+					t.Fatal(err)
+				}
+				cancel()
+				return nil, ctx.Err()
+			}}
+			started := c.now()
+			_, err := c.refreshFinder(foreground, id)
+			if !errors.Is(err, context.Canceled) || dueCalls != 1 {
+				t.Fatalf("scheduled check: %d reads, %v", dueCalls, err)
+			}
+			var state finderRefreshState
+			saved, err := c.Store.SourceStateJSON(c.ctx, id, "provider.refresh", &state)
+			if err != nil || saved != dispatched {
+				t.Fatalf("unexpected durable reservation: saved=%t, err=%v", saved, err)
+			}
+			if dispatched {
+				if state.Next < started.Add(finderRefreshInterval).UnixMilli() {
+					t.Fatal("foreground cancellation refunded a dispatched request")
+				}
+				state, err = c.refreshFinder(c.ctx, id)
+				if err != nil || state.Refreshed || dueCalls != 1 {
+					t.Fatalf("reopened app bypassed the reservation: %d reads, %v", dueCalls, err)
+				}
+			}
+		})
+	}
+}
+
+func TestFinderRefreshStatusIsLocalAndProfileScoped(t *testing.T) {
+	c, _ := newBareCore(t)
+	ctx := c.ctx
+	id := finder.AccountID(store.AppleFindMyNetwork, "fixture-owner")
+	account := &store.Account{
+		ID: id, LoginID: id, Network: store.AppleFindMyNetwork, Kind: store.FinderAccountKind, State: "CONNECTED",
+	}
+	if err := c.Store.UpsertAccount(ctx, account); err != nil {
+		t.Fatal(err)
+	}
+	successAt := c.now().UnixMilli()
+	diagnostic := finderRefreshDiagnostic{Stage: "refresh", Kind: "rate-limited", Status: 429}
+	next := c.now().Add(finderRefreshInterval).UnixMilli()
+	if err := c.Store.SetSourceStateJSON(ctx, id, "provider.refresh", finderRefreshState{
+		Next: next, LastSuccessAt: successAt, LastFailure: &diagnostic,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	narrow, err := c.Store.CreateProfile(ctx, "Limited test profile", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func(profile string) (any, error) {
+		params, err := json.Marshal(finderScope{AccountID: id, ProfileID: profile})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c.handleConnectedFinder(ctx, "finder.accounts.refresh_status", params)
+	}
+	if result, err := read(narrow.ID); result != nil || !errors.Is(err, store.ErrFinderDeviceMissing) {
+		t.Fatalf("status revealed a different profile's account: %v", err)
+	}
+	result, err := read("")
+	state, ok := result.(finderRefreshState)
+	if err != nil || !ok || state.Refreshed || state.Next != next || state.LastSuccessAt != successAt ||
+		state.LastFailure == nil || *state.LastFailure != diagnostic {
+		t.Fatalf("could not read the saved schedule while closed: %v", err)
+	}
+	if err := c.Store.SetAccountMember(ctx, narrow.ID, id, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.projectFinderDevices(ctx, account, []finder.Device{
+		{ID: "fixture-private-tablet", Name: "Fixture tablet", Position: &finder.Position{Lat: 40, Lng: -70}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	scope := finderScope{AccountID: id, ProfileID: narrow.ID}
+	devices, err := listFinderDevices(ctx, c.Store, scope)
+	if err != nil || len(devices) != 1 || devices[0].Location == nil {
+		t.Fatalf("missing synthetic visible device location: %v", err)
+	}
+	call(t, c, "profiles.exclude", map[string]any{
+		"profile_id": narrow.ID, "conversation_id": devices[0].ConversationID, "excluded": true,
+	})
+	devices, err = listFinderDevices(ctx, c.Store, scope)
+	if err != nil || len(devices) != 0 {
+		t.Fatalf("excluded conversation exposed a device location: %v", err)
+	}
+	params, err := json.Marshal(scope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var status map[string]json.RawMessage
+	if err := json.Unmarshal(call(t, c, "finder.accounts.refresh_status", json.RawMessage(params)), &status); err != nil {
+		t.Fatal(err)
+	}
+	if len(status) != 3 || status["next_at"] == nil || status["last_success_at"] == nil || status["last_failure"] == nil {
+		t.Fatal("profile-scoped schedule exposed device information or omitted account timing")
+	}
+}
 
 type finderRenewingFixture struct {
 	finderFixtureSession
