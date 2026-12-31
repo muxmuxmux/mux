@@ -20,6 +20,7 @@ func checkAppleFindMyLocateRequest(t *testing.T, r *http.Request, locate bool) {
 		ClientContext struct {
 			ShouldLocate   *bool  `json:"shouldLocate"`
 			SelectedDevice string `json:"selectedDevice"`
+			Family         bool   `json:"fmly"`
 		} `json:"clientContext"`
 		IsUpdatingAllLocations *bool `json:"isUpdatingAllLocations"`
 	}
@@ -27,6 +28,9 @@ func checkAppleFindMyLocateRequest(t *testing.T, r *http.Request, locate bool) {
 		t.Fatal(err)
 	}
 	client := payload.ClientContext
+	if !client.Family {
+		t.Fatal("the exact Find My account must request devices available through Family Sharing")
+	}
 	if locate {
 		if !strings.HasSuffix(r.URL.Path, "/refreshClient") || client.ShouldLocate == nil || !*client.ShouldLocate ||
 			client.SelectedDevice != "all" || payload.IsUpdatingAllLocations == nil || !*payload.IsUpdatingAllLocations {
@@ -42,16 +46,19 @@ func TestAppleFindMyColdCheckLocatesOnce(t *testing.T) {
 	for _, tc := range []struct {
 		name                              string
 		familyWaiting, familyStillWaiting bool
-		locationCapability, emptyContext  bool
+		familyShared, emptyContext        bool
+		locationCapability                string
 	}{
-		{name: "cold roster and one locate", locationCapability: true},
-		{name: "reuse initial family locate", familyWaiting: true, locationCapability: true},
-		{name: "one locate even when family starts loading", familyStillWaiting: true, locationCapability: true},
-		{name: "require provider location capability"},
+		{name: "cold roster and one locate", locationCapability: `,"LOC":true`},
+		{name: "reuse initial family locate", familyWaiting: true, familyShared: true, locationCapability: `,"LOC":true`},
+		{name: "one locate even when family starts loading", familyStillWaiting: true, locationCapability: `,"LOC":true`},
+		{name: "owned point with no location capability flag"},
+		{name: "family point with no location capability flag", familyShared: true},
+		{name: "explicit location disable overrides returned point", locationCapability: `,"LOC":false`},
 		{name: "no locating request without a continuation", emptyContext: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			const roster = `{"content":[{"id":"fixture-tablet","name":"Tablet","features":{"LOC":true},"fmlyShare":false}],"serverContext":%s%s}`
+			const roster = `{"content":[{"id":"fixture-tablet","name":"Tablet","deviceClass":"iPad","features":{"LOC":true},"fmlyShare":%t}],"serverContext":%s%s}`
 			const waiting = `,"userInfo":{"hasMembers":true,"membersInfo":{"member":{"deviceFetchStatus":"LOADING"}}}`
 			auth := icloud.AuthContext{AccountID: "fixture-owner", ClientID: "fixture-client",
 				FindMyServiceURL: "https://fixture-find.icloud.com"}
@@ -73,11 +80,11 @@ func TestAppleFindMyColdCheckLocatesOnce(t *testing.T) {
 				if tc.familyWaiting && calls == 1 || tc.familyStillWaiting && calls == 2 {
 					family = waiting
 				}
-				output := fmt.Sprintf(roster, server, family)
+				output := fmt.Sprintf(roster, tc.familyShared, server, family)
 				if calls == 2 {
-					output = fmt.Sprintf(`{"content":[{"id":"fixture-tablet","name":"Tablet","features":{"LOC":%t},"fmlyShare":false,`+
+					output = fmt.Sprintf(`{"content":[{"id":"fixture-tablet","name":"Tablet","deviceClass":"iPad","features":{"SND":true%s},"fmlyShare":%t,`+
 						`"location":{"latitude":40,"longitude":-70,"timeStamp":1700000000000,"isOld":false,"locationFinished":true}}],"serverContext":%s%s}`,
-						tc.locationCapability, server, family)
+						tc.locationCapability, tc.familyShared, server, family)
 				}
 				return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}},
 					Body: io.NopCloser(strings.NewReader(output))}, nil
@@ -105,13 +112,19 @@ func TestAppleFindMyColdCheckLocatesOnce(t *testing.T) {
 			if err != nil || calls != expectedCalls || len(devices) != 1 || devices[0].ID != "fixture-tablet" {
 				t.Fatalf("cold check: %d requests, %d devices, error %v", calls, len(devices), err)
 			}
-			position := devices[0].Position
-			if tc.locationCapability && !tc.emptyContext {
+			device := devices[0]
+			if device.FamilyShared != tc.familyShared || device.AccountOwned == tc.familyShared || device.DeviceType != "iPad" ||
+				(tc.familyShared && device.CanPlaySound) {
+				t.Fatal("location handling changed the authenticated device relationship, type, or sound capability")
+			}
+			position := device.Position
+			disabled := strings.Contains(tc.locationCapability, "false")
+			if !disabled && !tc.emptyContext {
 				if position == nil || position.Lat != 40 || position.Lng != -70 || devices[0].LastSeen.UnixMilli() != 1700000000000 {
 					t.Fatal("failed to project Apple's location and report time")
 				}
-			} else if position != nil {
-				t.Fatal("projected a location without a qualified provider observation")
+			} else if position != nil || device.LocationDisabled != disabled {
+				t.Fatal("a missing or explicitly disabled provider location was projected incorrectly")
 			}
 		})
 	}

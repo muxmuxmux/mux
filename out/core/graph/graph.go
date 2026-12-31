@@ -251,6 +251,18 @@ func (g *Graph) conn(onOnly bool) (*sql.DB, error) {
 	return g.db, nil
 }
 
+// StoredSchemaVersion reads the actual Graph marker for routine handset update preflight.
+// A paused Graph retains its database; a missing database cannot prove compatibility.
+func (g *Graph) StoredSchemaVersion(ctx context.Context) (int, error) {
+	db, err := g.conn(false)
+	if err != nil {
+		return 0, err
+	}
+	var version int
+	err = db.QueryRowContext(ctx, `SELECT CAST(value AS INTEGER) FROM g_meta WHERE key = 'version'`).Scan(&version)
+	return version, err
+}
+
 func metaGet(ctx context.Context, db *sql.DB, key string) (string, error) {
 	var v string
 	err := db.QueryRowContext(ctx, `SELECT value FROM g_meta WHERE key = ?`, key).Scan(&v)

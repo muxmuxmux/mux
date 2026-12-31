@@ -337,7 +337,7 @@ func TestAppleFindMyPositionCarriesExplicitCurrentEvidence(t *testing.T) {
 			report := position
 			report.IsOld, report.LocationFinished, report.TimeStamp = test.old, test.finished, test.timestamp
 			got := appleDevice(&icloud.FindMyDeviceDescription{
-				Location: nullable.NewNullableWithValue(report),
+				Device: icloud.FindMyDevice{Location: nullable.NewNullableWithValue(report)},
 			})
 			if got.Position == nil || got.Position.Current != test.want {
 				t.Fatalf("position = %+v, want current = %t", got.Position, test.want)
@@ -370,19 +370,31 @@ func TestAppleFindMyOwnershipNeedsExplicitNonFamilyFlag(t *testing.T) {
 
 func TestAppleFindMyConflictingRosterSurvivesSDKDeduplication(t *testing.T) {
 	for _, ordering := range []struct {
-		name  string
-		first bool
+		name     string
+		first    bool
+		disabled bool
 	}{
-		{"owned then shared", false},
-		{"shared then owned", true},
+		{"owned then shared", false, false},
+		{"shared then owned", true, false},
+		{"owned disable then shared point", false, true},
+		{"shared point then owned disable", true, true},
 	} {
 		t.Run(ordering.name, func(t *testing.T) {
-			const row = `{"id":"fixture-laptop","name":"Laptop","fmlyShare":%t,"features":{"SND":true}}`
+			const row = `{"id":"fixture-laptop","name":"Laptop","fmlyShare":%t,"features":{"SND":true}%s}`
 			const result = `{"content":[%s],"serverContext":{"token":"fixture-context"}}`
+			const location = `,"location":{"latitude":40,"longitude":-70,"timeStamp":1700000000000,"isOld":false}`
+			owned := fmt.Sprintf(row, false, "")
+			if ordering.disabled {
+				owned = fmt.Sprintf(row, false, `,"locationEnabled":false`)
+			}
+			first, second := owned, fmt.Sprintf(row, true, location)
+			if ordering.first {
+				first, second = second, first
+			}
 			responses := []string{
-				fmt.Sprintf(result, fmt.Sprintf(row, ordering.first)+","+fmt.Sprintf(row, !ordering.first)),
+				fmt.Sprintf(result, first+","+second),
 				fmt.Sprintf(result, ""),
-				fmt.Sprintf(result, fmt.Sprintf(row, false)),
+				fmt.Sprintf(result, fmt.Sprintf(row, false, "")),
 			}
 			requests := 0
 			sdk, err := icloud.New(icloud.WithHTTPTransport(appleTransport{base: appleFixtureTransport(func(r *http.Request) (*http.Response, error) {
@@ -414,6 +426,13 @@ func TestAppleFindMyConflictingRosterSurvivesSDKDeduplication(t *testing.T) {
 				if err != nil || len(devices) != 1 || !devices[0].Duplicate || devices[0].AccountOwned ||
 					devices[0].FamilyShared || devices[0].CanPlaySound {
 					t.Fatalf("the duplicate SDK row did not keep ownership and sound unverified: %v", err)
+				}
+				if ordering.disabled {
+					if !devices[0].LocationDisabled || devices[0].Position != nil {
+						t.Fatal("explicit disable in a duplicate did not withdraw its point")
+					}
+				} else if p := devices[0].Position; p == nil || p.Lat != 40 || p.Lng != -70 {
+					t.Fatal("the SDK's duplicate fold discarded the exact shared row's location")
 				}
 			}
 			assertAmbiguous(session.Devices())

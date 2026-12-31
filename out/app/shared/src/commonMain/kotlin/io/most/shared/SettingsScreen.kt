@@ -344,7 +344,7 @@ private fun PinSettingsPage(inbox: HubChrome) {
                 }
                 IconButton(onClick = { inbox.changePinPreferences(prefs.moved(category, 1)) },
                     enabled = enabled && i < prefs.categories.lastIndex) {
-                    Icon(Glyphs.ArrowDown, contentDescription = "Move ${category.label} down")
+                    Icon(MenuGlyphs.ArrowDown, contentDescription = "Move ${category.label} down")
                 }
                 Switch(shown, onCheckedChange = { toggle() }, enabled = enabled)
             })

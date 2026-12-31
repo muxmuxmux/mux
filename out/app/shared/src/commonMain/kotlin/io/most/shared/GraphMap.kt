@@ -65,6 +65,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -137,6 +139,7 @@ data class GraphMapPerson(val id: Long = 0, val name: String = "", val avatar: S
     @kotlinx.serialization.Transient val observationLive: Boolean = false,
     @kotlinx.serialization.Transient val liveShare: Boolean = false,
     @kotlinx.serialization.Transient val selfFix: Boolean = false,
+    @kotlinx.serialization.Transient val avatarFallback: ImageVector? = null,
 ) {
     internal val stableKey: String get() = markerId.ifBlank { id.toString() }
     internal val hasLiveLocation: Boolean get() = observationLive || liveShare || selfFix
@@ -439,6 +442,8 @@ internal fun WorldPeopleMap(api: Api, data: GraphMapData, camera: GeoCamera, onC
         val wanted = remember(people) {
             people.asSequence().map { it.person.avatar }.filter { it.isNotBlank() }.distinct().take(MaxFaces).toSet()
         }
+        val fallbackIcons = remember(people) { people.mapNotNull { it.person.avatarFallback }.distinct() }
+        val fallbackPainters = fallbackIcons.associateWith { icon -> key(icon) { rememberVectorPainter(icon) } }
         LaunchedEffect(api, wanted) {
             for (uri in wanted) {
                 if (uri !in faces) faces[uri] = avatarBitmap(api, uri, 96)?.let { roundFace(it, FacePx) }
@@ -540,7 +545,8 @@ internal fun WorldPeopleMap(api: Api, data: GraphMapData, camera: GeoCamera, onC
                             drawMapPerson(marker, position, diameter, faces[marker.person.avatar], initials,
                                 density, measurer, accent, onSurface, surface, placeholder, avatarInk, opacity,
                                 presence = !capturing && marker.person.mapPresenceLabel(presence = presence[marker.person.id]) != null,
-                                storyUnseen = if (capturing) null else stories[marker.person.id])
+                                storyUnseen = if (capturing) null else stories[marker.person.id],
+                                fallback = marker.person.avatarFallback?.let(fallbackPainters::get))
                             val radius = diameter / 2
                             if (onContactPass != null && !visibleContact && position.x in -radius..(size.width + radius) &&
                                 position.y in -radius..(size.height + radius)) visibleContact = true
@@ -1386,7 +1392,7 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
                                 val share = if (p.liveShare) liveByPerson[p.id] else null
                                 selectPerson(p.id, if (share != null) livePersonCard(share, nowMillis())
                                     else if (p.stableKey in loaded?.people.orEmpty()) homeMarkerCard(p, exactShown)
-                                    else MapPersonCard(p.id, p.name, p.avatar, "", MapsTarget()),
+                                    else MapPersonCard(p.id, p.name, observation?.mapContact?.avatar ?: p.avatar, "", MapsTarget()),
                                     ownObservation = p.selfFix || observation?.inMyProfile == true)
                                 if (observation != null && pickFor == 0L) selectDetail(MapCardSelection.Observation(observation.conversationId))
                                 else if (p.placeId.isNotEmpty()) selectDetail(MapCardSelection.Place(p.placeId, requireAddressSource = true))

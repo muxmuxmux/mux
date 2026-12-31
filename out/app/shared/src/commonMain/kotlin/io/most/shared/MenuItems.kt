@@ -226,11 +226,15 @@ object MenuGlyphs {
         }
     }
 
-    /** Move up. */
-    val ArrowUp: ImageVector = glyph("arrow_up") {
+    /** Directional movement and navigation. */
+    val ArrowUp: ImageVector = verticalArrow("arrow_up", tip = 5f, tail = 19f)
+    val ArrowDown: ImageVector = verticalArrow("arrow_down", tip = 19f, tail = 5f)
+
+    private fun verticalArrow(name: String, tip: Float, tail: Float): ImageVector = glyph(name) {
+        val shoulder = if (tip < tail) tip + 6f else tip - 6f
         stroked(2f) {
-            moveTo(12f, 19f); lineTo(12f, 5f)
-            moveTo(6f, 11f); lineTo(12f, 5f); lineTo(18f, 11f)
+            moveTo(12f, tail); lineTo(12f, tip)
+            moveTo(6f, shoulder); lineTo(12f, tip); lineTo(18f, shoulder)
         }
     }
 

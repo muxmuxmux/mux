@@ -17,7 +17,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -86,6 +85,6 @@ internal fun ChatMessageTimeline(
                 content()
             }
         }
-        ChatTimelineJumpButtons(state, rowKeys, opener, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp))
+        ChatTimelineJumpButtons(state, rowKeys, opener, topClearance)
     }
 }

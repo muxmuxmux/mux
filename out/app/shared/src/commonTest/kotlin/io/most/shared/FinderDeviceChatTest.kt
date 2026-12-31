@@ -20,6 +20,20 @@ class FinderDeviceChatTest {
     }
 
     @Test
+    fun repeatedProviderStatusDoesNotHideRealTransitions() {
+        val latest = FinderStatusObservation("unknown", 500, 450)
+        val offline = FinderStatusObservation("offline", 300, 280)
+        val earlierUnknown = FinderStatusObservation("unknown", 100, 75)
+        val device = FinderDeviceSummary(
+            "applefindmy:fixture", "applefindmy", "one", "Tablet", source = "provider",
+            status = latest.status, recordedAt = latest.recordedAt, lastSeenAt = latest.lastSeenAt,
+            history = listOf(FinderStatusObservation("unknown", 400, 390), offline,
+                FinderStatusObservation("offline", 200, 190), earlierUnknown),
+        )
+        assertEquals(listOf(latest, offline, earlierUnknown), device.statusTimeline())
+    }
+
+    @Test
     fun anExactDeviceThreadOpensItsChannel() {
         val google = Thread(
             id = "p/1", kind = "person", personId = 1, title = "Tablet",
@@ -63,11 +77,13 @@ class FinderDeviceChatTest {
         val snapshot = MostJson.decodeFromString<FinderDeviceSummary>(
             """{"provider":"applefindmy","account_id":"applefindmy:1","device_id":"one","name":"Tablet",
                 "person_id":3,"map_contact":{"id":3,"name":"Alice","avatar":"mxc://fixture/avatar"},
+                "device_type":"iPad","avatar":"mxc://fixture/tablet","in_my_profile":true,
                 "conversation_id":7,"location":{"lat":45.4,"lng":-75.7}}""",
         )
         val devices = listOf(
             snapshot,
-            snapshot.copy(conversationId = 8, deviceId = "two", name = "Headphones"),
+            snapshot.copy(conversationId = 8, deviceId = "two", name = "Headphones", avatar = "", deviceType = "AirPods",
+                relationship = "family_shared", inMyProfile = false),
             snapshot.copy(conversationId = 9, deviceId = "three", location = null),
             snapshot.copy(conversationId = 10, deviceId = "four", location = snapshot.location?.copy(lat = 100.0)),
             snapshot.copy(conversationId = 11, deviceId = "five", mapContact = null),
@@ -80,7 +96,16 @@ class FinderDeviceChatTest {
         assertEquals(setOf("Alice", "Bob"), placed.map { it.person.name }.toSet())
         assertEquals(setOf(0L, 7L, 8L), placed.map { it.person.observationId }.toSet())
         assertEquals(3, placed.map { it.slot }.distinct().size)
-        assertEquals(setOf("mxc://fixture/avatar"), placed.filter { it.person.id == 3L }.map { it.person.avatar }.toSet())
+        val ownMarker = placed.single { it.person.observationId == 7L }.person
+        val familyMarker = placed.single { it.person.observationId == 8L }.person
+        assertEquals("mxc://fixture/tablet", ownMarker.avatar)
+        assertEquals("", familyMarker.avatar)
+        assertEquals(3L, familyMarker.id)
+        assertTrue(ownMarker.avatarFallback != null && familyMarker.avatarFallback != null &&
+            ownMarker.avatarFallback != familyMarker.avatarFallback)
+        assertEquals(listOf(7L, 8L), FinderDevicesState(devices).visibleOnMap(mineOnly = false).map { it.conversationId })
+        assertEquals(listOf(7L), FinderDevicesState(devices).visibleOnMap(mineOnly = true).map { it.conversationId })
+        assertEquals("Headphones", devices[1].observationDetail(emptyList())?.target?.label)
     }
 
     @Test

@@ -6,27 +6,55 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
-import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.URLUtil
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.webkit.WebResourceRequest
-import android.widget.LinearLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.ui.platform.ComposeView
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import io.most.shared.GPhotosPart
 import io.most.shared.GPhotosStatus
 import io.most.shared.MostJson
+import io.most.shared.MostTheme
+import io.most.shared.LinkOpenHow
+import io.most.shared.TakeoutStartUrl
+import io.most.shared.rememberLinkPlatform
+import kotlinx.coroutines.launch
 import io.most.shared.PageSnapshot
 import io.most.shared.SetupMove
 import io.most.shared.SetupPhase
 import io.most.shared.SetupTask
 import io.most.shared.planSetup
-import io.most.shared.TakeoutPanelInput
 import io.most.shared.mergePartLinks
 import io.most.shared.takeoutCancelPrompt
 import io.most.shared.takeoutPanel
@@ -41,8 +69,7 @@ import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
 /**
- * The in-app browser for Takeout's download links (google-photos.md "The Takeout browser"): Google's
- * page under a guide panel. The user signs in on Google's own page and confirms the account in the
+ * The provider browser for Takeout setup and download links (google-photos.md "The Takeout browser"). The user signs in on Google's own page and confirms the account in the
  * panel. When Google starts a part's download, the download listener hands the part's URL, name and
  * size, the browser's cookies for it and the user agent to the core, which downloads and reads it
  * as a stream; the web view itself downloads nothing. The next part's link is then loaded. When the
@@ -75,14 +102,23 @@ class TakeoutBrowserActivity : ComponentActivity() {
     private var next = 0
     /** Every part's link read from the export's page, by part index; after Confirm most opens each in turn. */
     private var queue: List<Pair<Int, String>> = emptyList()
-    private var current: Pair<Int, String>? = null
+    private var current by mutableStateOf<Pair<Int, String>?>(null)
     /** The next part is being chosen, after the progress is read. */
-    private var choosing = false
+    private var choosing by mutableStateOf(false)
     /** A download the user started before confirming the account: handed over on Confirm. */
     private var pendingDownload: (() -> Unit)? = null
     /** The number of parts the export's email lists, from the core's status. */
     private var emailParts = 0
     private val state = TakeoutBrowserState()
+    private val setupSignIn = TakeoutSignIn()
+    private val observeSetupSignIn = Runnable { readSetupSignIn() }
+    private val advanceSetup = Runnable { setupStep() }
+    private var signInViewedUrl: String? = null
+    private var setupForegroundEpoch = 0
+    private var resumed = false
+    private val filePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        GooglePhotos.onFilePicked(this, uri)
+    }
     /** The account to sign in as (a new sign-in for the stored session), or "". */
     private var expectedAccount = ""
     /** Setup's automation: the task it is on, clicks tried on it, snapshots waited. */
@@ -106,6 +142,7 @@ class TakeoutBrowserActivity : ComponentActivity() {
     }
 
     @SuppressLint("SetJavaScriptEnabled")
+    @OptIn(ExperimentalLayoutApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -124,44 +161,73 @@ class TakeoutBrowserActivity : ComponentActivity() {
         web.settings.domStorageEnabled = true
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
         web.webViewClient = object : WebViewClient() {
+            override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                if (state.setup) resetSetupSignIn()
+            }
+            override fun onPageCommitVisible(view: WebView, url: String) {
+                if (state.setup && view.url == url) observeSetupPage()
+            }
             override fun onPageFinished(view: WebView, url: String) = onPage(view, url)
+            override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
+                if (state.setup && view.url == url) observeSetupPage()
+            }
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
                 request.isForMainFrame && !browser.allows(request.url.toString())
         }
         web.setDownloadListener { url, userAgent, contentDisposition, mimeType, contentLength -> onDownload(url, userAgent, contentDisposition, mimeType, contentLength) }
 
-        val panel = ComposeView(this).apply {
-            setContent {
-                TakeoutBrowserPanel(state, TakeoutPanelActions(
-                    confirm = ::confirmAccount,
-                    pickAnother = ::pickAnother,
-                    continueInBackground = ::finish,
-                    cancel = ::cancel,
-                    stopAll = ::stopAll,
-                    keepDownloading = ::finish,
-                    doItMyself = ::doItMyself,
-                ))
+        setContent {
+            MostTheme {
+                BoxWithConstraints(Modifier.fillMaxSize()) {
+                    val messages = remember { SnackbarHostState() }
+                    val scope = rememberCoroutineScope()
+                    val linkPlatform = rememberLinkPlatform()
+                    val typing = WindowInsets.isImeVisible || WindowInsets.ime.getBottom(LocalDensity.current) > 0
+                    val paneHeight = (maxHeight * 0.40f).coerceAtMost(220.dp)
+                    val projection = takeoutPanel(state.input)
+                    val offered = canOpenFallback()
+                    Box(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) {
+                        Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
+                            ProviderBrowserHeader("Google Photos exports",
+                                if (state.setup || projection.safeToClose) "Close" else "Cancel",
+                                close = { if (state.setup || projection.safeToClose) finish() else cancel() }) {
+                                ProviderBrowserMore(
+                                    importFileEnabled = offered, openBrowserEnabled = offered,
+                                    onImportFile = {
+                                        if (canOpenFallback()) runCatching { filePicker.launch(GooglePhotos.archiveMimeTypes) }
+                                            .onFailure { scope.launch { messages.showSnackbar("Couldn’t open the Android file picker.") } }
+                                    },
+                                    onOpenBrowser = {
+                                        if (canOpenFallback()) {
+                                            val message = runCatching {
+                                                linkPlatform.open(TakeoutStartUrl, LinkOpenHow.BrowserApp, inAppBrowser = false)
+                                            }.getOrElse { "Couldn’t open Google Takeout in your browser." }
+                                            message?.let { scope.launch { messages.showSnackbar(it) } }
+                                        }
+                                    },
+                                    moreActions = {
+                                        if (!state.setup && projection.cancelInOverflow) {
+                                            DropdownMenuItem(text = { Text("Cancel") },
+                                                onClick = { it(); cancel() })
+                                        }
+                                    },
+                                )
+                            }
+                            ProviderBrowserViewport(web = { web })
+                            ProviderBrowserPane(typing, paneHeight) {
+                                TakeoutBrowserPanel(state, TakeoutPanelActions(
+                                    confirm = ::confirmAccount, pickAnother = ::pickAnother,
+                                    continueInBackground = ::finish, stopAll = ::stopAll,
+                                    keepDownloading = ::finish, doItMyself = ::doItMyself,
+                                    continueSignIn = ::continueSetupSignIn,
+                                ))
+                            }
+                        }
+                        SnackbarHost(messages, Modifier.align(Alignment.BottomCenter).safeDrawingPadding())
+                    }
+                }
             }
         }
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(panel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            addView(web, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        }
-        // Edge to edge: the panel draws under the status bar and pads itself; the sides, a cut-out,
-        // the navigation bar and the keyboard pad the rest, so the password field stays above the
-        // keyboard in any orientation. The keyboard being up collapses the panel to a slim bar.
-        root.setOnApplyWindowInsetsListener { v, insets ->
-            val c = androidx.core.view.WindowInsetsCompat.toWindowInsetsCompat(insets, v)
-            val i = c.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars() or androidx.core.view.WindowInsetsCompat.Type.displayCutout() or
-                androidx.core.view.WindowInsetsCompat.Type.ime())
-            v.setPadding(i.left, 0, i.right, i.bottom)
-            state.topInsetPx = i.top
-            val typing = c.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime())
-            if (typing != state.input.typing) state.update { it.copy(typing = typing) }
-            insets
-        }
-        setContentView(root, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (web.canGoBack()) web.goBack() else cancel()
@@ -176,13 +242,46 @@ class TakeoutBrowserActivity : ComponentActivity() {
         if (!state.setup) main.post(poll)
     }
 
+    override fun onResume() {
+        super.onResume()
+        resumed = true
+        if (state.setup) {
+            if (state.setupInput.phase == SetupPhase.Automating) scheduleSetupStep()
+            else observeSetupPage()
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && resumed && state.setup && ::web.isInitialized && state.setupInput.phase == SetupPhase.SignIn) {
+            signInViewedUrl = null
+            observeSetupPage()
+        }
+    }
+
+    override fun onPause() {
+        resumed = false
+        setupForegroundEpoch++
+        signInViewedUrl = null
+        setupSignIn.stop()
+        main.removeCallbacks(observeSetupSignIn)
+        main.removeCallbacks(advanceSetup)
+        super.onPause()
+    }
+
     override fun onStop() {
         main.removeCallbacks(poll)
         super.onStop()
     }
 
+    private fun canOpenFallback(): Boolean {
+        if (isFinishing || isDestroyed) return false
+        if (state.setup) return state.setupInput.phase != SetupPhase.Automating
+        return !choosing && current?.first?.let { it in state.input.handed } != false
+    }
+
     private fun onPage(view: WebView, url: String) {
-        if (!browser.allows(url)) return
+        if (view.url != url || !browser.allows(url)) return
         val uri = Uri.parse(url)
         val host = uri.host.orEmpty()
         if (url.contains("disallowed_useragent")) {
@@ -191,14 +290,9 @@ class TakeoutBrowserActivity : ComponentActivity() {
         }
         view.evaluateJavascript(
             "(function(){try{return document.body ? document.body.innerText.indexOf('browser or app may not be secure') >= 0 : false;}catch(e){return false;}})()"
-        ) { if (it == "true") state.update { s -> s.copy(refused = true) } }
+        ) { if (it == "true" && view.url == url && !isFinishing && !isDestroyed) state.update { s -> s.copy(refused = true) } }
         if (state.setup) {
-            // Setup: Takeout's page in an account is signed in; the user confirms it once.
-            if (host == "takeout.google.com" && state.setupInput.phase == SetupPhase.SignIn) {
-                state.setupInput = state.setupInput.copy(phase = SetupPhase.Confirm)
-                state.update { it.copy(signedIn = true) }
-                readAccount(view)
-            }
+            observeSetupPage()
             return
         }
         // A password prompt while most is opening the parts: the panel says which part waits for it.
@@ -217,6 +311,63 @@ class TakeoutBrowserActivity : ComponentActivity() {
         // may list its parts in pages: the links are read on every load of it, again a little later,
         // and merged with those read before.
         if (host == "takeout.google.com" && uri.path.orEmpty().contains("/manage")) readPartLinks(view)
+    }
+
+    private fun resetSetupSignIn() {
+        signInViewedUrl = null
+        setupSignIn.stop()
+        main.removeCallbacks(observeSetupSignIn)
+        state.canContinueSignIn = false
+        if (state.setupInput.phase == SetupPhase.Confirm) {
+            state.setupInput = state.setupInput.copy(phase = SetupPhase.SignIn, account = "")
+            state.update { it.copy(signedIn = false, account = "", confirmed = false) }
+        }
+    }
+
+    private fun observeSetupPage() {
+        if (!resumed || isFinishing || isDestroyed || state.setupInput.phase != SetupPhase.SignIn) return
+        val url = web.url ?: return
+        if (url == signInViewedUrl) return
+        signInViewedUrl = url
+        val host = takeoutSetupHost(url)
+        val canObserve = host == "takeout.google.com" && browser.acceptsSetup(url)
+        state.canContinueSignIn = host != null && !canObserve
+        main.removeCallbacks(observeSetupSignIn)
+        setupSignIn.restart()
+        if (canObserve) main.post(observeSetupSignIn)
+    }
+
+    private fun readSetupSignIn() {
+        if (!resumed || isFinishing || isDestroyed || state.setupInput.phase != SetupPhase.SignIn) return
+        val url = web.url?.takeIf(browser::acceptsSetup) ?: return
+        val read = setupSignIn.next(url) ?: return
+        web.evaluateJavascript(takeoutSignInAccountScript) { raw ->
+            if (!resumed || isFinishing || isDestroyed || state.setupInput.phase != SetupPhase.SignIn) return@evaluateJavascript
+            val page = runCatching { MostJson.parseToJsonElement(raw) as? JsonObject }.getOrNull()
+            val result = setupSignIn.complete(read, web.url,
+                (page?.get("url") as? JsonPrimitive)?.content, (page?.get("account") as? JsonPrimitive)?.content)
+                ?: return@evaluateJavascript
+            val label = result.label
+            if (label != null) {
+                setupSignIn.stop()
+                state.canContinueSignIn = false
+                state.update { it.copy(signedIn = true, account = label, refused = false) }
+                state.setupInput = state.setupInput.copy(phase = SetupPhase.Confirm, account = label)
+            } else if (setupSignIn.pending) {
+                main.removeCallbacks(observeSetupSignIn)
+                main.postDelayed(observeSetupSignIn, 750)
+            } else {
+                state.canContinueSignIn = true
+            }
+        }
+    }
+
+    private fun continueSetupSignIn() {
+        if (!resumed || isFinishing || isDestroyed || state.input.refused ||
+            state.setupInput.phase != SetupPhase.SignIn || !state.canContinueSignIn || takeoutSetupHost(web.url) == null) return
+        val target = links.firstOrNull()?.takeIf(browser::acceptsSetup) ?: return
+        resetSetupSignIn()
+        web.loadUrl(target)
     }
 
     private fun readPartLinks(view: WebView) {
@@ -270,7 +421,7 @@ class TakeoutBrowserActivity : ComponentActivity() {
 
     /** Confirm account in Setup: most fills in the page from here. */
     private fun startSetup() {
-        if (emailOf(state.input.account).isBlank()) {
+        if (takeoutAccountEmail(state.input.account) == null) {
             state.setupInput = state.setupInput.copy(phase = SetupPhase.Stuck, current = SetupTask.DeselectAll,
                 stuckReason = "The signed-in account couldn't be verified. Continue manually in Google Takeout.")
             return
@@ -279,26 +430,36 @@ class TakeoutBrowserActivity : ComponentActivity() {
         setupTask = 0
         setupTries = 0
         setupWaits = 0
-        main.post(::setupStep)
+        scheduleSetupStep()
+    }
+
+    private fun scheduleSetupStep(delay: Long = 0L) {
+        main.removeCallbacks(advanceSetup)
+        if (resumed) main.postDelayed(advanceSetup, delay)
     }
 
     /** Do it myself: the automation stops; the panel lists the steps left. */
     private fun doItMyself() {
         val p = state.setupInput.phase
-        if (p == SetupPhase.Confirm || p == SetupPhase.Automating) state.setupInput = state.setupInput.copy(phase = SetupPhase.Manual)
+        if (p == SetupPhase.Automating) {
+            main.removeCallbacks(advanceSetup)
+            state.setupInput = state.setupInput.copy(phase = SetupPhase.Manual)
+        }
     }
 
     /** One look at the page: click the next control, or record the task as done, or stop. */
     private fun setupStep() {
-        if (isFinishing || isDestroyed || state.setupInput.phase != SetupPhase.Automating) return
+        if (!resumed || isFinishing || isDestroyed || state.setupInput.phase != SetupPhase.Automating) return
         val tasks = SetupTask.values()
         val task = tasks[setupTask]
+        val epoch = setupForegroundEpoch
         web.evaluateJavascript(ExportBrowser.snapshotScript(browser)) { raw ->
-            if (state.setupInput.phase != SetupPhase.Automating) return@evaluateJavascript
+            if (!resumed || isFinishing || isDestroyed || epoch != setupForegroundEpoch ||
+                state.setupInput.phase != SetupPhase.Automating) return@evaluateJavascript
             val text = runCatching { (kotlinx.serialization.json.Json.parseToJsonElement(raw) as? JsonPrimitive)?.content }.getOrNull()
             val page = text?.let { runCatching { MostJson.decodeFromString(PageSnapshot.serializer(), it) }.getOrNull() } ?: PageSnapshot()
             val account = emailOf(state.input.account)
-            val valid = browser.acceptsSetup(page.url) && account.isNotBlank() && account.equals(emailOf(page.account), ignoreCase = true)
+            val valid = web.url == page.url && browser.acceptsSetup(page.url) && account.isNotBlank() && account.equals(emailOf(page.account), ignoreCase = true)
             val move = when {
                 !valid -> SetupMove.Stuck(task, "The signed-in Takeout page couldn't be verified")
                 task == SetupTask.Create && setupSubmitted && planSetup(task, page, setupTries) !is SetupMove.Done ->
@@ -317,8 +478,9 @@ class TakeoutBrowserActivity : ComponentActivity() {
                     }
                     if (task == SetupTask.Create) setupSubmitted = true
                     web.evaluateJavascript(ExportBrowser.clickScript(browser, page, control)) click@{ clicked ->
-                        if (state.setupInput.phase != SetupPhase.Automating) return@click
-                        if (clicked == "true") main.postDelayed(::setupStep, 1500)
+                        if (!resumed || isFinishing || isDestroyed || epoch != setupForegroundEpoch ||
+                            state.setupInput.phase != SetupPhase.Automating) return@click
+                        if (clicked == "true") scheduleSetupStep(1500)
                         else state.setupInput = state.setupInput.copy(phase = SetupPhase.Stuck, stuckReason = "The control changed before it could be confirmed")
                     }
                 }
@@ -330,12 +492,12 @@ class TakeoutBrowserActivity : ComponentActivity() {
                     else {
                         setupTask++
                         state.setupInput = state.setupInput.copy(current = tasks[setupTask])
-                        main.postDelayed(::setupStep, 400)
+                        scheduleSetupStep(400)
                     }
                 }
                 is SetupMove.Stuck -> {
                     // The page may still be drawing the step: look again a few times before stopping.
-                    if (++setupWaits < SETUP_PATIENCE) main.postDelayed(::setupStep, 1000)
+                    if (++setupWaits < SETUP_PATIENCE) scheduleSetupStep(1000)
                     else state.setupInput = state.setupInput.copy(phase = SetupPhase.Stuck, current = task, stuckReason = move.reason)
                 }
             }
@@ -411,19 +573,22 @@ class TakeoutBrowserActivity : ComponentActivity() {
 
     /** Confirm account: downloads may be handed over; the parts are opened in turn. */
     private fun confirmAccount() {
-        state.update { it.copy(confirmed = true) }
         if (state.setup) {
+            if (!resumed || state.setupInput.phase != SetupPhase.Confirm || !browser.acceptsSetup(web.url.orEmpty())) return
+            state.update { it.copy(confirmed = true) }
             startSetup()
             return
         }
+        state.update { it.copy(confirmed = true) }
         pendingDownload?.let { pendingDownload = null; it() }
         if (queue.isNotEmpty() && current == null) openNextPart()
     }
 
     /** Pick another: back to Google's account chooser. */
     private fun pickAnother() {
+        if (state.setup) resetSetupSignIn()
         pendingDownload = null
-        state.update { it.copy(signedIn = false, account = "", confirmed = false) }
+        state.update { it.copy(signedIn = false, account = "", confirmed = false, refused = false) }
         if (state.setup) state.setupInput = state.setupInput.copy(phase = SetupPhase.SignIn, account = "")
         expectedAccount = ""
         web.loadUrl(chooser(manage ?: links.getOrElse(next) { links[0] }))

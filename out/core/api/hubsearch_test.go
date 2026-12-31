@@ -365,6 +365,85 @@ func TestHubSearchKeepsOneMergedGroupResult(t *testing.T) {
 	}
 }
 
+func TestHubSearchGroupParticipantsFollowProfileAndRail(t *testing.T) {
+	c, _ := newBareCore(t)
+	alice, _ := netPerson(t, c, "whatsapp", "Álice Stone", "fixture-alice", "hello")
+	netPerson(t, c, "telegram", "Bob Reed", "fixture-bob", "hello")
+	local := groupConversation(t, c, "!local-garden:example.com", "Garden Team")
+	unrelated := groupConversation(t, c, "!only-alice:example.com", "Morning Plans")
+	other, _, err := c.Store.EnsureConversation(c.ctx, "!remote-garden:example.com", "telegram:1", "group")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = c.Store.SetConversationTitle(c.ctx, other, "Garden Circle"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = c.Store.InsertItem(c.ctx, &store.Item{AccountID: "telegram:1", ConversationID: other, Kind: "message",
+		NativeID: "fixture-group-msg", TS: c.now().UnixMilli(), Summary: "hello"}, true); err != nil {
+		t.Fatal(err)
+	}
+	for _, fixture := range []struct {
+		network, native string
+		conversations   []int64
+	}{
+		{"whatsapp", "fixture-alice", []int64{local, unrelated}},
+		{"telegram", "fixture-bob", []int64{other}},
+	} {
+		identity, _, err := c.Store.EnsureIdentity(c.ctx, fixture.network, fixture.native, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, conversation := range fixture.conversations {
+			if err = c.Store.AddConversationIdentity(c.ctx, conversation, identity); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	var merged struct {
+		ConversationID int64 `json:"conversation_id"`
+	}
+	if err = json.Unmarshal(call(t, c, "groups.merge", map[string]any{"conversation_ids": []int64{local, other}}), &merged); err != nil {
+		t.Fatal(err)
+	}
+	assertGroups := func(in map[string]any, want ...int64) {
+		t.Helper()
+		var ids []int64
+		for _, hit := range hubSearch(t, c, in) {
+			if hit.Kind == "chat" && hit.Chat.Kind == "group" {
+				id := hit.Chat.GroupID
+				if id == 0 {
+					id = hit.Chat.ConversationID
+				}
+				ids = append(ids, id)
+			}
+		}
+		if !slices.Equal(ids, want) {
+			t.Fatalf("search %v: group IDs %v, want %v", in, ids, want)
+		}
+	}
+	all := store.EverythingProfile
+	assertGroups(map[string]any{"profile_id": all, "query": "ali bob"}, merged.ConversationID)
+	assertGroups(map[string]any{"profile_id": all, "query": "alice bob", "rail": store.HubFilter{AccountIDs: []string{"telegram:1"}}})
+	assertGroups(map[string]any{"profile_id": all, "query": "alice", "rail": store.HubFilter{Networks: []string{"telegram"}}})
+	assertGroups(map[string]any{"profile_id": all, "query": "bob", "rail": store.HubFilter{AccountIDs: []string{"telegram:1"}}}, merged.ConversationID)
+	assertGroups(map[string]any{"profile_id": all, "query": "alice bob", "types": []string{"photo"}})
+	profile, err := c.Store.CreateProfile(c.ctx, "Fixture profile", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = c.Store.SetAccountMember(c.ctx, profile.ID, "telegram:1", true); err != nil {
+		t.Fatal(err)
+	}
+	assertGroups(map[string]any{"profile_id": profile.ID, "query": "alice bob"})
+	assertGroups(map[string]any{"profile_id": profile.ID, "query": "bob"}, merged.ConversationID)
+	if err = c.Store.MarkPerson(c.ctx, alice, store.MarkHidden); err != nil {
+		t.Fatal(err)
+	}
+	assertGroups(map[string]any{"profile_id": all, "query": "alice"})
+	assertGroups(map[string]any{"profile_id": all, "query": "alice bob"})
+	assertGroups(map[string]any{"profile_id": all, "query": "bob"}, merged.ConversationID)
+}
+
 func TestHubSearchRanksCompactGroupTitles(t *testing.T) {
 	c, _ := newBareCore(t)
 	compact := groupConversation(t, c, "!ridge-alumni:example.com", "Cedar-Ridge 4 Alumni")

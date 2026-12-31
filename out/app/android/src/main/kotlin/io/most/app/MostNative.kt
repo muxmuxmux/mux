@@ -26,6 +26,11 @@ object MostNative {
     external fun nativeCall(request: ByteArray): ByteArray
 
     @JvmStatic
+    private external fun nativeManagedCutover(seed: ByteArray): ByteArray?
+
+    internal fun managedCutover(seed: ByteArray): ByteArray? = nativeManagedCutover(seed)
+
+    @JvmStatic
     private external fun nativeNanoTranslationPrompt(request: ByteArray): ByteArray
 
     fun nanoTranslationPrompt(from: String, to: String, text: String): String {

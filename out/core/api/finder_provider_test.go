@@ -196,26 +196,28 @@ func TestProviderFinderRetainsExactLastPositionAcrossIncompleteRefreshes(t *test
 		return devices[0]
 	}
 
-	device := finder.Device{ID: "fixture-phone", Name: "Fixture mobile", ModelName: "iPhone", LastSeen: start,
-		Status: "unknown", Position: &finder.Position{Lat: 45, Lng: -75, Current: true}}
+	device := finder.Device{ID: "fixture-phone", Name: "Fixture mobile", ModelName: "iPhone", DeviceType: "iPhone", LastSeen: start,
+		Status: "unknown", FamilyShared: true, Position: &finder.Position{Lat: 45, Lng: -75, Current: true}}
 	original := project(device)
 	if original.Location == nil || original.Location.ObservedAt != start.UnixMilli() ||
-		original.Location.ReceivedAt != start.UnixMilli() || original.ModelName != "iPhone" {
+		original.Location.ReceivedAt != start.UnixMilli() || original.ModelName != "iPhone" || original.DeviceType != "iPhone" ||
+		original.Relationship != "family_shared" || original.InMyProfile {
 		t.Fatalf("unexpected initial observation: %+v", original.Location)
 	}
 
 	clock.Advance(15 * time.Minute)
-	device.Status, device.LastSeen, device.Position, device.ModelName = "offline", time.Time{}, nil, ""
+	device.Status, device.LastSeen, device.Position, device.ModelName, device.DeviceType = "offline", time.Time{}, nil, "", ""
 	retained := project(device)
 	if retained.Location == nil || retained.Location.ObservedAt != start.UnixMilli() ||
 		retained.Location.ReceivedAt != start.UnixMilli() || retained.Location.Current || retained.LastSeenAt != 0 ||
-		retained.ModelName != "iPhone" || retained.ConversationID != original.ConversationID {
+		retained.ModelName != "iPhone" || retained.DeviceType != "iPhone" || retained.ConversationID != original.ConversationID {
 		t.Fatalf("an incomplete refresh erased, renewed, or reassigned the position: %+v", retained.Location)
 	}
 
 	device.LastSeen, device.Position = start.Add(-time.Minute), &finder.Position{Lat: 46, Lng: -74}
-	if older := project(device); older.Location == nil || *older.Location != *retained.Location {
-		t.Fatalf("an older position replaced the last reported point: %+v", older.Location)
+	if older := project(device); older.Location == nil || *older.Location != *retained.Location ||
+		older.LastSeenAt != start.Add(-time.Minute).UnixMilli() || len(older.History) != 1 || older.History[0].Status != "unknown" {
+		t.Fatalf("an older point replaced the saved position or an unchanged status grew the timeline: %+v", older)
 	}
 
 	device.Status, device.LastSeen, device.Position = "online", clock.Now(), &finder.Position{Lat: 46, Lng: -74, Current: true}

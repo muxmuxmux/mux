@@ -353,6 +353,69 @@ func (s *Store) PersonNames(ctx context.Context) ([]PersonName, error) {
 	return out, rows.Err()
 }
 
+// GroupParticipantMatch is a candidate from the identity name index and an exact group roster.
+type GroupParticipantMatch struct {
+	ConversationID int64
+	PersonID       int64
+	Name           string
+	Term           int
+}
+
+// GroupParticipantMatches looks up visible conversations through the indexed reverse roster
+// membership. Callers supply the exact active-scope group conversation IDs.
+func (s *Store) GroupParticipantMatches(ctx context.Context, conversationIDs []int64, terms []string) ([]GroupParticipantMatch, error) {
+	if len(conversationIDs) == 0 || len(terms) == 0 {
+		return nil, nil
+	}
+	queries := make([]string, len(terms))
+	for i, term := range terms {
+		queries[i] = s.ftsMatch(term)
+		if queries[i] == "" {
+			return nil, nil
+		}
+	}
+	queryJSON, err := json.Marshal(queries)
+	if err != nil {
+		return nil, err
+	}
+	groupJSON, err := json.Marshal(conversationIDs)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.queryer().QueryContext(ctx, `
+		SELECT ci.conversation_id, COALESCE(p.id, 0), i.display_name, term.key
+		FROM json_each(?) term
+		CROSS JOIN most_identity_fts
+		CROSS JOIN most_conversation_identity ci INDEXED BY most_conversation_identity_identity_idx
+				ON ci.identity_id = most_identity_fts.rowid
+		JOIN most_conversation c ON c.id = ci.conversation_id AND c.kind = 'group'
+		JOIN most_account a ON a.id = c.account_id
+		JOIN most_identity i ON i.id = ci.identity_id AND i.display_name <> ''
+		LEFT JOIN most_person_identity pi ON pi.identity_id = i.id
+		LEFT JOIN most_person p ON p.id = pi.person_id
+		WHERE most_identity_fts MATCH term.value
+			AND ci.conversation_id IN (SELECT value FROM json_each(?))
+			AND COALESCE(p.is_self, 0) = 0 AND LOWER(i.native_id) <> LOWER(TRIM(a.remote_name))
+			AND NOT EXISTS (SELECT 1 FROM most_self_identity self
+				WHERE self.network = i.network AND self.native_id = i.native_id AND self.state = 'mine')
+			AND NOT EXISTS (SELECT 1 FROM most_person_mark mark
+				WHERE mark.network = i.network AND mark.native_id = i.native_id AND mark.mark IN ('hidden', 'blocked'))`,
+		string(queryJSON), string(groupJSON))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var matches []GroupParticipantMatch
+	for rows.Next() {
+		var m GroupParticipantMatch
+		if err = rows.Scan(&m.ConversationID, &m.PersonID, &m.Name, &m.Term); err != nil {
+			return nil, err
+		}
+		matches = append(matches, m)
+	}
+	return matches, rows.Err()
+}
+
 // searchableItemSQL guards both indexed and filter-only searches.
 const searchableItemSQL = `it.relation_type = '' AND NOT EXISTS (SELECT 1 FROM most_item d
 	WHERE d.conversation_id = it.conversation_id AND d.relates_to = it.native_id

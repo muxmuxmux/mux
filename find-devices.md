@@ -4,7 +4,9 @@ An Apple Find My account signs in to Apple and reads the devices Apple makes ava
 account in Find My, including Family Sharing devices. Device details show the
 status and last-seen time the provider reports. The contact’s Map shows the most recent point
 for each visible device, identified by its device name and any model name the provider supplies.
-Tapping that point shows the device, provider, account and position report time. A newer point
+Device pins use the same circle size and indicators as other map pins. They show the exact
+device’s saved picture when available, or an icon based on its reported device type.
+Tapping a pin shows the device, provider, account and position report time. A newer point
 moves that pin without keeping a movement trail.
 A provider position marked current and reported within the past five minutes shows a green
 **Live** indicator. The indicator expires at five minutes even if Mux rereads the same report.
@@ -22,12 +24,15 @@ visible in two accounts keeps an observation in each, with the sharing relations
 The account's device list and device channel label confirmed owned and family-shared observations.
 If Apple lists the same device more than once in one account with conflicting ownership, Mux
 shows it once with ownership unverified. That roster cannot enable Play Sound, group the device
-in My profile, or suggest a contact link for it.
+in My profile, or suggest a contact link for it. Mux can keep the newest valid point returned
+for that exact device in the same account unless a duplicate explicitly disables location.
 Confirmed owned devices with an exact verified match to [My profile](people.md#marking-yourself)
 join it automatically. Devices without that match remain independent, and family-shared observations
 can still be linked manually. Use Remove in My addresses to stop grouping an exact device automatically.
 You can link a device to a contact using Merge from its contact profile. Its channel shows the saved observation
 and up to 20 past status changes without generating messages, unread counts or notifications.
+For connected accounts, a new check or last-seen time updates the current observation without
+adding another status entry.
 The device’s exact channel opens a chat with its recorded observations in the timeline. A Hub row
 for a contact with linked device identities opens the person’s merged chat, from which each exact
 device channel remains available. The bottom action bar
@@ -72,7 +77,9 @@ using the pinned open-source go-icloud SDK. Apple controls sign-in and device ac
 key, legacy two-step verification, or a sign-in with no
 supported method, use [Apple Find My](https://www.icloud.com/find) in your browser to access your devices.
 Find My network items outside the authorized device list are not queried. Apple controls whether a
-shared device's location is included. Mux shows a shared device without a map position when no position is available.
+shared device's location is included. Mux accepts valid coordinates Apple returned for a listed
+device when Apple omits the location capability flag. An explicit location disable still clears
+the saved point. A shared device with no saved point stays visible in the device list.
 Signing in again from an account's settings requires that same Apple Account and preserves its existing profile memberships.
 
 Provider refreshes run while Mux is on screen. Each account gets one refresh attempt per

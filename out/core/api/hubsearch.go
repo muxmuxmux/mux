@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 
 	"most/core/graph"
 	"most/core/people"
@@ -67,8 +68,9 @@ type personHit struct {
 func (h personHit) better(o personHit) bool { return h.match*h.field > o.match*o.field }
 
 type threadTitleHit struct {
-	thread *store.Thread
-	grade  people.NameMatch
+	thread      *store.Thread
+	grade       people.NameMatch
+	participant bool
 }
 
 // The thread list already reflects the selected rail and profile. Aliases
@@ -91,6 +93,58 @@ func matchThreadTitles(threads []*store.Thread, query string) []threadTitleHit {
 	}
 	sort.SliceStable(hits, func(i, j int) bool { return hits[i].grade > hits[j].grade })
 	return hits
+}
+
+// matchGroupParticipants extends Hub title hits with one result per visible group. Term matches
+// can come from different participants of the same canonical group, including its visible sources.
+func (c *Core) matchGroupParticipants(ctx context.Context, threads []*store.Thread, hits []threadTitleHit, query string) ([]threadTitleHit, error) {
+	if len(query) > 512 || strings.ContainsFunc(query, func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsSpace(r) && !strings.ContainsRune("-'’ʼ", r)
+	}) {
+		return hits, nil
+	}
+	terms := strings.Fields(query)
+	if len(terms) == 0 || len(terms) > 64 {
+		return hits, nil
+	}
+	seen := make(map[string]bool, len(hits))
+	for _, hit := range hits {
+		seen[hit.thread.ID] = true
+	}
+	byConversation := map[int64]string{}
+	var conversationIDs []int64
+	for _, thread := range threads {
+		if thread.Kind != "group" || thread.ConversationKind != "group" || thread.Hidden || thread.Blocked || seen[thread.ID] {
+			continue
+		}
+		for _, id := range thread.ConversationIDs {
+			byConversation[id] = thread.ID
+			conversationIDs = append(conversationIDs, id)
+		}
+	}
+	members, err := c.reads.GroupParticipantMatches(ctx, conversationIDs, terms)
+	if err != nil || len(members) == 0 {
+		return hits, err
+	}
+	concealed, err := c.reads.ConcealedPersonIDs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	matched := map[string]uint64{}
+	for _, member := range members {
+		// The index also stores handles. Verify each match against the visible roster name.
+		if !concealed[member.PersonID] &&
+			people.MatchFoldedName(people.Fold(member.Name), terms[member.Term]) >= people.NameWordPrefix {
+			matched[byConversation[member.ConversationID]] |= uint64(1) << member.Term
+		}
+	}
+	all := (uint64(1) << len(terms)) - 1
+	for _, thread := range threads {
+		if matched[thread.ID] == all {
+			hits = append(hits, threadTitleHit{thread: thread, grade: people.NameWordPrefix, participant: true})
+		}
+	}
+	return hits, nil
 }
 
 func (c *Core) hubSearch(ctx context.Context, in hubSearchIn) ([]*RankedResult, error) {
@@ -291,8 +345,12 @@ func (c *Core) hubSearch(ctx context.Context, in hubSearchIn) ([]*RankedResult, 
 			if t.PersonID != nil {
 				ci.tierRank, ci.starred, ci.hasCadence = 0, starred(*t.PersonID), cadence(*t.PersonID)
 			}
+			field := fieldName
+			if hit.participant {
+				field = fieldHandle
+			}
 			rs = append(rs, &ranked{
-				res:  &RankedResult{Kind: "chat", Score: score("chat", nameMatchWeight(hit.grade), fieldName, closeness(ci, in.now), 0), Chat: t},
+				res:  &RankedResult{Kind: "chat", Score: score("chat", nameMatchWeight(hit.grade), field, closeness(ci, in.now), 0), Chat: t},
 				ts:   t.LastActivityTS,
 				name: t.Title,
 			})

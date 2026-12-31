@@ -450,9 +450,10 @@ func (c *Core) projectFinderDevices(ctx context.Context, account *store.Account,
 			seen = source.LastSeen.UnixMilli()
 		}
 		model, _ := finderName(source.ModelName)
+		deviceType, _ := finderName(source.DeviceType)
 		observation := store.FinderObservation{
 			FinderStatus: store.FinderStatus{Status: source.Status, RecordedAt: now.UnixMilli(), LastSeenAt: seen},
-			ModelName:    model, LocationDisabled: source.LocationDisabled,
+			ModelName:    model, DeviceType: deviceType, LocationDisabled: source.LocationDisabled,
 		}
 		switch {
 		case source.FamilyShared:

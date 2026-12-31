@@ -126,9 +126,11 @@ the phone's separate audio library.
 account chooser, continuing to Takeout's start page (`https://takeout.google.com/?pli=1`). Its panel
 is one list of steps:
 
-1. **Sign in to Google**: the user picks the account that holds the photos and signs in on
-   Google's own page.
-2. **Confirm the account**: once Takeout's page has loaded in an account, the step names it and
+1. **Sign in to Google**: the user picks the account that holds the photos and completes any
+   Google verification on Google's own page. The browser checks the Takeout page again when the
+   user returns from a Google prompt. If Google leaves them on the sign-in page, **Continue to
+   Takeout** opens the original destination in the same session. Google can still require sign-in.
+2. **Confirm the account**: once the current Takeout page displays a verifiable account, Mux names it and
    holds **Confirm account** and **Pick another**, with one line on the sign-in: "mux keeps this
    Google sign-in encrypted on the phone so new exports download by themselves. Sign out anytime in
    Settings → Google Photos." This is the only question; there is no choice about keeping the
@@ -144,8 +146,9 @@ is one list of steps:
    automatically. The first export can take hours to days." The browser's session is stored for the
    schedule, and later exports need no setup again.
 
-While mux works the page, the panel says "mux is filling in the export settings for you" and the
-steps tick as they happen. **Do it myself** stops it at any point.
+The shared provider browser shows the Google page above compact Mux guidance. During Setup the
+footer shows the current step and action. **Do it myself** stops automation and shows the remaining
+steps. While Mux fills the settings, it shows which step it is working on.
 
 **How the page is worked.** A script in the browser reads the page as its accessible controls: each
 button, link, checkbox, radio, option and drop-down with its role, its accessible name (its
@@ -282,7 +285,7 @@ arrives.
    starts by itself and this step is not needed at all.
 4. **The in-app browser.** The [Takeout browser](#the-takeout-browser) is a
    full-screen WebView on Google's account chooser, continuing to the export's Manage page (or its
-   first part link), with a guide panel above it. The export belongs to one Google account, and the
+   first part link), with Mux guidance below it. The export belongs to one Google account, and the
    user may be signed in to several, so the user picks it. The user signs in there; Takeout asks
    for the password again before a download, which happens in the same WebView. Google may refuse
    to sign in inside an embedded browser ("This browser or app may not be secure", or a
@@ -321,13 +324,18 @@ arrives.
 
 ### The Takeout browser
 
-The browser is the WebView with a guide panel at its top, edge to edge, in Material 3 colours that
-follow the system's light or dark theme. Turning the phone keeps the page, the panel's state and
-the hand-over. The system bars, a cut-out and the keyboard pad it, so the password field stays above
-the keyboard.
+The Takeout browser uses the same header, WebView area and bottom guidance as the other Android
+provider imports. Turning the phone keeps the page, guidance and hand-over. The guidance steps out
+of the way while the keyboard is open. Sign-in and verification stay on Google's own page. A stale
+load result cannot offer account confirmation. Mux checks the visible Takeout account again after
+returning to the browser and briefly while the page loads. **Continue to Takeout** is for when Google
+does not continue automatically. It opens the original Takeout destination on request and leaves
+Google to decide whether verification is complete. The **More** menu offers **Import a file** for a
+Takeout ZIP or TGZ and **Open in external browser** at the public Takeout page. The external
+browser uses its own sign-in. These alternatives are available while setup or browser hand-over
+is idle.
 
-**The steps.** The panel lists four steps, each done (a tick), active (highlighted, with its
-details), or still to come (dimmed):
+**The steps.** The footer shows the current step and its actions:
 
 1. **Sign in to Google**: active until the export's page has loaded in an account. Its details
    say to pick the account that made the export, and carry the one line on how the sign-in is kept.

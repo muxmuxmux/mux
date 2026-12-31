@@ -5,11 +5,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
@@ -38,7 +41,7 @@ internal fun DrawScope.drawMapAnchor(start: Offset, anchor: Offset, density: Flo
 internal fun DrawScope.drawMapPerson(marker: PlacedMapPerson, at: Offset, face: Float, picture: ImageBitmap?,
     initials: MutableMap<String, TextLayoutResult>, density: Density, measurer: TextMeasurer, accent: Color,
     onSurface: Color, surface: Color, avatarContainer: Color, avatarInk: Color,
-    opacity: Float = 1f, presence: Boolean = false, storyUnseen: Boolean? = null) {
+    opacity: Float = 1f, presence: Boolean = false, storyUnseen: Boolean? = null, fallback: Painter? = null) {
     val d = density.density
     val radius = face / 2f
     val baseStyle = faceStyle(marker.person.tier)
@@ -59,6 +62,12 @@ internal fun DrawScope.drawMapPerson(marker: PlacedMapPerson, at: Offset, face: 
     drawMapAvatarFrame(at, face, d, accent, style, opacity)
     if (picture != null) {
         drawMapMarkerImage(picture, at - Offset(radius, radius), face, style.alpha)
+    } else if (fallback != null) {
+        drawCircle(avatarContainer.copy(alpha = style.alpha), radius, at)
+        val glyph = face * .58f
+        translate(at.x - glyph / 2f, at.y - glyph / 2f) {
+            with(fallback) { draw(Size(glyph, glyph), alpha = style.alpha, colorFilter = ColorFilter.tint(avatarInk)) }
+        }
     } else {
         drawCircle(avatarContainer.copy(alpha = style.alpha), radius, at)
         val letter = avatarLetter(marker.person.name)

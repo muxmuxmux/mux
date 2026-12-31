@@ -382,9 +382,12 @@ through F-Droid; neither has the checker, the install permission or any of its U
   package and current Direct signing certificate can check for and download a newer public
   GitHub release. **Install GitHub release** in Settings → About is an explicit switch to
   the public build and requires Android's confirmation. This switch never happens automatically.
-  The update preserves app data. The public build disables ADB access to Mux's private files,
-  which current managed ADB preflight and snapshot tools need. Other developer builds leave
-  the public checker off.
+  The update preserves app data. Android keeps `run-as` file access and protected snapshots
+  limited to debuggable builds. Other developer builds leave the public checker off.
+- **Managed updates over ADB.** The public Direct edition can be enrolled with a trusted
+  update computer in Settings → About. This is off by default and the owner can remove the
+  computer to prevent new grants. GitHub updates continue. Mux reports only the readiness
+  for an exact authenticated routine update. See [routine handset upgrades](android-release.md#managed-updates-from-the-public-build).
 - **When it checks.** When the app starts, and then at most every 6 hours, on the foreground
   service's shared 15-minute periodic tick; it adds no alarm or wake of its own. **Automatically
   check for updates** (Settings → About, on by default, a local setting) turns the automatic checks

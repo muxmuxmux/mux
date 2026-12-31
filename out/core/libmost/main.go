@@ -169,6 +169,28 @@ func most_set_archive_cookies_callback(fn C.most_archive_cookies_cb) {
 	mu.Unlock()
 }
 
+// most_managed_cutover is the native-only Android readiness read. It does not dispatch an RPC.
+//
+//export most_managed_cutover
+func most_managed_cutover(raw *C.char, length C.int) *C.char {
+	if runtime.GOOS != "android" || raw == nil || length != 32 {
+		return nil
+	}
+	mu.Lock()
+	c := core
+	mu.Unlock()
+	if c == nil {
+		return nil
+	}
+	key := C.GoBytes(unsafe.Pointer(raw), length)
+	defer clear(key)
+	data, err := c.AndroidManagedCutoverSnapshot(key)
+	if err != nil {
+		return nil
+	}
+	return C.CString(string(data))
+}
+
 // most_set_analyzer_host_callback is private to the native host. The callback queues work
 // and returns promptly; its argument is valid only for that call. The callback is never
 // exposed through most_call or the UI event callback.

@@ -42,6 +42,40 @@ If schema or SQLite compatibility cannot be established, keep the verified packa
 staged and report the specific difference. A transition that needs a protected
 cutover requires authorization for its snapshot before that cutover can proceed.
 
+### Managed updates from the public build
+
+A public Direct build can report the checks for a routine managed update only after its
+owner enrolls their update computer in Settings → About → Managed updates over ADB. The
+app stores one revocable computer public key on that handset. GitHub updates continue
+by default. Enrollment is off until the owner explicitly enables it. Another handset
+can use GitHub updates without enrollment, managed ADB, or release backups.
+
+To start from an older developer or public build without this proof, qualify a strictly
+newer proof-capable public build on a disposable device. The owner can then install it
+through the existing GitHub flow and enroll the computer on the new build. The developer
+to public switch remains explicit. A managed developer-to-public transition requires its
+separately verified developer procedure and postflight support. An equal version code
+is never eligible. Once on an enrolled and tested public build, the owner can use either route.
+
+The operator uses the existing authenticated ADB route. It verifies exact installed and
+candidate APKs, advancing version codes, approved signer, offline Store and Graph schemas
+and bridge and SQLite dependency compatibility, restorable APK custody, calls, active
+export activities and jobs, roles, and Package Manager sessions. The app performs its
+live schema, unsettled outbound, archive, backup, and identity checks locally. It reports
+only bounded aggregate results after authenticating a fresh, single-use request from the
+enrolled computer. Device and account data, log text, and identifier hashes stay in the app.
+
+Prepare the candidate in a verified owned Package Manager session and record the usual
+restart notice. Obtain a short-lived grant immediately before commit. App and operator
+serialize this step with GitHub self-installation. The app keeps a temporary local
+baseline for exactly that replacement to check the same configured and previously
+connected bridge and mail identities after the new process starts. A missing, stale,
+busy, incompatible or unreadable proof holds the managed route. The app does not offer
+a snapshot or a migration override. Keep the existing developer and protected procedures
+for the builds and operations they cover. Qualify public-build checks against the signed
+non-debuggable package and Android target before enabling the route in the release operator.
+[Protocol and operator contract](out/scripts/release-handset/managed-cutover-protocol.md).
+
 ## Protected handset upgrades
 
 Foreground use does not defer a coordinated install. Preserve existing checks for active
@@ -162,10 +196,10 @@ installs signed with it upgrade in place. The lineage grants installed-data acce
 Public downloads and their update feed carry only the non-debuggable release variant. A
 debuggable Direct build signed by the approved current certificate may read that feed. Installing
 a newer public GitHub package from the app requires an explicit tap and Android confirmation.
-Android retains app data on compatible replacements. The existing managed ADB preflight and
-protected snapshots read private app state through `run-as`, which Android allows only for
-debuggable builds. Those managed procedures need a debuggable installed base or a separately
-verified preflight for the public build.
+Android retains app data on compatible replacements. Protected snapshots and the developer
+preflight read private app state through `run-as`, which Android allows only for debuggable
+builds. Public builds require the app-owned routine proof described above for a managed
+update. Keep the explicit developer-to-public switch and the debuggable protected route.
 
 ## Version codes
 

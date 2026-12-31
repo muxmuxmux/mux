@@ -1,7 +1,7 @@
 package io.most.shared
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListLayoutInfo
@@ -12,7 +12,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /** Indices grow toward older messages because the list uses reverse layout. */
@@ -27,25 +29,26 @@ internal fun LazyListLayoutInfo.unreadDividerAboveViewport(dividerIndex: Int): B
 }
 
 @Composable
-internal fun ChatTimelineJumpButtons(
-    state: LazyListState, rowKeys: RowKeys, opener: UnreadOpener, modifier: Modifier = Modifier,
+internal fun BoxScope.ChatTimelineJumpButtons(
+    state: LazyListState, rowKeys: RowKeys, opener: UnreadOpener, topClearance: Dp,
 ) {
     val unreadAbove by remember(state, rowKeys, opener) {
         derivedStateOf {
             opener.mark != null && state.layoutInfo.unreadDividerAboveViewport(rowKeys.indexOf(UnreadDividerRowKey))
         }
     }
-    if (!LocalScreenActive.current || !unreadAbove && !state.canScrollBackward) return
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (unreadAbove) {
-            SmallFloatingActionButton(onClick = { opener.jumpToDivider(state, rowKeys) }) {
-                Icon(MenuGlyphs.ArrowUp, "Jump to new messages", Modifier.size(20.dp))
-            }
+    if (!LocalScreenActive.current) return
+    val inset = 12.dp
+    if (unreadAbove) {
+        SmallFloatingActionButton(onClick = { opener.jumpToDivider(state, rowKeys) },
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = topClearance + inset)) {
+            Icon(MenuGlyphs.ArrowUp, "Jump to new messages", Modifier.size(20.dp))
         }
-        if (state.canScrollBackward) {
-            SmallFloatingActionButton(onClick = { opener.jumpToLatest(state) }) {
-                Icon(Glyphs.ArrowDown, "Jump to latest message", Modifier.size(20.dp))
-            }
+    }
+    if (state.canScrollBackward) {
+        SmallFloatingActionButton(onClick = { opener.jumpToLatest(state) },
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = inset)) {
+            Icon(MenuGlyphs.ArrowDown, "Jump to latest message", Modifier.size(20.dp))
         }
     }
 }

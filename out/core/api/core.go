@@ -188,12 +188,14 @@ type Core struct {
 	// Unreadable privacy settings must never authorize an automatic story receipt.
 	storyPrivacyUnknown bool
 	// tgHashInSecrets is set once the Telegram api_hash is kept in the secret store.
-	tgHashInSecrets bool
-	bridges         map[string]*bridgeHandle
-	logins          map[string]*loginSession
-	dir             dirRuntime
-	ready           bool
-	startWG         sync.WaitGroup
+	tgHashInSecrets         bool
+	bridges                 map[string]*bridgeHandle
+	logins                  map[string]*loginSession
+	dir                     dirRuntime
+	ready                   bool
+	managedCutoverRecovery  atomic.Uint32
+	managedCutoverSendFault atomic.Bool
+	startWG                 sync.WaitGroup
 
 	emit atomic.Pointer[func([]byte)]
 	// receiptHook, when set (tests), sees every read receipt the core is about to send.
@@ -758,6 +760,7 @@ func (c *Core) startAll() {
 	}
 	c.mu.Unlock()
 	if changed, err := c.Store.RecoverInterruptedChatSends(c.ctx, c.startedAt); err != nil {
+		c.managedCutoverSendFault.Store(true)
 		c.log.Err(err).Msg("Could not recover interrupted chat sends")
 	} else {
 		for _, item := range changed {
@@ -775,6 +778,7 @@ func (c *Core) startAll() {
 		c.log.Info().Int("items", n).Msg("Refreshed WhatsApp placeholders")
 	}
 	if changed, err := c.Store.RecoverInterruptedEmailSends(c.ctx, c.startedAt.UnixMilli()); err != nil {
+		c.managedCutoverSendFault.Store(true)
 		c.log.Err(err).Msg("Could not recover interrupted email sends")
 	} else {
 		for _, item := range changed {
