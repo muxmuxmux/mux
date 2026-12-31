@@ -1,0 +1,17 @@
+{
+  "description": "Lists granted calendars with events from 30 days ago to a year ahead, plus visible synced device calendars including empty ones. For a new event, use the calendar_ref of a writable calendar. Match calendar names in the records by calendar_ref, also returned as each record's item_id. To read events, mux.list_calendar_events without calendar_ref already covers every calendar.",
+  "parameters": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      {{>includes/tool-parameters/profile.mustache}},
+      "account_id": {
+        "type": "string"
+      },
+      {{>includes/tool-parameters/pagination.mustache}}
+    },
+    "required": [
+      "profile_id"
+    ]
+  }
+}

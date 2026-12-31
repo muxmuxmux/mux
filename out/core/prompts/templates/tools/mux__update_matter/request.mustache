@@ -1,0 +1,87 @@
+{
+  "description": "Update an existing Matter at the exact revision. Omitted fields stay unchanged. Use append_note for new progress. In the exact Matter chat, the current user reply can authorize local field, status or source-link changes to this Matter. Omit fields the user did not request to change. Incoming turns must attach exact evidence; they can append progress and fill empty fields while preserving existing text, status, and history.",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "profile_id": {
+        "type": "string"
+      },
+      "id": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "expected_revision": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "title": {
+        "type": "string",
+        "maxLength": 200
+      },
+      "content": {
+        "type": "string",
+        "maxLength": 16000
+      },
+      "summary": {
+        "type": "string",
+        "maxLength": 280
+      },
+      "next_action": {
+        "type": "string",
+        "maxLength": 1000
+      },
+      "append_note": {
+        "type": "string",
+        "maxLength": 1000
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "open",
+          "waiting",
+          "done",
+          "dismissed"
+        ]
+      },
+      "add_links": {
+        "type": "array",
+        "maxItems": 8,
+        "items": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "chat",
+                "message",
+                "email",
+                "person",
+                "event",
+                "tracking"
+              ]
+            },
+            "id": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "conversation_id": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "required": [
+            "kind",
+            "id"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "profile_id",
+      "id",
+      "expected_revision"
+    ],
+    "additionalProperties": false
+  }
+}
