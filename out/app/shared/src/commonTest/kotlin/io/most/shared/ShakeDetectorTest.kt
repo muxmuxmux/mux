@@ -1,6 +1,7 @@
 package io.most.shared
 
 import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -42,6 +43,39 @@ class ShakeDetectorTest {
     fun aDeliberateShakeCounts() {
         val t = Trace().hold(1000, upright).hold(1000, upright, extra = sine(3.2f, 5.0))
         assertEquals(1, shakes(t))
+    }
+
+    @Test
+    fun aDiagonalShakeCountsAtNormalSensitivity() {
+        val t = Trace().hold(1000, upright).hold(1000, upright) { ms ->
+            val force = 3.4f * g * sin(2 * PI * 5 * ms / 1000.0)
+            floatArrayOf((force * cos(PI / 4)).toFloat(), 0f, (force * sin(PI / 4)).toFloat())
+        }
+        assertEquals(1, shakes(t))
+    }
+
+    @Test
+    fun aSmallChangeInDiagonalDirectionKeepsTheReversals() {
+        val t = Trace().hold(1000, upright).hold(1000, upright) { ms ->
+            val tilt = if (ms / 100 % 2 == 0L) 0.16 else -0.16
+            val angle = PI / 4 + tilt
+            val force = 3.4f * g * sin(2 * PI * 5 * ms / 1000.0)
+            floatArrayOf((force * cos(angle)).toFloat(), 0f, (force * sin(angle)).toFloat())
+        }
+        assertEquals(1, shakes(t))
+    }
+
+    @Test
+    fun strongOffAxisBurstsCannotCountAsReversals() {
+        val t = Trace().hold(1000, upright).hold(1000, upright) { ms ->
+            when (ms % 200) {
+                0L, 20L -> floatArrayOf(3.5f * g, 0f, 0f)
+                100L, 120L -> floatArrayOf(-3.5f * g, 0f, 6f * g)
+                else -> FloatArray(3)
+            }
+        }
+        assertEquals(0, shakes(t))
+        assertEquals(0, shakes(t, ShakeSensitivity.High))
     }
 
     @Test

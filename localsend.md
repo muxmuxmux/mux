@@ -40,6 +40,9 @@ until the user turns it on in Accounts.
 - Every incoming transfer waits in the exact device's chat. Its offer lists each file's name
   and size (or the text, for a text message) with **Accept** and **Decline**. An Android LocalSend
   notification opens that chat. The notification contains no transfer preview or consent action.
+  When the device belongs to a contact, the merged contact chat also shows its waiting offer
+  for the current profile and channel filters. Accept and Decline apply to that exact device
+  even when the composer is set to another network.
 - Nothing is accepted without the user's tap. `mux` has no auto-accept.
 - **Accept** receives every file into the app's own storage (the blob store, see
   [data-model.md](data-model.md)) and adds it to the device's thread when it is complete. A file whose

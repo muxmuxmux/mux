@@ -670,6 +670,16 @@ fun PersonScreen(
                 shownChannels.filter { initialAccountIds.isEmpty() || it.accountId in initialAccountIds }.map { it.id },
                 pendingSends.snackbar,
             )
+            if (active && composerReady && !typed) {
+                for (channel in shownChannels) {
+                    if (channel.network != "localsend" || channel.kind != "dm" || channel.archiveReadOnly ||
+                        (initialAccountIds.isNotEmpty() && channel.accountId !in initialAccountIds)) continue
+                    key(channel.id) {
+                        val state = rememberLocalSendChatState(api, channel.id, profileId, active)
+                        LocalSendChatControls(api, channel.id, profileId, state, onError = { error = it })
+                    }
+                }
+            }
             if (active && openingHistory) ChatHistoryProgress()
             // What a call row's tap and menu open (views.md "Bubbles"): the person's call options and
             // chats' Open in app links; Message points the composer at the call's chat.
