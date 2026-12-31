@@ -767,6 +767,10 @@ func (c *Core) startAll() {
 			c.publish(map[string]any{"type": "item.changed", "conversation_id": item.ConversationID, "native_id": item.NativeID})
 		}
 	}
+	if err := c.Store.RecoverInterruptedSteamPersonMultiSends(c.ctx); err != nil {
+		c.managedCutoverSendFault.Store(true)
+		c.log.Err(err).Msg("Could not recover interrupted Steam multi-sends")
+	}
 	build := mappingBuild()
 	// A bridge can replace an undecryptable WhatsApp message only after its row is marked pending.
 	if n, err := c.Store.RefreshPlaceholders(c.ctx, build, func(evtType string, payload []byte) (string, string, bool) {

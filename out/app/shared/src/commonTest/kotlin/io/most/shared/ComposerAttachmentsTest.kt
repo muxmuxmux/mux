@@ -1,15 +1,43 @@
 package io.most.shared
 
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class ComposerAttachmentsTest {
     private val route = ComposerAttachmentRoute(17, "fixture:one", "fixture")
     private val first = PickedFile("/fixture/first.jpg", "image/jpeg", "first.jpg", 18, 24)
     private val second = PickedFile("/fixture/second.pdf", "application/pdf", "second.pdf")
+
+    @Test
+    fun acceptedCameraPhotoCanReturnToTheRecreatedExactDraft() {
+        val capture = ComposerCameraCapture(route, "fixture-profile", "fixture-scope", first)
+        val serializer = ComposerCameraCapture.serializer()
+        val restored = Json.decodeFromString(serializer, Json.encodeToString(serializer, capture))
+        val liveDraft = ComposerAttachments(route)
+        val recreated = ComposerAttachments(route)
+        assertEquals(first, restored.photo)
+        assertSame(recreated, restored.draftFor(recreated, null, "fixture-profile", "fixture-scope"))
+        assertSame(liveDraft, restored.draftFor(liveDraft, liveDraft, "fixture-profile", "fixture-scope"))
+        assertNull(restored.draftFor(recreated, liveDraft, "fixture-profile", "fixture-scope"))
+    }
+
+    @Test
+    fun restoredCameraPhotoCannotMoveToAnotherRouteOrProfile() {
+        val capture = ComposerCameraCapture(route, "fixture-profile", "fixture-scope", first)
+        for (changed in listOf(route.copy(chat = 55), route.copy(account = "fixture:two"), route.copy(network = "other"))) {
+            assertNull(capture.draftFor(ComposerAttachments(changed), null, "fixture-profile", "fixture-scope"))
+        }
+        val draft = ComposerAttachments(route)
+        assertNull(capture.draftFor(draft, null, "other-profile", "fixture-scope"))
+        assertNull(capture.draftFor(draft, null, "fixture-profile", "other-scope"))
+        assertNull(capture.draftFor(null, null, "fixture-profile", "fixture-scope"))
+    }
 
     @Test
     fun pickingAndRemovingNeverSubmitsAndOneSendUsesTheExistingTextAndReply() = runTest {

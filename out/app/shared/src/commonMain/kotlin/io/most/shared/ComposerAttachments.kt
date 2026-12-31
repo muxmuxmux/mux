@@ -28,6 +28,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.serialization.Serializable
 
 internal data class ComposerAttachment(
     val id: Long,
@@ -109,9 +110,25 @@ internal class ComposerAttachmentOwner {
 internal val LocalComposerAttachments = compositionLocalOf<ComposerAttachments?> { null }
 
 // Numbered items are keyed by the exact destination, even when the selected target has no chat yet.
+@Serializable
 internal data class ComposerAttachmentRoute(
     val chat: Long?, val account: String, val network: String, val identity: Long = 0, val address: String = "",
 )
+
+/** A camera result can outlive the original Android composition. Keep its exact draft destination. */
+@Serializable
+internal data class ComposerCameraCapture(
+    val route: ComposerAttachmentRoute,
+    val activeProfile: String,
+    val scopeId: String?,
+    val photo: PickedFile? = null,
+) {
+    fun draftFor(
+        current: ComposerAttachments?, original: ComposerAttachments?, active: String, scope: String?,
+    ): ComposerAttachments? = current?.takeIf {
+        it.route == route && activeProfile == active && scopeId == scope && (original == null || original === it)
+    }
+}
 
 internal fun ReplyTarget?.attachmentRouteKey(): ComposerAttachmentRoute? = when (this) {
     is ReplyTarget.Existing -> ComposerAttachmentRoute(channel.id, channel.accountId, channel.network)

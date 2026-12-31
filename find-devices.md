@@ -44,13 +44,26 @@ For connected accounts, a new check or last-seen time updates the current observ
 adding another status entry.
 The device’s exact channel opens a chat with its recorded observations in the timeline. A Hub row
 for a contact with linked device identities opens the person’s merged chat, from which each exact
-device channel remains available. The bottom action bar
+device channel remains available. The merged timeline shows the saved status and status changes from the linked devices visible in the current profile
+and chat filters. These rows identify the device and provider, show when the observation was
+recorded, and open the exact device channel. They do not change the thread’s read position or
+unread count, activity order, or list of text destinations. The bottom action bar
 shows Play Sound, Show on map and the paired device action when available. When a linked action
 is unavailable, the chat shows the reason. The **Device chat actions** menu opens the provider,
 contact profile, account and paired shortcut setup. **Open Mux chat** opens the exact paired
 conversation for sending messages. A Find My device chat has no text composer.
 Previous positions are not kept. Linking a device leaves existing
 chat routes and their permissions intact.
+
+## Find My in a merged chat
+
+**Find My devices** appears above the merged chat timeline when the active profile and chat
+filters include linked Apple devices. Open it to choose a device by its name, picture or type,
+and account. **Open device chat** opens that exact device’s status history and any linked Mux or
+KDE Connect shortcut. A device with a saved position offers **Show on map** for that exact point.
+**Play Sound** checks the selected device’s current Apple capability before enabling the action.
+For a Family Sharing device, **Open in Apple Find My** leads to Apple’s available actions.
+Switching devices does not change the merged chat’s reply route.
 
 ## Provider access
 
@@ -71,9 +84,12 @@ and offers to open Apple Find My in the external browser. Sign-in diagnostics re
 SDK operation, error class and HTTP status when available. Provider replies and account details
 are excluded from these diagnostics.
 The local encrypted credential store holds the resulting session and its provider-issued renewal
-details. If Apple rejects a session during a foreground refresh, Mux makes one attempt to resume
-the saved session and open the Find My service Apple returns for the same account. Mux saves a
-trusted same-account renewal with a verified Apple Find My service before reading the device list.
+details. If Apple rejects a Find My session during a foreground refresh, Mux makes one attempt to
+resume the saved sign-in. With a saved Apple web sign-in cookie, the SDK asks Apple to validate it
+first. A rejected cookie can fall back to Apple’s saved-token renewal in the same attempt.
+A provider rate limit or retry time stops either step until the next allowed check. Mux requires
+Apple to confirm the same account, a trusted sign-in with no pending verification or terms, and an
+Apple HTTPS Find My service. It saves the validated session before reading the device list.
 If the list is temporarily unavailable, the next permitted attempt uses that saved renewal.
 A temporary failure before renewal leaves the previously saved session available.
 If Apple requires verification or rejects the saved credentials, sign in again in account settings.

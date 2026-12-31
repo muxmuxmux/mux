@@ -52,7 +52,7 @@ fun VoiceSettingsScreen(api: Api, onBack: () -> Unit) {
             } else {
                 Text("Speech model", style = MaterialTheme.typography.labelLarge)
                 val active = st.activeModel
-                for (m in SpeechModels.all) {
+                for (m in SpeechModels.voiceNotes) {
                     val installed = m.id in st.installedModels
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(selected = active == m.id, enabled = installed,
@@ -79,6 +79,33 @@ fun VoiceSettingsScreen(api: Api, onBack: () -> Unit) {
                     }
                     Switch(checked = st.globalPrefs?.get(PrefKeys.TRANSCRIBE_AUTO) == "1",
                         onCheckedChange = { st.setGlobal(PrefKeys.TRANSCRIBE_AUTO, if (it) "1" else "") })
+                }
+                HorizontalDivider()
+                Text("Dictation and Talk", style = MaterialTheme.typography.titleMedium)
+                val futo = SpeechModels.FutoEnglish
+                val installed = futo.id in st.installedModels
+                val download = st.download
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("${futo.label} · ${formatSize(futo.sizeBytes)}")
+                        Text("English only. Turn off to use your multilingual model for dictation.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    when {
+                        installed -> TextButton(onClick = { st.deleteModel(futo.id) }) { Text("Delete") }
+                        download != null && download.model == futo && download.error == null ->
+                            TextButton(onClick = { st.cancelDownload() }) { Text("Cancel") }
+                        else -> TextButton(enabled = download == null || download.error != null,
+                            onClick = { st.startDownload(futo) }) { Text("Download") }
+                    }
+                }
+                download?.takeIf { it.model == futo }?.let { DownloadProgress(it) }
+                if (installed) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Use Fast English for dictation", Modifier.weight(1f))
+                        Switch(checked = st.futoDictationEnabled, enabled = st.globalPrefs != null,
+                            onCheckedChange = { st.setGlobal(PrefKeys.FUTO_DICTATION, if (it) "1" else "") })
+                    }
                 }
             }
             HorizontalDivider()

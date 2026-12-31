@@ -6,7 +6,7 @@ import kotlin.concurrent.Volatile
 // and never send message text or audio anywhere. Platform code installs the real engines at start;
 // tests and platforms without them use the "unavailable" defaults.
 
-/** A multilingual Whisper model the user can download on a tap, with its pinned size and hash. */
+/** A Whisper model the user can download on a tap, with its pinned size and hash. */
 data class SpeechModel(
     val id: String,
     val label: String,
@@ -29,7 +29,14 @@ object SpeechModels {
         "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb",
         "Slower; noticeably better for Slovak and Mongolian",
     )
-    val all = listOf(Base, Small)
+    val FutoEnglish = SpeechModel(
+        "futo-tiny-en-acft-q8_0", "Fast English (FUTO)", 43_550_795,
+        "https://keyboard.futo.org/voice-input-english-39.bin",
+        "4b5480aa1b14a7efc5b578ef176510970a898049671c3cd237285b3e3f6bfbfc",
+        "English only, for dictation and Talk",
+    )
+    val voiceNotes = listOf(Base, Small)
+    val all = voiceNotes + FutoEnglish
 
     fun byId(id: String?): SpeechModel? = all.firstOrNull { it.id == id }
 }

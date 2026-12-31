@@ -145,6 +145,7 @@ type beacon struct {
 	start   int64
 	until   int64
 	created bool
+	stopped int64
 }
 
 type beaconState struct {
@@ -158,7 +159,11 @@ type beaconState struct {
 func (s *beaconState) get(infoID id.EventID) *beacon {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.byInfo[infoID]
+	if b := s.byInfo[infoID]; b != nil {
+		snapshot := *b
+		return &snapshot
+	}
+	return nil
 }
 
 func (s *beaconState) put(infoID id.EventID, b *beacon) {
@@ -167,24 +172,67 @@ func (s *beaconState) put(infoID id.EventID, b *beacon) {
 	if s.byInfo == nil {
 		s.byInfo, s.bySender = map[id.EventID]*beacon{}, map[string]id.EventID{}
 	}
+	if previous := s.byInfo[infoID]; previous != nil {
+		if previous.key != b.key || previous.sender != b.sender || previous.start > 0 {
+			return
+		}
+		b.stopped = previous.stopped
+	}
 	s.byInfo[infoID] = b
-	s.bySender[string(b.key.ID)+"|"+string(b.sender)] = infoID
+	senderKey := string(b.key.ID) + "|" + string(b.sender)
+	if current := s.byInfo[s.bySender[senderKey]]; current == nil || b.start > current.start {
+		s.bySender[senderKey] = infoID
+	}
 }
 
-// runs reports whether a share of a sender is known in a room.
+// runs reports whether the newest known share of a sender is still running.
 func (s *beaconState) runs(key networkid.PortalKey, sender id.UserID) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.bySender[string(key.ID)+"|"+string(sender)] != ""
+	b := s.byInfo[s.bySender[string(key.ID)+"|"+string(sender)]]
+	return b != nil && b.stopped == 0
 }
 
-func (s *beaconState) endOf(key networkid.PortalKey, sender id.UserID) (id.EventID, *beacon) {
+// stop binds a terminal event to the original share, even if its first point has not arrived.
+func (s *beaconState) stop(key networkid.PortalKey, sender id.UserID, infoID id.EventID, start, at int64) id.EventID {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	k := string(key.ID) + "|" + string(sender)
-	infoID := s.bySender[k]
-	delete(s.bySender, k)
-	return infoID, s.byInfo[infoID]
+	if at <= 0 {
+		return ""
+	}
+	if infoID == "" {
+		infoID = s.bySender[string(key.ID)+"|"+string(sender)]
+		b := s.byInfo[infoID]
+		if b == nil || start <= 0 || b.start != start {
+			return ""
+		}
+	}
+	if s.byInfo == nil {
+		s.byInfo, s.bySender = map[id.EventID]*beacon{}, map[string]id.EventID{}
+	}
+	b := s.byInfo[infoID]
+	if b == nil {
+		b = &beacon{key: key, sender: sender}
+		s.byInfo[infoID] = b
+	}
+	if b.key != key || b.sender != sender || b.start > at || b.stopped != 0 {
+		return ""
+	}
+	b.stopped = at
+	return infoID
+}
+
+func (s *beaconState) point(infoID id.EventID, key networkid.PortalKey, sender id.UserID, ts int64) (beacon, bool, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b := s.byInfo[infoID]
+	if b == nil || b.key != key || b.sender != sender || b.start <= 0 || ts < b.start || ts > b.until ||
+		(b.stopped != 0 && (ts > b.stopped || b.created)) {
+		return beacon{}, false, false
+	}
+	first := !b.created
+	b.created = true
+	return *b, first, true
 }
 
 // replaced reports whether a later share of the same sender in the same room took a share's place:
@@ -211,39 +259,33 @@ func (c *MatrixClient) emitLive(u LiveUpdate) {
 	}
 }
 
-// handleBeaconInfo notes a share starting, or ends the sender's share when live is false.
+// handleBeaconInfo notes a share starting, or ends the exact share replaced by a stop.
 func (c *MatrixClient) handleBeaconInfo(key networkid.PortalKey, evt *event.Event) {
 	var info beaconInfoContent
-	if json.Unmarshal(rawContent(evt), &info) != nil {
+	if evt.StateKey == nil || *evt.StateKey != string(evt.Sender) || evt.Sender == "" ||
+		(evt.RoomID != "" && evt.RoomID != id.RoomID(key.ID)) || json.Unmarshal(rawContent(evt), &info) != nil {
 		return
-	}
-	sender := evt.Sender
-	if evt.StateKey != nil && strings.HasPrefix(*evt.StateKey, "@") {
-		sender = id.UserID(*evt.StateKey)
 	}
 	if info.Live {
 		start := info.start(evt.Timestamp)
-		c.beacons.put(evt.ID, &beacon{key: key, sender: sender, start: start, until: start + info.Timeout})
+		if start > 0 && info.Timeout > 0 && start+info.Timeout > start {
+			c.beacons.put(evt.ID, &beacon{key: key, sender: evt.Sender, start: start, until: start + info.Timeout})
+		}
 		return
 	}
-	infoID, b := c.beacons.endOf(key, sender)
-	if b == nil {
-		// A share from before this session: the event the stop replaces is the one that started it.
-		infoID = evt.Unsigned.ReplacesState
-	} else if !b.created {
-		return
+	infoID := c.beacons.stop(key, evt.Sender, evt.Unsigned.ReplacesState, info.start(0), evt.Timestamp)
+	if infoID != "" {
+		c.emitLive(LiveUpdate{MessageID: networkid.MessageID(infoID), Updated: time.UnixMilli(evt.Timestamp), Stopped: true})
 	}
-	if infoID == "" {
-		return
-	}
-	c.emitLive(LiveUpdate{MessageID: networkid.MessageID(infoID), Updated: time.UnixMilli(evt.Timestamp), Stopped: true})
 }
 
 // handleBeacon turns a position into the share's start message the first time, and into a live
 // update every time.
 func (c *MatrixClient) handleBeacon(ctx context.Context, key networkid.PortalKey, evt *event.Event) {
 	var bc beaconContent
-	if json.Unmarshal(rawContent(evt), &bc) != nil || bc.RelatesTo == nil || bc.RelatesTo.EventID == "" {
+	if json.Unmarshal(rawContent(evt), &bc) != nil || bc.RelatesTo == nil ||
+		bc.RelatesTo.RelType != "m.reference" || bc.RelatesTo.EventID == "" || evt.Sender == "" ||
+		(evt.RoomID != "" && evt.RoomID != id.RoomID(key.ID)) {
 		return
 	}
 	lat, lng, ok := parseGeo(bc.uri())
@@ -251,20 +293,24 @@ func (c *MatrixClient) handleBeacon(ctx context.Context, key networkid.PortalKey
 		return
 	}
 	infoID := id.EventID(bc.RelatesTo.EventID)
-	b := c.beacons.get(infoID)
-	if b == nil {
-		if b, _ = c.readBeacon(ctx, key, infoID); b == nil {
+	ts := bc.ts(evt.Timestamp)
+	known := c.beacons.get(infoID)
+	if known != nil && (known.key != key || known.sender != evt.Sender || (known.stopped != 0 && ts > known.stopped)) {
+		return
+	}
+	if known == nil || known.start == 0 {
+		b, _ := c.readBeacon(ctx, key, infoID)
+		if b == nil || b.sender != evt.Sender {
 			return
 		}
 		c.beacons.put(infoID, b)
 	}
-	ts := bc.ts(evt.Timestamp)
-	c.beacons.mu.Lock()
-	first := !b.created
-	b.created = true
-	c.beacons.mu.Unlock()
+	b, first, ok := c.beacons.point(infoID, key, evt.Sender, ts)
+	if !ok {
+		return
+	}
 	if first {
-		until := b.until
+		location := map[string]any{"until_ts": b.until, "stopped": b.stopped != 0}
 		uri := geoURI(lat, lng)
 		c.queue(&simplevent.Message[*event.Event]{
 			EventMeta: simplevent.EventMeta{Type: bridgev2.RemoteEventMessage, PortalKey: key, Sender: c.sender(b.sender),
@@ -274,31 +320,34 @@ func (c *MatrixClient) handleBeacon(ctx context.Context, key networkid.PortalKey
 				return &bridgev2.ConvertedMessage{Parts: []*bridgev2.ConvertedMessagePart{{
 					Type:    event.EventMessage,
 					Content: &event.MessageEventContent{MsgType: event.MsgLocation, Body: "Live location", GeoURI: uri},
-					Extra:   map[string]any{"io.most.live": map[string]any{"until_ts": until}},
+					Extra:   map[string]any{"io.most.live": location},
 				}}}, nil
 			},
 		})
 	}
-	c.emitLive(LiveUpdate{MessageID: networkid.MessageID(infoID), Lat: lat, Lng: lng, Updated: time.UnixMilli(ts), Until: time.UnixMilli(b.until)})
+	if b.stopped == 0 {
+		c.emitLive(LiveUpdate{MessageID: networkid.MessageID(infoID), Lat: lat, Lng: lng, Updated: time.UnixMilli(ts), Until: time.UnixMilli(b.until)})
+	}
 }
 
 // readBeacon reads the beacon_info of a share that started before this session; nil when the event
 // starts none.
 func (c *MatrixClient) readBeacon(ctx context.Context, key networkid.PortalKey, infoID id.EventID) (*beacon, error) {
 	info, err := c.cli.GetEvent(ctx, id.RoomID(key.ID), infoID)
-	if err != nil || info == nil || !isBeaconInfo(info.Type.Type) {
+	if err != nil || info == nil || info.ID != infoID || !isBeaconInfo(info.Type.Type) {
 		return nil, err
 	}
 	var content beaconInfoContent
 	if json.Unmarshal(rawContent(info), &content) != nil || !content.Live {
 		return nil, nil
 	}
-	sender := info.Sender
-	if info.StateKey != nil && strings.HasPrefix(*info.StateKey, "@") {
-		sender = id.UserID(*info.StateKey)
-	}
 	start := content.start(info.Timestamp)
-	return &beacon{key: key, sender: sender, start: start, until: start + content.Timeout}, nil
+	if info.StateKey == nil || *info.StateKey != string(info.Sender) || info.Sender == "" ||
+		(info.RoomID != "" && info.RoomID != id.RoomID(key.ID)) ||
+		start <= 0 || content.Timeout <= 0 || start+content.Timeout <= start {
+		return nil, nil
+	}
+	return &beacon{key: key, sender: info.Sender, start: start, until: start + content.Timeout}, nil
 }
 
 // StartLive starts the user's live location in a room: a beacon_info for them, then the first
@@ -349,6 +398,9 @@ func (c *MatrixClient) StopLive(ctx context.Context, portal networkid.PortalKey,
 		return nil // already ended by the share that took its place
 	}
 	b := c.beacons.get(id.EventID(msg))
+	if b != nil && b.stopped != 0 {
+		return nil
+	}
 	if b == nil {
 		if c.beacons.runs(portal, c.ownID()) {
 			return nil

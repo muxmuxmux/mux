@@ -94,7 +94,7 @@ func TestLiveShareNeverUsesAnotherAccount(t *testing.T) {
 		}
 	}
 
-	if info, err := c.startLiveShare(conversation, 45.0, -75.0, time.Hour); err == nil {
+	if info, err := c.startLiveShare(conversation, store.EverythingProfile, account, 45.0, -75.0, time.Hour); err == nil {
 		t.Fatalf("a share started without the chat's own account: %+v", info)
 	}
 	if len(c.listLiveShares()) != 0 {

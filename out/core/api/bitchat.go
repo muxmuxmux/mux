@@ -196,7 +196,12 @@ func (c *Core) bitchatStopLocked() {
 // outbox (bitchat.md "Outbox").
 func (c *Core) bitchatRestoreOutbox(in *bitchat.Inbox, node *bitchat.Node) {
 	rows, err := c.Store.DB.QueryContext(c.ctx, `
-		SELECT i.native_id, i.summary, COALESCE(cs.attempt_ts, i.ts), c.native_id FROM most_item i
+		SELECT i.native_id, i.summary, COALESCE(cs.attempt_ts, i.ts), c.native_id,
+			EXISTS (SELECT 1 FROM most_blast_attempt a
+				JOIN most_blast_recipient r ON r.id = a.recipient_id
+				JOIN most_person_multi_send pm ON pm.blast_id = r.blast_id
+				WHERE a.item_native_id = i.native_id)
+		FROM most_item i
 		JOIN most_conversation c ON c.id = i.conversation_id
 		LEFT JOIN most_chat_send cs ON cs.item_id = i.id
 		WHERE i.account_id = ? AND i.from_me = 1 AND i.send_status IN ('pending', 'retrying', 'sent')
@@ -210,13 +215,18 @@ func (c *Core) bitchatRestoreOutbox(in *bitchat.Inbox, node *bitchat.Node) {
 	for rows.Next() {
 		var itemID, text, convNative string
 		var ts int64
-		if rows.Scan(&itemID, &text, &ts, &convNative) != nil {
+		var reviewed bool
+		if rows.Scan(&itemID, &text, &ts, &convNative, &reviewed) != nil {
 			continue
 		}
 		peer, ok := in.PeerOfConversation(convNative)
 		msgID, ok2 := in.MessageIDOf(itemID)
 		if ok && ok2 {
-			node.RestoreOutbox(peer, msgID, text, time.UnixMilli(ts), 1)
+			var permit func() (bool, error)
+			if reviewed {
+				permit = c.personMultiBitchatPermit(in.AccountID, itemID)
+			}
+			node.RestoreCheckedOutbox(peer, msgID, text, time.UnixMilli(ts), 1, permit)
 		}
 	}
 	if err = rows.Err(); err != nil {

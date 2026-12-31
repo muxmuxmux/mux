@@ -144,9 +144,12 @@ fun liveCardLine(card: LiveCard, now: Long): String = when (card) {
     is LiveCard.Shared -> "Live location · shared " + timeOfDay(card.startTs, now)
 }
 
-suspend fun Api.liveStart(conversationId: Long, lat: Double, lng: Double, durationS: Long): LiveShareInfo =
+suspend fun Api.liveStart(conversationId: Long, lat: Double, lng: Double, durationS: Long,
+    profileId: String? = null, accountId: String? = null): LiveShareInfo =
     client.request("live.start", buildJsonObject {
         put("conversation_id", conversationId); put("lat", lat); put("lng", lng); put("duration_s", durationS)
+        profileId?.let { put("profile_id", it) }
+        accountId?.let { put("account_id", it) }
     })
 
 suspend fun Api.liveStop(shareId: String): Unit = client.call("live.stop", buildJsonObject { put("share_id", shareId) }).let { }

@@ -20,6 +20,7 @@ class FakeSpeech(var heard: String = "Ahoj, ako sa máš", var lang: String = "s
     val installed = mutableListOf<String>()
     val calls = mutableListOf<Triple<String, String, String>>()
     val prepared = mutableListOf<String>()
+    val dictation = mutableListOf<Triple<String, String, Boolean>>()
     private var loaded: String? = null
     override val available = true
     override fun installedModels() = installed.toList()
@@ -34,6 +35,13 @@ class FakeSpeech(var heard: String = "Ahoj, ako sa máš", var lang: String = "s
     override suspend fun transcribe(audioPath: String, modelId: String, language: String): Transcript {
         calls += Triple(audioPath, modelId, language)
         return Transcript(if (language == "auto") lang else language, heard)
+    }
+    override suspend fun transcribeSamples(
+        samples: FloatArray, modelId: String, language: String, livePreview: Boolean, onInferenceStarted: () -> Unit,
+    ): Transcript {
+        onInferenceStarted()
+        dictation += Triple(modelId, language, livePreview)
+        return Transcript(language, heard)
     }
 }
 
@@ -171,6 +179,52 @@ class TranscriptionTest {
         assertTrue(speech.installed.isEmpty())
         assertNull(st.activeModel)
         assertNull(core.prefs[0]?.get(PrefKeys.TRANSCRIBE_MODEL))
+    }
+
+    @Test
+    fun futoIsOptInAndUsesEnglishOnlyForDictation() = runTest {
+        val (core, st, speech) = setup(FakeSpeech().also { it.installed += SpeechModels.Small.id })
+        val item = voiceNote(1)
+        core.media["mxc://most.local/${item.blobRef}"] = "/blobs/ab/voice"
+        st.setGlobal(PrefKeys.TRANSCRIBE_MODEL, SpeechModels.Small.id)
+        st.startDownload(SpeechModels.FutoEnglish)
+        advanceUntilIdle()
+
+        val live = st.liveTranscriber
+        val samples = FloatArray(16_000)
+        assertFalse(st.futoDictationEnabled)
+        live.transcribe(samples) {}
+        st.setGlobal(PrefKeys.FUTO_DICTATION, "1")
+        live.warmUp()
+        advanceUntilIdle()
+        live.transcribe(samples) {}
+        live.transcribeChunk(samples) {}
+        st.transcribe(item, "sk")
+        advanceUntilIdle()
+        assertEquals(listOf(SpeechModels.FutoEnglish.id), speech.prepared)
+        assertEquals(listOf(
+            Triple(SpeechModels.Small.id, "auto", true),
+            Triple(SpeechModels.FutoEnglish.id, "en", true),
+            Triple(SpeechModels.FutoEnglish.id, "en", false),
+        ), speech.dictation)
+        assertEquals(listOf(Triple("/blobs/ab/voice", SpeechModels.Small.id, "sk")), speech.calls)
+        assertEquals(SpeechModels.Small.id, core.prefs[0]?.get(PrefKeys.TRANSCRIBE_MODEL))
+
+        st.deleteModel(SpeechModels.FutoEnglish.id)
+        advanceUntilIdle()
+        assertNull(core.prefs[0]?.get(PrefKeys.FUTO_DICTATION))
+        assertEquals(SpeechModels.Small.id, st.activeDictationModel)
+    }
+
+    @Test
+    fun savedFutoChoiceWarmsDictationWithoutBecomingAVoiceNoteModel() = runTest {
+        val (core, st, speech) = setup(FakeSpeech().also { it.installed += SpeechModels.FutoEnglish.id })
+        core.prefs[0] = mutableMapOf(PrefKeys.FUTO_DICTATION to "1")
+        st.liveTranscriber.warmUp()
+        advanceUntilIdle()
+        assertEquals(listOf(SpeechModels.FutoEnglish.id), speech.prepared)
+        assertTrue(st.liveTranscriber.ready)
+        assertNull(st.activeModel)
     }
 
     @Test

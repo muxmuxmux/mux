@@ -96,6 +96,8 @@ private fun browse(url: String): String? = runCatching {
 @Composable actual fun rememberFileOpener(onError: (String) -> Unit): (String, String) -> Unit =
     { path, _ -> openFile(path)?.let(onError) }
 
+internal actual fun reportCameraDraft(accepted: Boolean) = Unit
+
 @Composable actual fun rememberPicker(
     imagesOnly: Boolean,
     onPicked: (PickSource, PickedFile?) -> Unit,

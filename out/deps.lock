@@ -122,6 +122,8 @@ github.com/ggml-org/whisper.cpp  v1.9.5  d2a764c648779feb36d44363f212a29b00aad1a
 # by the app (SpeechModels in app/shared):
 #   ggml-base-q5_1.bin   59707625 bytes   sha256 422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898
 #   ggml-small-q5_1.bin  190085487 bytes  sha256 ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb
+#   FUTO Keyboard English-39 / ACFT tiny.en (Apache-2.0), same bytes published as tiny_en_acft_q8_0.bin:
+#   https://keyboard.futo.org/voice-input-english-39.bin  43550795 bytes  sha256 4b5480aa1b14a7efc5b578ef176510970a898049671c3cd237285b3e3f6bfbfc
 # mux voices for Talk mode (apps.md "Text to speech: sherpa-onnx"): voice data only, run by the
 # sherpa-onnx pinned above for friends' voices; downloaded on the user's tap and checked by the app
 # (MuxVoicesCatalog in app/shared), nothing in the APK. From the sherpa-onnx tts-models release:

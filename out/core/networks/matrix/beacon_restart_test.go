@@ -11,6 +11,8 @@ import (
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/networkid"
 	"maunium.net/go/mautrix/event"
+
+	"most/core/store"
 )
 
 // TestStopLiveAfterRestart stops a share that a previous run of the app left running
@@ -94,4 +96,49 @@ func TestPeerStopsAShareFromBeforeTheRestart(t *testing.T) {
 	if len(updates) != 1 || updates[0].MessageID != "$share" || !updates[0].Stopped {
 		t.Fatalf("live updates = %+v, want one stop of $share", updates)
 	}
+}
+
+func TestDelayedMatrixBeaconDoesNotReopenTheStoppedShare(t *testing.T) {
+	e, s, _, room := startExtras(t)
+	var updates []LiveUpdate
+	e.mc.OnLive = func(u LiveUpdate) { updates = append(updates, u) }
+	now := time.Now().UnixMilli()
+	info := func(start int64) map[string]any {
+		return s.ev(beaconInfoUnstable, alice, map[string]any{
+			"live": true, "timeout": 3_600_000, "org.matrix.msc3488.ts": start,
+		}, alice)
+	}
+	older, newer := info(now-60_000), info(now-20_000)
+	oldID, newID := older["event_id"].(string), newer["event_id"].(string)
+	stop := s.ev(beaconInfoUnstable, alice, map[string]any{"live": false}, alice)
+	stop["unsigned"] = map[string]any{"replaces_state": oldID}
+	stop["origin_server_ts"] = now - 30_000
+	beacon := func(sender, ref string, ts int64, uri string) map[string]any {
+		return s.ev(beaconUnstable, sender, map[string]any{
+			"m.relates_to":                map[string]any{"rel_type": "m.reference", "event_id": ref},
+			"org.matrix.msc3488.location": map[string]any{"uri": uri},
+			"org.matrix.msc3488.ts":       ts,
+		})
+	}
+
+	// The original start can be late too. The stop is already bound before its first point.
+	s.timeline(teamRoom, newer, stop, older,
+		beacon(alice, oldID, now-25_000, "geo:1,1"), // after the old share stopped
+		beacon(me, oldID, now-40_000, "geo:2,2"),    // different sender
+		beacon(alice, oldID, now-40_000, "geo:48.14,17.11"),
+		beacon(alice, newID, now-10_000, "geo:48.15,17.12"))
+
+	if len(updates) != 2 || !updates[0].Stopped || string(updates[0].MessageID) != oldID ||
+		updates[1].Stopped || string(updates[1].MessageID) != newID || updates[1].Lat != 48.15 {
+		t.Fatalf("expected old stop and new position: %+v", updates)
+	}
+	oldCard := e.item(t, room.ID, "the ended location", func(item *store.Item) bool {
+		return item.Live != nil && item.Live.Stopped
+	})
+	if oldCard.Live.Lat != 48.14 || oldCard.Live.Lng != 17.11 {
+		t.Fatalf("wrong last point: %+v", oldCard.Live)
+	}
+	e.item(t, room.ID, "the active replacement location", func(item *store.Item) bool {
+		return item.Live != nil && !item.Live.Stopped && item.Live.Lat == 48.15
+	})
 }

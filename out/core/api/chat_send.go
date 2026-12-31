@@ -191,6 +191,8 @@ func (c *Core) queueExactBridgeEvent(conv *store.Conversation, profileID string,
 	return c.Store.GetItem(c.ctx, item.ID)
 }
 
+var errOriginalChatAccountDisconnected = errors.New("the original account is disconnected")
+
 func (c *Core) directBridgeRoute(conv *store.Conversation) (*chatRoom, error) {
 	// The repository's unkeyed group portals may otherwise select another linked login.
 	bridgeID, key, valid := localmx.ParseRoomID(id.RoomID(conv.NativeID))
@@ -205,7 +207,7 @@ func (c *Core) directBridgeRoute(conv *store.Conversation) (*chatRoom, error) {
 	if room.portal == nil || room.portal.MXID != room.roomID || room.login == nil ||
 		room.login.ID != loginID || room.login.UserMXID != localmx.OwnerMXID ||
 		room.login.Client == nil || !room.login.Client.IsLoggedIn() {
-		return nil, errors.New("the original account is disconnected")
+		return nil, errOriginalChatAccountDisconnected
 	}
 	if room.portal.UserBlocked {
 		return nil, errors.New("the original chat is blocked")

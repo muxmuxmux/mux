@@ -6,6 +6,14 @@ On Mac, an imported Steam account remains visible in Accounts. Its row and the A
 
 Steam appears in Chats. Mux brings in existing one-to-one Friends conversations and available recent text history. A confirmed friend without a conversation can be messaged from their profile or search using a connected Steam account that lists them as a friend. Opening the composer does not create a conversation. The first confirmed send or an incoming message adds the conversation to the inbox. Incoming text lands in the normal conversation and person timeline. A friend's live message counts as unread and notifies. History fetched at connect may already have been read in Steam, so it does neither. A text reply is sent when the user taps Send. Steam message timestamps and ordinals identify copies of the same message across history, live events, and echoes. Failed or uncertain sends report an error to the composer. Mux never resends them automatically.
 
+On Android, **Select multiple** can include a connected Steam account's existing direct chat with a
+confirmed friend in the active profile. Steam accepts text on this route. The queue saves that exact
+account, friend, chat and message before the Steam transport claims it. Only one claim can reach
+Steam. An acknowledgement identifies the outgoing message by Steam's timestamp and ordinal even
+if the live copy already arrived. If the app stops after claiming a message or Steam does not return
+a usable acknowledgement, the route shows **Not confirmed** and is never resent automatically.
+The composer can still start a normal one-to-one chat with a friend who has no saved chat.
+
 The Android transport uses JavaSteam 1.8.0 and its OkHttp CM WebSocket connection with normal TLS validation. Mux checks both the disconnect callback and detached state before reconnecting. A connection or saved-token logon timeout is a transient disconnect. Mux retries with the saved token after its normal 30-second wait. While the phone has no network, Mux keeps waiting and makes no attempt. A history timeout leaves live delivery available. The client runs on the device and talks directly to Steam. macOS, group chat, attachments, sending reactions, calls, live location and broadcasts are outside this version. Mux never sends Steam read receipts or typing notices. Steam can show account activity while the connection is open.
 
 A confirmed friend’s profile can open the official Steam Community profile. Beside the stories

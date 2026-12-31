@@ -37,6 +37,16 @@ Accounts.
   Opening a DM sends read receipts unless Incognito suppresses them. A delivered post can
   release earlier receipts in that DM.
 
+## Select multiple
+
+An existing private Bitchat chat can be selected alongside the same person’s other routes. This
+route accepts one plain-text message of up to 255 UTF-8 bytes. If a draft exceeds that limit, Mux
+asks the user to shorten it or deselect Bitchat before queuing anything. The regular Bitchat chat
+can split longer text into multiple messages. Select multiple uses the exact account and peer
+saved during review, with one durable message ID across radio retries and restart. Before each
+attempt, it checks that the selected route is still part of the same person and active scope.
+Only Bitchat’s own receipts confirm delivery.
+
 ## Identity
 
 - Turning Bitchat on the first time creates a new local identity: a Curve25519 static key for

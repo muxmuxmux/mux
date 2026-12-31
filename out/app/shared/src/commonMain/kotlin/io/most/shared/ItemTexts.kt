@@ -61,6 +61,7 @@ suspend fun Api.setPref(conversationId: Long = 0, key: String, value: String) {
 object PrefKeys {
     const val TRANSCRIBE_AUTO = "transcribe.auto"
     const val TRANSCRIBE_MODEL = "transcribe.model"
+    const val FUTO_DICTATION = "transcribe.futo_dictation"
 }
 
 /** A speech-model download in progress, or its failure. */
@@ -254,9 +255,15 @@ class ItemTextState(internal val api: Api, private val scope: CoroutineScope = M
     val activeModel: String?
         get() {
             val chosen = globalPrefs?.get(PrefKeys.TRANSCRIBE_MODEL)
-            if (chosen != null && chosen in installedModels) return chosen
-            return installedModels.sortedByDescending { it == SpeechModels.Small.id }.firstOrNull()
+            if (chosen != null && chosen in installedModels && SpeechModels.voiceNotes.any { it.id == chosen }) return chosen
+            return SpeechModels.voiceNotes.lastOrNull { it.id in installedModels }?.id
         }
+
+    internal val futoDictationEnabled: Boolean
+        get() = SpeechModels.FutoEnglish.id in installedModels && globalPrefs?.get(PrefKeys.FUTO_DICTATION) == "1"
+
+    internal val activeDictationModel: String?
+        get() = if (futoDictationEnabled) SpeechModels.FutoEnglish.id else activeModel
 
     fun transcribe(item: Item, language: String = "auto") {
         val model = activeModel ?: return
@@ -284,9 +291,9 @@ class ItemTextState(internal val api: Api, private val scope: CoroutineScope = M
         }
     }
 
-    /** The voice panel's live transcriber: the active model, under the same engine lock as voice notes. */
+    /** The voice panel and Talk transcriber, under the same engine lock as voice notes. */
     val liveTranscriber: LiveTranscriber = object : LiveTranscriber {
-        override val ready: Boolean get() = LanguageTools.speech.available && activeModel != null
+        override val ready: Boolean get() = LanguageTools.speech.available && activeDictationModel != null
         // Loading the model ahead of the first press (talk-mode.md "Loading speech").
         private var warmingModel by mutableStateOf<String?>(null)
         private var awaitingModelPreference by mutableStateOf(false)
@@ -296,9 +303,8 @@ class ItemTextState(internal val api: Api, private val scope: CoroutineScope = M
 
         override fun warmUp() {
             if (!LanguageTools.speech.available) return
-            // With two installed models, loading the default before reading preferences can put
-            // the wrong model under the engine lock just when the user starts speaking.
-            if (globalPrefs == null && installedModels.size > 1) {
+            // Avoid loading a different model while the saved selection is still being read.
+            if (globalPrefs == null && (installedModels.size > 1 || SpeechModels.FutoEnglish.id in installedModels)) {
                 if (awaitingModelPreference) return
                 loadGlobal()
                 globalPrefsLoad?.let { preferences ->
@@ -315,7 +321,7 @@ class ItemTextState(internal val api: Api, private val scope: CoroutineScope = M
                 }
                 if (globalPrefs == null) return
             }
-            val model = activeModel ?: return
+            val model = activeDictationModel ?: return
             if (LanguageTools.speech.isLoaded(model)) return
             if (warmingModel == model) return
             warmingModel = model
@@ -323,7 +329,7 @@ class ItemTextState(internal val api: Api, private val scope: CoroutineScope = M
                 val started = nowMillis()
                 try {
                     engineLock.withLock {
-                        if (activeModel != model) return@launch
+                        if (activeDictationModel != model) return@launch
                         LanguageTools.speech.prepare(model)
                     }
                     voiceLog("voice engine load ms=${nowMillis() - started} model=$model")
@@ -347,10 +353,15 @@ class ItemTextState(internal val api: Api, private val scope: CoroutineScope = M
             // The lock belongs to the native call until it returns, even if the caller has
             // stopped waiting. Android previews can stop early at a Whisper cancellation check.
             val job = scope.async {
+                if (globalPrefs == null && SpeechModels.FutoEnglish.id in installedModels) {
+                    loadGlobal()
+                    globalPrefsLoad?.join()
+                }
                 engineLock.withLock {
-                    val model = activeModel ?: throw IllegalStateException("No speech model is installed")
+                    val model = activeDictationModel ?: throw IllegalStateException("No speech model is installed")
+                    val language = if (model == SpeechModels.FutoEnglish.id) "en" else "auto"
                     voiceLog("voice engine lock_wait_ms=${nowMillis() - waitStart} model=$model")
-                    LanguageTools.speech.transcribeSamples(samples, model, "auto", livePreview, onInferenceStarted)
+                    LanguageTools.speech.transcribeSamples(samples, model, language, livePreview, onInferenceStarted)
                 }.text.trim()
             }
             try {
@@ -385,7 +396,7 @@ class ItemTextState(internal val api: Api, private val scope: CoroutineScope = M
             try {
                 LanguageTools.speech.download(model) { got -> download = ModelDownload(model, got) }
                 installedModels = LanguageTools.speech.installedModels()
-                setGlobal(PrefKeys.TRANSCRIBE_MODEL, model.id)
+                if (model in SpeechModels.voiceNotes) setGlobal(PrefKeys.TRANSCRIBE_MODEL, model.id)
                 download = null
                 then?.invoke()
             } catch (e: CancellationException) {
@@ -408,6 +419,7 @@ class ItemTextState(internal val api: Api, private val scope: CoroutineScope = M
             engineLock.withLock { LanguageTools.speech.delete(id) }
             installedModels = LanguageTools.speech.installedModels()
             if (globalPrefs?.get(PrefKeys.TRANSCRIBE_MODEL) == id) setGlobal(PrefKeys.TRANSCRIBE_MODEL, "")
+            if (id == SpeechModels.FutoEnglish.id) setGlobal(PrefKeys.FUTO_DICTATION, "")
         }
     }
 }

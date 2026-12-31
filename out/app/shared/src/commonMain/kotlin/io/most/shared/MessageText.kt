@@ -149,7 +149,7 @@ fun SpeechModelDialog(st: ItemTextState, onDismiss: () -> Unit, onInstalled: () 
                 Text("Voice notes are transcribed on this phone. The speech model is downloaded once from Hugging Face; " +
                     "your voice notes never leave the device.", style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.size(8.dp))
-                for (m in SpeechModels.all) {
+                for (m in SpeechModels.voiceNotes) {
                     Row(Modifier.fillMaxWidth().clickable(enabled = !running) { choice = m }, verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(selected = choice == m, onClick = { choice = m }, enabled = !running)
                         Column {

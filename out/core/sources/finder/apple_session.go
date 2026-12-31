@@ -3,6 +3,7 @@ package finder
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
 	"slices"
@@ -17,6 +18,14 @@ type appleCredentials struct {
 	icloud.AuthContext
 	TrustToken         string                    `json:"trustToken,omitempty"`
 	AccountCountryCode nullable.Nullable[string] `json:"accountCountryCode,omitempty"`
+}
+
+type appleSavedSessionResumeKey struct{}
+
+func appleResumeFailure(kind icloud.ErrorKind, status int, cause error) *AppleRefreshFailure {
+	return &AppleRefreshFailure{&AppleSignInFailure{
+		Stage: "renew", SDKOperation: "ResumeSession", Kind: string(kind), Status: status, cause: cause,
+	}}
 }
 
 func (s *appleSession) savedCredentials() appleCredentials {
@@ -103,17 +112,22 @@ func (a *Apple) resume(ctx context.Context, credentials appleCredentials, update
 	if credentials.SessionToken != nil {
 		token = *credentials.SessionToken
 	}
-	renewed, err := a.sdk.ResumeSession(ctx, icloud.ResumeSessionRequest{
+	// Limit the SDK's normal cookie-validation and token fallback to this one resume.
+	requestContext := context.WithValue(ctx, appleSavedSessionResumeKey{}, true)
+	renewed, err := a.sdk.ResumeSession(requestContext, icloud.ResumeSessionRequest{
 		Auth: icloud.SavedSessionCredentials{
 			ChinaMainland: credentials.ChinaMainland, ClientID: credentials.ClientID,
 			Cookies: credentials.Cookies, Headers: credentials.Headers, SessionToken: token,
 			SetupServiceURL: credentials.SetupServiceURL,
 		},
-		// Find My has already rejected this service session. Ask Apple to renew it directly.
-		ForceRefresh: true, TrustToken: credentials.TrustToken,
+		TrustToken:         credentials.TrustToken,
 		AccountCountryCode: credentials.AccountCountryCode, ResponseUpdates: updates,
 	})
 	if err != nil {
+		var stopped *AppleRefreshFailure
+		if errors.As(err, &stopped) {
+			return nil, stopped
+		}
 		return nil, appleRefreshFailure("renew", "ResumeSession", err)
 	}
 	if renewed == nil || renewed.Auth.AccountID == "" {
@@ -121,6 +135,21 @@ func (a *Apple) resume(ctx context.Context, credentials appleCredentials, update
 	}
 	if renewed.Auth.AccountID != credentials.AccountID || !renewed.TrustedSession ||
 		renewed.RequiresTwoFactor || renewed.RequiresTwoStep {
+		return nil, appleRefreshFailure("renew", "ResumeSession", ErrSignIn)
+	}
+	// The SDK checks terms on token renewal and its projected MFA flags depend on
+	// the account's HSA version. A validation reply may explicitly require either.
+	var approval struct {
+		TermsUpdateNeeded    bool `json:"termsUpdateNeeded"`
+		HsaChallengeRequired bool `json:"hsaChallengeRequired"`
+	}
+	if err := json.Unmarshal(renewed.AccountData, &approval); err != nil {
+		return nil, appleRefreshFailure("renew", "ResumeSession", ErrUnavailable)
+	}
+	if approval.TermsUpdateNeeded {
+		return nil, appleResumeFailure(icloud.TermsRequired, 0, ErrUnavailable)
+	}
+	if approval.HsaChallengeRequired {
 		return nil, appleRefreshFailure("renew", "ResumeSession", ErrSignIn)
 	}
 	if _, err := appleFindMyOrigin(renewed.Auth.FindMyServiceURL); err != nil {

@@ -75,7 +75,7 @@ internal fun TalkPanel(
     LaunchedEffect(Unit) {
         st.prepareTalkAudio()
     }
-    LaunchedEffect(st.activeModel) {
+    LaunchedEffect(st.activeDictationModel) {
         st.liveTranscriber.warmUp()
     }
     // The model stays loaded while Talk mode is open, and for a while after.

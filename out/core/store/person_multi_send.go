@@ -182,6 +182,18 @@ func (s *Store) IsCurrentPersonMultiSendAttempt(ctx context.Context, nativeID st
 	return found, err
 }
 
+// CurrentPersonMultiSendLane returns the reviewed lane for a queued source item.
+func (s *Store) CurrentPersonMultiSendLane(ctx context.Context, nativeID string) (*BroadcastRecipient, error) {
+	lane, err := scanRecipient(s.queryer().QueryRowContext(ctx, `SELECT `+recipientCols+recipientFrom+`
+		WHERE r.item_native_id = ? AND pm.blast_id IS NOT NULL AND EXISTS (
+			SELECT 1 FROM most_blast_attempt a WHERE a.item_native_id = r.item_native_id AND a.recipient_id = r.id
+		)`, nativeID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return lane, err
+}
+
 // PersonMultiSendRouteID changes whenever the exact destination behind a picker row changes.
 func PersonMultiSendRouteID(lane *BroadcastRecipient) string {
 	data, _ := json.Marshal([5]any{lane.ConversationID, lane.Network, lane.FrozenAccountID, lane.FrozenConversationNativeID, lane.ThreadKey})

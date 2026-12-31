@@ -51,19 +51,38 @@ func TestGPhotosAPI(t *testing.T) {
 	if err = os.WriteFile(path, buf.Bytes(), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	imported := make(chan struct{}, 1)
+	core.SetEventHandler(func(data []byte) {
+		var event struct {
+			Type     string `json:"type"`
+			Imported bool   `json:"imported"`
+		}
+		if json.Unmarshal(data, &event) == nil && event.Type == "gphotos.changed" && event.Imported {
+			select {
+			case imported <- struct{}{}:
+			default:
+			}
+		}
+	})
+	defer core.SetEventHandler(nil)
 	pj, _ := json.Marshal(path)
 	if res := call(`{"method":"gphotos.import","params":{"path":` + string(pj) + `,"name":"takeout-20261124T000000Z-001.tgz","origin":"file"}}`); res["queued"] != true {
 		t.Fatalf("import: %v", res)
 	}
-	var stats map[string]any
-	for i := 0; i < 100; i++ {
-		st := call(`{"method":"gphotos.status"}`)
-		stats = st["stats"].(map[string]any)
-		if stats["photos"] == float64(1) && st["busy"] == false {
-			break
-		}
-		time.Sleep(50 * time.Millisecond)
+	// The job stops counting as busy before the worker finishes refreshing Accounts.
+	// Its imported event follows both, so wait for that event before checking either view.
+	deadline := time.NewTimer(5 * time.Second)
+	defer deadline.Stop()
+	select {
+	case <-imported:
+	case <-deadline.C:
+		t.Fatal("import did not publish its completion event")
 	}
+	st := call(`{"method":"gphotos.status"}`)
+	if st["busy"] != false {
+		t.Errorf("import still busy after completion: %v", st["busy"])
+	}
+	stats := st["stats"].(map[string]any)
 	if stats["photos"] != float64(1) || stats["people"] != float64(2) || stats["with_geo"] != float64(1) {
 		t.Fatalf("stats %v", stats)
 	}

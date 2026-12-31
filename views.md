@@ -1543,6 +1543,8 @@ into one chat.
 
 - It shows every item of the person thread: the person's 1:1 chats on every network, 1:1 emails,
   and 1:1 events and meetings, collapsed by activity and sorted by `ts`.
+- Saved [Find My device observations](find-devices.md) from the shown channels appear by time in
+  the same history. Each opens its own device chat and leaves message counts and read state alone.
 - It never shows group chats, group email threads or group events. Those are in the contact
   profile's shared groups and in [All activity](#all-activity).
 - When the person was merged into another one or no longer exists, the view closes. Any other
@@ -1784,8 +1786,13 @@ eligible in-app account such as paired Google Messages.
   profile, even when the person view was opened from a hub filtered to one network: the filter
   narrows the timeline, never the routes a message can go to.
   Choose one exact account and chat or address for each network. Eligible routes include direct
-  chats, configured email, paired Google Messages, and exact Google Chat email addresses. They
-  also include a network where the person has no chat yet, when an account of that network in the
+  chats, configured email, paired Google Messages, exact Google Chat email addresses, and each
+  permitted Mux messages device chat. Linked KDE Connect and trusted LocalSend chats can supply
+  their normal direct device route when the chat belongs to this person. A paired Mux route
+  retains its own source message and records delivery when its exact device acknowledges it.
+  Android can also include an existing Steam chat with a confirmed friend on the selected account.
+  Find My, phone history and other sources with no text route stay out of the picker. The options
+  include a network where the person has no chat yet, when an account of that network in the
   profile knows the person's identity there directly, not from a live search or lookup: the send
   starts that one-to-one chat on that exact account and identity (see
   [outbound.md](outbound.md#sending-status-and-retry)). The
@@ -2543,12 +2550,13 @@ The composer has an attachment button and an emoji button in channel, group and 
   profile. A picker result for a previous destination is discarded.
 - **Location** is one entry, shown where the network takes a location or a live location, and
   hidden where it takes neither. It opens one full-screen sheet (see
-  [chat-networks.md](chat-networks.md#maps)) that asks for the location permission the first time
-  and reads where the user is once. Its choices:
+  [chat-networks.md](chat-networks.md#maps)). On Android it asks for location permission when needed,
+  tries the enabled sources, and offers **Retry location** if no fix arrives. On Mac, drag the map
+  to place a pin. Its choices:
   - **Send current location**: the map at the user's point, with its address.
   - **Share a location**: the map with a pin fixed in its centre; the user pans and zooms to the
-    place, or searches for an address, and the place's address shows under the map. **Here**
-    moves the map back to the user.
+    place. On Android the user can search for an address, or tap **Here** to move the map back to
+    the device’s position. The place’s address, when available, shows under the map.
   - **Share live location**, only where the network keeps a live location moving (Telegram and Matrix, see
     [location-sharing.md](location-sharing.md#sending)): the user's point and the durations
     **15 min**, **1 h** and **8 h** (1 h picked), and **Until I stop** where the network keeps one
@@ -2651,6 +2659,13 @@ The composer has an attachment button and an emoji button in channel, group and 
   suspicious, which shows the warning sheet first; long-pressing one shows the link sheet with the
   full real address, Open, Copy link and Share (see [links.md](links.md#tap-and-long-press)).
   Long-pressing elsewhere in the bubble still opens the message menu.
+
+#### Camera capture on Android
+
+Accepting a **Camera** photo adds it to the chat draft. If Android recreates Mux while the camera is
+open, Mux can add the photo once the original chat, send route and profile are verified again.
+Cancelling leaves the draft alone. If the camera returns without a readable photo, the composer
+explains how to try again.
 
 ### Albums
 
@@ -2974,7 +2989,9 @@ The composer's Send dropdown (see [Reply channel](#reply-channel)) offers **Tran
 
 The **Voice and translation** screen, in Settings → Messaging, holds:
 
-- the speech model: installed or not, its size, **Download** and **Delete**;
+- the multilingual voice-note model: installed or not, its size, **Download** and **Delete**;
+- on Android, optional **Fast English (FUTO)** for the voice composer and Talk, with its own
+  **Download**, **Delete**, and switch. The voice-note model still controls stored voice messages;
 - **Auto-transcribe voice notes**, on or off;
 - the **translation language**;
 - the installed translation models, each with its size and **Delete**, and the two OPUS-MT

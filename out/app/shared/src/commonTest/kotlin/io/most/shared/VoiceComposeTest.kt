@@ -194,6 +194,49 @@ class VoiceComposeTest {
     }
 
     @Test
+    fun composerPreservesLeadingSpeechWhileModelSelectionLoads() = runTest {
+        val tr = FakeTranscriber(ready = false).apply { loadGate = CompletableDeferred() }
+        val (s, rec) = session(transcriber = tr)
+        rec.feed(0.75)
+        s.tick()
+        s.transcribeIfDue(regularRefresh = false)
+        assertEquals(12_000, rec.speechSamples(0).size)
+        assertTrue(s.preparingSpeechModel)
+        assertFalse(s.canSendText)
+        assertTrue(tr.passes.isEmpty())
+
+        tr.ready = true
+        tr.loadGate!!.complete(Unit)
+        rec.feed(1.25)
+        s.tick()
+        s.transcribeIfDue(regularRefresh = false)
+        advanceUntilIdle()
+        assertEquals(listOf(32_000), tr.passes)
+        assertEquals("w1 w2", s.transcript)
+    }
+
+    @Test
+    fun composerStopWhileModelSelectionLoadsCompletesTheRetainedTranscript() = runTest {
+        val tr = FakeTranscriber(ready = false).apply { loadGate = CompletableDeferred() }
+        val (s, rec) = session(transcriber = tr)
+        rec.feed(2.0)
+        s.tick()
+        s.stop()
+        runCurrent()
+        assertEquals(VoicePhase.Stopped, s.phase)
+        assertTrue(s.waitingForModel)
+        assertFalse(s.canSendText)
+
+        tr.ready = true
+        tr.loadGate!!.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf(32_000), tr.passes)
+        assertEquals("w1 w2", s.transcript)
+        assertTrue(s.canSendText)
+        assertFalse(s.preparingSpeechModel)
+    }
+
+    @Test
     fun talkShowsTheFirstPartialBeforeTheFirstRegularRefreshAndFinishesTheTail() = runTest {
         val rec = FakeVoiceRecorder()
         val tr = FakeTranscriber()

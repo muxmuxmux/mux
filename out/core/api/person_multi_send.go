@@ -148,8 +148,8 @@ func (c *Core) handlePersonMultiSend(method string, params json.RawMessage) (any
 		if lane == nil || seen[lane.Network] {
 			return nil, errors.New("choose one exact eligible chat per network")
 		}
-		if strings.HasPrefix(out.Text, "!"+lane.Network) {
-			return nil, errors.New("a multi-send cannot send a bridge command")
+		if err := validatePersonMultiText(lane.Network, out.Text); err != nil {
+			return nil, err
 		}
 		seen[lane.Network] = true
 		lane.Text = out.Text
@@ -177,7 +177,7 @@ func (c *Core) handlePersonMultiSend(method string, params json.RawMessage) (any
 
 func (c *Core) personMultiSendLane(ctx context.Context, personID int64, conv *store.Conversation) (*store.BroadcastRecipient, store.PersonMultiSendRoute, error) {
 	empty := store.PersonMultiSendRoute{}
-	if conv.Kind != "dm" || isEmailNetwork(conv.Network) {
+	if conv.Kind != "dm" || conv.ArchiveReadOnly {
 		return nil, empty, nil
 	}
 	if conv.Request || conv.ThreadKind != "person" || conv.ThreadPersonID == nil || *conv.ThreadPersonID != personID {
@@ -190,12 +190,22 @@ func (c *Core) personMultiSendLane(ctx context.Context, personID int64, conv *st
 		}
 		return nil, empty, err
 	}
-	if self && (kdeconnectConversation(conv) || localsendConversation(conv)) {
+	switch personMultiTextRoutes[conv.Network].transport {
+	case personMultiMux:
+		return c.personMultiMuxLane(ctx, personID, conv)
+	case personMultiBitchat:
+		return c.personMultiBitchatLane(ctx, personID, conv)
+	case personMultiSteam:
+		return c.personMultiSteamLane(ctx, personID, conv)
+	case personMultiNearby:
 		device, err := c.readNearbyContactProfile(ctx, conv.ID, store.EverythingProfile, false)
-		if err != nil || device == nil || !device.MarkedSelf || device.PersonID != personID {
+		if err != nil || device == nil || device.PersonID != personID || (self && !device.MarkedSelf) {
 			return nil, empty, err
 		}
 		return c.personMultiExistingRoute(ctx, personID, conv, strconv.FormatInt(device.IdentityID, 10), device.Name)
+	case personMultiBridge:
+	default:
+		return nil, empty, nil
 	}
 	if _, err := networks.Get(conv.Network); err != nil {
 		return nil, empty, nil

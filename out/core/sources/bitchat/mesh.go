@@ -101,6 +101,7 @@ type outMsg struct {
 	created  time.Time
 	attempts int
 	lastSent time.Time
+	permit   func() (bool, error)
 }
 
 // handshakeRetry spaces the handshakes a peer in range does not answer.
@@ -360,6 +361,12 @@ func (n *Node) SendPrivate(to PeerID, id, text string) {
 
 // RestoreOutbox puts a not yet delivered private message back in the outbox, as after a restart.
 func (n *Node) RestoreOutbox(to PeerID, id, text string, created time.Time, attempts int) {
+	n.RestoreCheckedOutbox(to, id, text, created, attempts, nil)
+}
+
+// RestoreCheckedOutbox rechecks a queued message's local route before each transmission.
+// An error defers the message. A rejected route ends the attempt.
+func (n *Node) RestoreCheckedOutbox(to PeerID, id, text string, created time.Time, attempts int, permit func() (bool, error)) {
 	n.do(func() {
 		if created.IsZero() {
 			created = n.opts.Now()
@@ -374,7 +381,7 @@ func (n *Node) RestoreOutbox(to PeerID, id, text string, created time.Time, atte
 			n.opts.Events.MessageStatus(box[0].id, "failed", "Too many undelivered messages to this peer")
 			box = box[1:]
 		}
-		n.outbox[to] = append(box, &outMsg{id: id, text: text, created: created, attempts: attempts})
+		n.outbox[to] = append(box, &outMsg{id: id, text: text, created: created, attempts: attempts, permit: permit})
 		n.flushOutbox(to, newOnly)
 	})
 }
@@ -877,6 +884,17 @@ func (n *Node) flushOutbox(to PeerID, resend time.Duration) {
 		if m.attempts > 0 && (resend < 0 || n.opts.Now().Sub(m.lastSent) < resend) {
 			kept = append(kept, m)
 			continue
+		}
+		if m.permit != nil {
+			allowed, err := m.permit()
+			if err != nil {
+				kept = append(kept, m)
+				continue
+			}
+			if !allowed {
+				n.opts.Events.MessageStatus(m.id, "failed", "The reviewed private message route changed")
+				continue
+			}
 		}
 		m.attempts++
 		if m.attempts > outboxMaxAttempts {

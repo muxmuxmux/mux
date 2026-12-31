@@ -456,22 +456,42 @@ func (c *Core) copyIntoBlobs(path string) (string, error) {
 	return hash, nil
 }
 
+func (c *Core) locationDestination(convID int64, profileID, accountID string) (*store.Conversation, error) {
+	conv, err := c.Store.GetConversation(c.ctx, convID)
+	if err != nil {
+		return nil, err
+	}
+	if conv == nil || conv.ArchiveReadOnly || conv.Request || (accountID != "" && conv.AccountID != accountID) {
+		return nil, errors.New("The selected chat is unavailable for sharing a location")
+	}
+	if err = c.chatSendAccess(conv, chatSendProfile(profileID)); err != nil {
+		return nil, err
+	}
+	return conv, nil
+}
+
 // sendLocation sends a point; name is an optional label.
-func (c *Core) sendLocation(convID int64, lat, lng float64, name string, accuracyM float64) (*store.Item, error) {
-	if lat < -90 || lat > 90 || lng < -180 || lng > 180 || (lat == 0 && lng == 0) {
+func (c *Core) sendLocation(convID int64, profileID, accountID string, lat, lng float64, name string, accuracyM float64) (*store.Item, error) {
+	if !validLivePoint(lat, lng) {
 		return nil, errors.New("not a valid location")
 	}
-	if conv, err := c.Store.GetConversation(c.ctx, convID); err == nil && muxAIConversation(conv) {
-		return c.muxAILocation(conv, store.EverythingProfile, muxai.Location{Lat: lat, Lon: lng, AccuracyM: accuracyM, Label: strings.TrimSpace(name)})
-	}
-	conv, err := c.chatConversation(convID)
+	profileID = chatSendProfile(profileID)
+	conv, err := c.locationDestination(convID, profileID, accountID)
 	if err != nil {
 		return nil, err
 	}
-	f, err := c.features(convID)
+	if muxAIConversation(conv) {
+		return c.muxAILocation(conv, profileID, muxai.Location{Lat: lat, Lon: lng, AccuracyM: accuracyM, Label: strings.TrimSpace(name)})
+	}
+	room, err := c.directBridgeRoute(conv)
+	if errors.Is(err, errOriginalChatAccountDisconnected) {
+		return nil, errors.New("this chat does not take locations")
+	}
 	if err != nil {
 		return nil, err
-	} else if f.Media == nil || !f.Media.Location {
+	}
+	caps := room.login.Client.GetCapabilities(c.ctx, room.portal)
+	if caps == nil || !caps.LocationMessage.Partial() {
 		return nil, errors.New("this chat does not take locations")
 	}
 	geo := "geo:" + strconv.FormatFloat(lat, 'f', 6, 64) + "," + strconv.FormatFloat(lng, 'f', 6, 64)
@@ -480,7 +500,14 @@ func (c *Core) sendLocation(convID int64, lat, lng float64, name string, accurac
 		body = "Location"
 	}
 	content := &event.MessageEventContent{MsgType: event.MsgLocation, Body: body, GeoURI: geo}
-	return c.sendChatEvent(conv, localmx.MessageEvent(id.RoomID(conv.NativeID), content, false))
+	item, err := c.queueExactBridgeEvent(conv, profileID, localmx.MessageEvent(room.roomID, content, false), room, nil)
+	if err == nil && item != nil && item.SendStatus == "failed" {
+		if item.SendError == "" {
+			return nil, errors.New("The network did not accept this location")
+		}
+		return nil, errors.New(item.SendError)
+	}
+	return item, err
 }
 
 // recentStickers lists stickers and GIFs the user received or sent, newest first, one per file.
@@ -504,6 +531,8 @@ func (c *Core) handleMedia(method string, params json.RawMessage) (result any, o
 	case "channel.send_location":
 		p, err := parse[struct {
 			ConversationID int64   `json:"conversation_id"`
+			ProfileID      string  `json:"profile_id"`
+			AccountID      string  `json:"account_id"`
 			Lat            float64 `json:"lat"`
 			Lng            float64 `json:"lng"`
 			Name           string  `json:"name"`
@@ -512,7 +541,7 @@ func (c *Core) handleMedia(method string, params json.RawMessage) (result any, o
 		if err != nil {
 			return nil, true, err
 		}
-		res, err := c.sendLocation(p.ConversationID, p.Lat, p.Lng, p.Name, p.AccuracyM)
+		res, err := c.sendLocation(p.ConversationID, p.ProfileID, p.AccountID, p.Lat, p.Lng, p.Name, p.AccuracyM)
 		return res, true, err
 	case "media.recent_stickers":
 		p, err := parse[struct {

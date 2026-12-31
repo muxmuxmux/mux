@@ -17,11 +17,13 @@ import android.os.CancellationSignal
 import android.os.SystemClock
 import android.provider.ContactsContract
 import android.provider.OpenableColumns
+import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,15 +38,22 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.location.LocationManagerCompat
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
+import kotlin.coroutines.resume
 
 // Android pickers, recorder, location, viewer and player (views.md "Attachments and emoji").
+
+internal actual fun reportCameraDraft(accepted: Boolean) {
+    Log.i("mux-camera", if (accepted) "draft_result=accepted" else "draft_result=rejected")
+}
 
 private fun Context.fileAuthority() = "$packageName.files"
 
@@ -150,34 +159,65 @@ actual fun rememberPicker(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val latestGallery = rememberUpdatedState(onGalleryPicked)
+    val latestPicked = rememberUpdatedState(onPicked)
+    val latestError = rememberUpdatedState(onError)
     fun <T> deliver(onResult: (T) -> Unit, work: suspend () -> T) {
         scope.launch {
             try {
                 onResult(withContext(Dispatchers.IO) { work() })
             } catch (e: Exception) {
                 e.rethrowCancellation()
-                onError(e.message ?: "The file cannot be read")
+                latestError.value(e.message ?: "The file cannot be read")
             }
         }
     }
-    fun deliver(source: PickSource, work: () -> PickedFile?) = deliver({ onPicked(source, it) }) { work() }
+    fun deliver(source: PickSource, work: () -> PickedFile?) = deliver({ latestPicked.value(source, it) }) { work() }
     var cameraPath by rememberSaveable { mutableStateOf<String?>(null) }
     var chatCamera by rememberSaveable { mutableStateOf(false) }
+    var cameraAccepted by rememberSaveable { mutableStateOf(false) }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
-        val f = cameraPath?.let(::File)
-        cameraPath = null
-        if (!ok) {
-            f?.delete()
+        if (ok) cameraAccepted = true else {
+            Log.i("mux-camera", "photo_result=cancelled")
+            cameraPath?.let { File(it).delete() }
+            cameraPath = null
+            cameraAccepted = false
             onPicked(PickSource.Camera, null)
-        } else if (f == null || f.length() == 0L) {
-            f?.delete()
-            onError("Could not read the captured photo")
-        } else {
-            val normalize = chatCamera
-            deliver(PickSource.Camera) {
+        }
+    }
+    LaunchedEffect(cameraAccepted) {
+        if (!cameraAccepted) return@LaunchedEffect
+        val f = cameraPath?.let(::File)
+        val normalize = chatCamera
+        val missing = "The camera didn’t save a readable photo. Try Camera again or choose Gallery."
+        try {
+            val photo = withContext(Dispatchers.IO) {
+                if (f == null) {
+                    Log.w("mux-camera", "photo_result=output_missing")
+                    error(missing)
+                }
+                if (f.length() == 0L) {
+                    Log.w("mux-camera", "photo_result=output_empty")
+                    error(missing)
+                }
                 if (normalize) normalizeOutgoingPhoto(f, "image/jpeg")
-                describe(f, "image/jpeg", "photo.jpg")
+                describe(f, "image/jpeg", "photo.jpg").also {
+                    if (it.width <= 0 || it.height <= 0) {
+                        Log.w("mux-camera", "photo_result=output_unreadable")
+                        error(missing)
+                    }
+                }
             }
+            cameraPath = null
+            cameraAccepted = false
+            Log.i("mux-camera", "photo_result=ready")
+            latestPicked.value(PickSource.Camera, photo)
+        } catch (e: Exception) {
+            // Keep the accepted output on cancellation so a recreated composer can finish reading it.
+            e.rethrowCancellation()
+            cameraPath = null
+            cameraAccepted = false
+            f?.delete()
+            latestError.value(missing)
         }
     }
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -197,6 +237,7 @@ actual fun rememberPicker(
         if (uri == null) onPicked(PickSource.Contact, null) else deliver(PickSource.Contact) { context.contactCard(uri) }
     }
     fun launchCamera() {
+        if (cameraPath != null || cameraAccepted) return
         val f = File(context.pickDir(), "camera-${UUID.randomUUID()}.jpg")
         cameraPath = f.path
         chatCamera = onGalleryPicked != null
@@ -243,9 +284,9 @@ private fun LocationManager.enabledMapLocationProviders(): List<String> =
         .filter { runCatching { isProviderEnabled(it) }.getOrDefault(false) }
 
 @SuppressLint("MissingPermission")
-private fun LocationManager.recentMapLocation(providers: List<String>, now: Long): Location? =
+private fun LocationManager.recentMapLocation(providers: List<String>, now: Long, maxAgeNs: Long = 120_000_000_000L): Location? =
     providers.mapNotNull { runCatching { getLastKnownLocation(it) }.getOrNull() }
-        .filter { now - it.elapsedRealtimeNanos in 0 until 2 * 60_000_000_000L }
+        .filter { now - it.elapsedRealtimeNanos in 0 until maxAgeNs }
         .maxByOrNull { it.elapsedRealtimeNanos }
 
 @Composable
@@ -269,43 +310,62 @@ internal actual fun rememberRecentMapFix(): suspend () -> RecentMapFix? {
 }
 
 @SuppressLint("MissingPermission")
-private fun Context.currentLocation(onLocation: (Double, Double) -> Unit, onError: (String) -> Unit) {
-    val lm = getSystemService(LocationManager::class.java)
+private suspend fun Context.currentLocation(): Location {
+    val lm = getSystemService(LocationManager::class.java) ?: throw CoreError("Location is unavailable on this device.")
     val enabled = lm.enabledMapLocationProviders()
-    if (enabled.isEmpty()) {
-        onError("Location is turned off")
-        return
-    }
+    if (!LocationManagerCompat.isLocationEnabled(lm)) throw CoreError("Turn on Location in Android settings, then retry.")
     val fine = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
     val providers = if (fine) enabled else enabled.filter { it != LocationManager.GPS_PROVIDER }
-    if (providers.isEmpty()) {
-        onError("The current location is not available")
-        return
-    }
-    val last = lm.recentMapLocation(providers, SystemClock.elapsedRealtimeNanos())
-    if (last != null) {
-        onLocation(last.latitude, last.longitude)
-        return
-    }
-    val cancellationSignal: CancellationSignal? = null
-    LocationManagerCompat.getCurrentLocation(lm, providers.first(), cancellationSignal, mainExecutor) { loc ->
-        if (loc != null) onLocation(loc.latitude, loc.longitude) else onError("The current location is not available")
-    }
+    if (providers.isEmpty()) throw CoreError("This device has no available location source with the current permission.")
+    lm.recentMapLocation(providers, SystemClock.elapsedRealtimeNanos(), 30_000_000_000L)?.let { return it }
+    return firstCurrentLocation(providers, timeoutPerProviderMs = 8_000L) { provider ->
+        try {
+            suspendCancellableCoroutine<Location?> { result ->
+                val cancellation = CancellationSignal()
+                result.invokeOnCancellation { cancellation.cancel() }
+                LocationManagerCompat.getCurrentLocation(lm, provider, cancellation, mainExecutor) { fix ->
+                    if (result.isActive) result.resume(fix)
+                }
+            }
+        } catch (_: IllegalArgumentException) {
+            // Availability can change between checking a provider and requesting its fix.
+            null
+        }
+    } ?: throw CoreError("Couldn’t get your current location. Retry where the phone can get a location fix.")
 }
 
 @Composable
 actual fun rememberLocationRequest(onLocation: (lat: Double, lng: Double) -> Unit, onError: (String) -> Unit,
     permissionError: String): () -> Unit {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val result by rememberUpdatedState(onLocation)
+    val error by rememberUpdatedState(onError)
+    val denied by rememberUpdatedState(permissionError)
+    var request by remember(context) { mutableStateOf<Job?>(null) }
     fun readLocation() {
-        try {
-            context.currentLocation(onLocation, onError)
-        } catch (_: SecurityException) {
-            onError(permissionError)
+        if (request?.isActive == true) return
+        request = scope.launch {
+            AppForeground.await()
+            try {
+                val loc = context.currentLocation()
+                currentCoroutineContext().ensureActive()
+                result(loc.latitude, loc.longitude)
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+                error(if (e is SecurityException) denied else if (e is CoreError) e.message.orEmpty()
+                    else "Couldn’t get your current location. Retry to look again.")
+            }
+        }
+    }
+    OnAppBackground {
+        if (request?.isActive == true) {
+            request?.cancel()
+            error("Location lookup paused. Retry when Mux is open.")
         }
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
-        if (granted.values.any { it }) readLocation() else onError(permissionError)
+        if (granted.values.any { it }) readLocation() else error(denied)
     }
     return {
         val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED

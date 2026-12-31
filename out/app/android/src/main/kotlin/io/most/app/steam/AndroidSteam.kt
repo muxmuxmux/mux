@@ -8,6 +8,7 @@ import android.util.Log
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 import io.most.app.AndroidCore
+import io.most.shared.AppForeground
 import io.most.shared.CoreError
 import `in`.dragonbra.javasteam.enums.EResult
 import kotlinx.coroutines.CancellationException
@@ -26,6 +27,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.*
 import java.io.ByteArrayOutputStream
 import java.security.SecureRandom
@@ -33,12 +36,17 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicReference
 
+// The normal Core send runner also paces the selected routes before queuing them.
+private const val STEAM_MULTI_SEND_SPACING_MS = 20_000L
+
 /** Android-local owner of JavaSteam sessions. Go owns account records, credentials and chat items. */
 internal class AndroidSteam(context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val logins = ConcurrentHashMap<String, Pairing>()
     private val sessions = ConcurrentHashMap<String, SteamFriendsTransport>()
     private val jobs = ConcurrentHashMap<String, Job>()
+    private val multiSendDispatch = Mutex()
+    private var nextMultiSendAt = 0L
     private val connectivity: ConnectivityManager? = context.getSystemService(ConnectivityManager::class.java)
     private val machineId: ByteArray = context.getSharedPreferences("steam", Context.MODE_PRIVATE).let { prefs ->
         val saved = prefs.getString("machineId", null)
@@ -199,7 +207,18 @@ internal class AndroidSteam(context: Context) {
                     state(id, "CONNECTED")
                     coroutineScope {
                         val avatarQueue = MutableStateFlow(emptyList<SteamRosterFriend>())
-                        val rosterSync = launch { synchronizeRoster(id, ownId, transport, avatarQueue) }
+                        val multiWake = Channel<Unit>(Channel.CONFLATED)
+                        val rosterSaved = CompletableDeferred<Unit>()
+                        val rosterSync = launch {
+                            synchronizeRoster(id, ownId, transport, avatarQueue) {
+                                rosterSaved.complete(Unit)
+                                multiWake.trySend(Unit)
+                            }
+                        }
+                        val multiSend = launch {
+                            rosterSaved.await()
+                            synchronizeMultiSends(id, transport, multiWake)
+                        }
                         val gameSync = launch {
                             transport.rosterChanges.collect {
                                 delay(1_000)
@@ -217,6 +236,7 @@ internal class AndroidSteam(context: Context) {
                             synchronizeHistory(id, ownId, transport)
                             transport.disconnected.await()
                         } finally {
+                            multiSend.cancelAndJoin()
                             rosterSync.cancelAndJoin()
                             avatarSync.cancelAndJoin()
                             gameSync.cancelAndJoin()
@@ -278,6 +298,7 @@ internal class AndroidSteam(context: Context) {
     private suspend fun synchronizeRoster(
         id: String, ownId: Long, transport: SteamFriendsTransport,
         avatarQueue: MutableStateFlow<List<SteamRosterFriend>>,
+        onSaved: () -> Unit,
     ) {
         var saved: SteamRosterSnapshot? = null
         transport.rosterChanges.collect {
@@ -293,6 +314,7 @@ internal class AndroidSteam(context: Context) {
                     roster.nicknames?.let { put("nicknames", steamNicknamesJson(it)) }
                 })
                 saved = roster
+                onSaved()
                 avatarQueue.value = roster.friends.filter { it.avatarHash != null }
                     .map { SteamRosterFriend(it.id, null, it.avatarHash) }
             } catch (e: CancellationException) {
@@ -355,6 +377,66 @@ internal class AndroidSteam(context: Context) {
             throw e
         } catch (_: Exception) {
             // Live delivery remains available if history is temporarily unavailable.
+        }
+    }
+
+    private suspend fun synchronizeMultiSends(
+        id: String, transport: SteamFriendsTransport, wake: Channel<Unit>,
+    ) = coroutineScope {
+        launch {
+            AndroidCore.events.collect { event ->
+                if (event.string("type") == "steam.person_multi_ready" && event.string("account_id") == id ||
+                    event.string("type") == "broadcasts.changed") wake.trySend(Unit)
+            }
+        }
+        launch { AppForeground.visible.collect { if (it) wake.trySend(Unit) } }
+        wake.trySend(Unit)
+        for (ignored in wake) {
+            while (isActive && sessions[id] === transport && !transport.disconnected.isCompleted) {
+                val dispatched = multiSendDispatch.withLock {
+                    val remaining = nextMultiSendAt - android.os.SystemClock.elapsedRealtime()
+                    if (remaining > 0) delay(remaining)
+                    if (sessions[id] !== transport || transport.disconnected.isCompleted) return@withLock false
+                    val claim = try {
+                        val raw = AndroidCore.callBlocking("steam.person_multi_claim", accountParams(id)) as? JsonObject
+                        raw?.let {
+                            SteamMultiSendAttempt(
+                                attempt = requireNotNull(it.string("attempt")),
+                                clientId = requireNotNull(it.string("client_id")),
+                                peer = requireNotNull(it.string("peer")).toLong(),
+                                text = requireNotNull(it.string("text")),
+                            )
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        null
+                    } ?: return@withLock false
+                    nextMultiSendAt = android.os.SystemClock.elapsedRealtime() + STEAM_MULTI_SEND_SPACING_MS
+                    dispatchSteamMultiSend(
+                        claim,
+                        eligible = { peer -> sessions[id] === transport && !transport.disconnected.isCompleted &&
+                            transport.isConfirmedFriend(peer) },
+                        send = transport::sendText,
+                        complete = { outcome ->
+                            AndroidCore.callBlocking("steam.person_multi_complete", buildJsonObject {
+                                put("id", id)
+                                put("completion", buildJsonObject {
+                                    put("attempt", claim.attempt)
+                                    put("peer", claim.peer.toString())
+                                    put("outcome", outcome.kind)
+                                    outcome.acknowledgement?.let {
+                                        put("timestamp", it.timestampSeconds)
+                                        put("ordinal", it.ordinal)
+                                    }
+                                })
+                            })
+                        },
+                    )
+                    true
+                }
+                if (!dispatched) break
+            }
         }
     }
 

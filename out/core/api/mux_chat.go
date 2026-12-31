@@ -149,6 +149,10 @@ func (c *Core) muxChatFeatures(conv *store.Conversation, f *Features) {
 }
 
 func (c *Core) queueMuxChat(conv *store.Conversation, body string, attachment *devicesync.ChatAttachment) (*store.Item, error) {
+	return c.queueMuxChatContext(c.ctx, conv, body, attachment)
+}
+
+func (c *Core) queueMuxChatContext(ctx context.Context, conv *store.Conversation, body string, attachment *devicesync.ChatAttachment) (*store.Item, error) {
 	peer, ok := c.muxChatPeer(conv)
 	if !ok {
 		return nil, devicesync.ErrPeerNotFound
@@ -169,7 +173,7 @@ func (c *Core) queueMuxChat(conv *store.Conversation, body string, attachment *d
 	if err != nil {
 		return nil, err
 	}
-	added, err := c.Store.InsertItem(c.ctx, item, false)
+	added, err := c.Store.InsertItem(ctx, item, false)
 	if err != nil {
 		return nil, err
 	}
@@ -311,6 +315,25 @@ func (c *Core) nextMuxChat(ctx context.Context, peer string) (*devicesync.ChatMe
 		item, err := c.Store.NextMuxChatSend(ctx, muxChatAccount(peer), muxChatNative(peer))
 		if err != nil || item == nil {
 			return nil, err
+		}
+		lane, err := c.Store.CurrentPersonMultiSendLane(ctx, item.NativeID)
+		if err != nil {
+			return nil, err
+		}
+		if lane != nil {
+			if err := c.validateQueuedPersonMultiSend(ctx, lane); err != nil {
+				if !errors.Is(err, errPersonMultiSendUnavailable) {
+					return nil, err
+				}
+				// A pending transport ID may already have reached the peer. If its approved
+				// route changed, hold that delivery as uncertain without creating a new attempt.
+				conv, statusErr := c.Store.SetItemSendStatus(ctx, item.NativeID, "uncertain", "The selected Mux chat is no longer available")
+				if statusErr != nil || conv == 0 {
+					return nil, statusErr
+				}
+				(*sink)(c).ItemChanged(ctx, conv, item.NativeID)
+				continue
+			}
 		}
 		msg, err := c.muxChatMessage(peer, item)
 		if !errors.Is(err, errMuxChatAttachmentGone) {

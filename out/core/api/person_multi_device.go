@@ -15,7 +15,7 @@ func (c *Core) readyPersonMultiDevice(ctx context.Context, conv *store.Conversat
 	if err != nil {
 		return nil, err
 	}
-	if device == nil || !device.MarkedSelf || lane.PersonID == nil || device.PersonID != *lane.PersonID ||
+	if device == nil || lane.PersonID == nil || device.PersonID != *lane.PersonID ||
 		strconv.FormatInt(device.IdentityID, 10) != lane.ThreadKey {
 		return nil, errPersonMultiSendUnavailable
 	}

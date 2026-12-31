@@ -64,10 +64,13 @@ enum class LocationOption(val label: String) {
  * What the composer's Location entry offers for a chat's media: a point (current or picked) where
  * the network takes locations, live where it keeps one moving. Empty hides the entry.
  */
-fun locationOptions(media: MediaFeatures?): List<LocationOption> = buildList {
+fun locationOptions(media: MediaFeatures?, deviceLocation: Boolean = true): List<LocationOption> = buildList {
     if (media == null) return@buildList
-    if (media.location) { add(LocationOption.Current); add(LocationOption.Pick) }
-    if (media.liveLocation) add(LocationOption.Live)
+    if (media.location) {
+        if (deviceLocation) add(LocationOption.Current)
+        add(LocationOption.Pick)
+    }
+    if (deviceLocation && media.liveLocation) add(LocationOption.Live)
 }
 
 /** The primary button of the location sheet: "Send" for a point, "Share for 1 h" for live. */
@@ -91,6 +94,8 @@ fun LocationSheet(
     sending: Boolean,
     untilStopped: Boolean = false,
     incognito: Boolean = false,
+    deviceLocation: Boolean = true,
+    submissionError: String? = null,
     onSendPoint: (Double, Double, String) -> Unit,
     onShareLive: (Double, Double, Long) -> Unit,
     onError: (String) -> Unit,
@@ -98,11 +103,12 @@ fun LocationSheet(
 ) {
     if (options.isEmpty()) return
     val scope = rememberCoroutineScope()
-    var option by remember { mutableStateOf(options.first()) }
+    var option by remember(options) { mutableStateOf(options.first()) }
     var liveDurationS by remember { mutableStateOf(3600L) }
     // The phone's own position, read once when the sheet opens; the pin for Current and Live.
     var here by remember { mutableStateOf<Pair<Double, Double>?>(null) }
-    var locating by remember { mutableStateOf(true) }
+    var locating by remember { mutableStateOf(false) }
+    var fixError by remember { mutableStateOf<String?>(null) }
     var camera by remember { mutableStateOf(MapCamera(30.0, 0.0, MinZoom)) }
     var picked by remember { mutableStateOf(false) }
     var address by remember { mutableStateOf<String?>(null) }
@@ -112,12 +118,19 @@ fun LocationSheet(
     val locate = rememberLocationRequest(
         onLocation = { lat, lng ->
             locating = false
+            fixError = null
             here = lat to lng
             if (!picked) camera = MapCamera(lat, lng, 16)
         },
-        onError = { locating = false; onError(it) },
+        onError = { locating = false; fixError = it },
     )
-    LaunchedEffect(Unit) { locate() }
+    fun requestLocation() {
+        if (!deviceLocation || locating) return
+        locating = true
+        fixError = null
+        locate()
+    }
+    LaunchedEffect(deviceLocation) { requestLocation() }
     // The point the primary button sends: the phone's for Current and Live, the pin's for Pick.
     val point: Pair<Double, Double>? = if (option == LocationOption.Pick) (if (picked || here != null) camera.lat to camera.lng else null) else here
     LaunchedEffect(point, option) {
@@ -134,7 +147,7 @@ fun LocationSheet(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (o in options) FilterChip(selected = option == o, onClick = { option = o }, label = { Text(o.label) })
                 }
-                if (option == LocationOption.Pick) {
+                if (option == LocationOption.Pick && deviceLocation) {
                     val search: () -> Unit = {
                         if (query.isNotBlank() && !searching) {
                             val address = query
@@ -176,12 +189,17 @@ fun LocationSheet(
                     }
                 }
                 Text(when {
+                    point == null && option == LocationOption.Pick -> if (deviceLocation)
+                        "Move the map so the pin is on the place, or search." else "Move the map so the pin is on the place."
                     point == null && locating -> "Finding you…"
-                    point == null -> "Move the map so the pin is on the place, or search."
+                    point == null -> fixError ?: "Your current location is unavailable."
                     address == null -> "Finding the address…"
                     address!!.isBlank() -> "${point.first.toString().take(9)}, ${point.second.toString().take(9)}"
                     else -> address!!
                 }, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (option != LocationOption.Pick && here == null && !locating) {
+                    TextButton(enabled = !sending, onClick = ::requestLocation) { Text("Retry location") }
+                }
                 if (option == LocationOption.Live) {
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         for ((label, seconds) in liveDurations(untilStopped)) {
@@ -193,9 +211,12 @@ fun LocationSheet(
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (incognito) Text(LiveIncognitoWarning, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 }
+                submissionError?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    if (option == LocationOption.Pick) {
+                    if (option == LocationOption.Pick && deviceLocation) {
                         TextButton(enabled = here != null, onClick = { here?.let { camera = MapCamera(it.first, it.second, 16); picked = true } }) {
                             Text("📍 Here")
                         }

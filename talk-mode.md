@@ -96,7 +96,10 @@ sending again.
 ### Loading speech
 
 The speech model takes a few seconds to load into memory the first time (longer for the small
-model), so mux loads it ahead of the first press:
+model), so mux loads it ahead of the first press. On Android, Talk uses the multilingual model from
+Voice and translation settings by default. The user can download and select **Fast English (FUTO)**
+for short English dictation. Talk uses the selected model for previews and final recognition.
+
 
 - Talk starts warming the installed speech model and reading its saved settings when the user
   requests Talk. For the Android assistant, warmup runs while the assistant prepares the provider,

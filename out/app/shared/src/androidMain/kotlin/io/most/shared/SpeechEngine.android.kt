@@ -62,7 +62,7 @@ class AndroidSpeechEngine(context: Context) : SpeechEngine {
             var conn: HttpURLConnection
             var hops = 0
             while (true) {
-                // Hugging Face redirects to its CDN; follow a few https redirects by hand.
+                // Model publishers can redirect to their CDN; follow a few HTTPS redirects.
                 conn = url.openConnection() as HttpURLConnection
                 conn.instanceFollowRedirects = false
                 conn.connectTimeout = 20_000
@@ -81,24 +81,28 @@ class AndroidSpeechEngine(context: Context) : SpeechEngine {
             val digest = MessageDigest.getInstance("SHA-256")
             var received = 0L
             var reported = 0L
-            conn.inputStream.use { input ->
-                part.outputStream().use { out ->
-                    val buf = ByteArray(256 * 1024)
-                    while (true) {
-                        coroutineContext.ensureActive()
-                        val n = input.read(buf)
-                        if (n < 0) break
-                        out.write(buf, 0, n)
-                        digest.update(buf, 0, n)
-                        received += n
-                        if (received - reported >= 1_000_000) {
-                            reported = received
-                            onProgress(received)
+            try {
+                conn.inputStream.use { input ->
+                    part.outputStream().use { out ->
+                        val buf = ByteArray(256 * 1024)
+                        while (true) {
+                            coroutineContext.ensureActive()
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            check(n <= model.sizeBytes - received) { "The downloaded model failed its integrity check" }
+                            out.write(buf, 0, n)
+                            digest.update(buf, 0, n)
+                            received += n
+                            if (received - reported >= 1_000_000) {
+                                reported = received
+                                onProgress(received)
+                            }
                         }
                     }
                 }
+            } finally {
+                conn.disconnect()
             }
-            conn.disconnect()
             onProgress(received)
             val hash = digest.digest().joinToString("") { "%02x".format(it) }
             if (received != model.sizeBytes || hash != model.sha256) throw IllegalStateException("The downloaded model failed its integrity check")

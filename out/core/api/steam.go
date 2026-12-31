@@ -131,20 +131,21 @@ func (c *Core) handleSteam(method string, raw json.RawMessage) (any, error) {
 	}
 
 	p, err := parse[struct {
-		ID         string               `json:"id"`
-		Account    steamCredentials     `json:"account"`
-		State      string               `json:"state"`
-		Friends    *[]steamRosterFriend `json:"friends"`
-		Incoming   *[]steamRosterFriend `json:"incoming"`
-		AvatarHash string               `json:"avatar_hash"`
-		Peer       string               `json:"peer"`
-		PersonID   int64                `json:"person_id"`
-		IdentityID int64                `json:"identity_id"`
-		ProfileID  string               `json:"profile_id"`
-		Messages   []steamMessage       `json:"messages"`
-		Nicknames  *map[string]string   `json:"nicknames"`
-		Reaction   *steamReaction       `json:"reaction"`
-		Timestamp  int64                `json:"timestamp"`
+		ID         string                      `json:"id"`
+		Account    steamCredentials            `json:"account"`
+		State      string                      `json:"state"`
+		Friends    *[]steamRosterFriend        `json:"friends"`
+		Incoming   *[]steamRosterFriend        `json:"incoming"`
+		AvatarHash string                      `json:"avatar_hash"`
+		Peer       string                      `json:"peer"`
+		PersonID   int64                       `json:"person_id"`
+		IdentityID int64                       `json:"identity_id"`
+		ProfileID  string                      `json:"profile_id"`
+		Messages   []steamMessage              `json:"messages"`
+		Nicknames  *map[string]string          `json:"nicknames"`
+		Reaction   *steamReaction              `json:"reaction"`
+		Timestamp  int64                       `json:"timestamp"`
+		Completion *steamPersonMultiCompletion `json:"completion"`
 	}](raw)
 	if err != nil {
 		return nil, err
@@ -167,6 +168,13 @@ func (c *Core) handleSteam(method string, raw json.RawMessage) (any, error) {
 	}
 
 	switch method {
+	case "steam.person_multi_claim":
+		return c.claimSteamPersonMultiSend(p.ID)
+	case "steam.person_multi_complete":
+		if p.Completion == nil {
+			return nil, errors.New("invalid Steam attempt result")
+		}
+		return nil, c.completeSteamPersonMultiSend(p.ID, *p.Completion)
 	case "steam.roster":
 		if p.Friends == nil {
 			return nil, errors.New("Steam roster must be complete")

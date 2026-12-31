@@ -336,6 +336,53 @@ class WorldMapPresenceOffscreenTest {
     }
 
     @Test
+    fun expiredVisiblePhoneFixChecksCachedLocationOnceWithoutRenewingOldData() {
+        val api = Api(object : CoreClient {
+            override val events = MutableSharedFlow<JsonObject>()
+            override suspend fun call(method: String, params: JsonObject): JsonElement = when (method) {
+                "people.me" -> buildJsonObject { put("person_id", 7L) }
+                "person.get" -> MostJson.encodeToJsonElement(PersonDetail(7L, "My profile", isSelf = true))
+                else -> error("Unexpected request: $method")
+            }
+        })
+        val self = ForegroundSelfPresence()
+        val now = nowMillis()
+        val point = MapPoint(45.4, -75.7)
+        var reads = 0
+        val readFix: suspend () -> RecentMapFix? = {
+            when (++reads) {
+                1 -> RecentMapFix(point, now - 30_000L)
+                2 -> RecentMapFix(point, now - 15_000L)
+                else -> RecentMapFix(point, now - SelfMapLocationLifetimeMs)
+            }
+        }
+        val foreground = AppForeground.visible.value
+        AppForeground.set(true)
+        try {
+            MuxOffscreenPanel.test(content = {
+                ObserveRecentSelfLocation(api, self, EverythingProfileId, enabled = true,
+                    expectedPersonId = 7L, readRecentFix = readFix)
+            }) { panel ->
+                val first = assertNotNull(self.location)
+                assertEquals(1, reads)
+
+                self.clear(first)
+                panel.frame()
+                val second = assertNotNull(self.location)
+                assertEquals(now - 15_000L, second.observedAt)
+                assertEquals(2, reads)
+
+                self.clear(second)
+                repeat(2) { panel.frame() }
+                assertNull(self.location)
+                assertEquals(3, reads)
+            }
+        } finally {
+            AppForeground.set(foreground)
+        }
+    }
+
+    @Test
     fun foregroundFixUsesOnlyTheExactlyVerifiedMyProfilePerson() = runTest {
         var identity = PersonDetail(7, "My profile", avatar = "fixture-image", isSelf = true)
         val calls = mutableListOf<String>()

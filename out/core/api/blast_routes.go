@@ -185,6 +185,16 @@ func (s *broadcastSender) ReadyReviewed(ctx context.Context, conv *store.Convers
 	if lane.AddressRoute != "" {
 		return s.readyBlastAddress(ctx, lane)
 	}
+	if lane.PersonMultiSend && bitchatConversation(conv) {
+		return c.readyPersonMultiBitchat(ctx, conv, lane)
+	}
+	if lane.PersonMultiSend && lane.Network == steamNetwork {
+		return c.readyPersonMultiSteam(ctx, conv)
+	}
+	if lane.PersonMultiSend && muxChatConversation(conv) {
+		// validateBlastLane checked the exact paired chat, active profile and person.
+		return nil
+	}
 	if lane.PersonMultiSend && (kdeconnectConversation(conv) || localsendConversation(conv)) {
 		_, err := c.readyPersonMultiDevice(ctx, conv, lane)
 		return err

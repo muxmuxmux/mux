@@ -21,20 +21,25 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import kotlinx.serialization.builtins.nullable
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 // The composer's attachment, emoji and voice buttons and their sheets (views.md "Attachments and
 // emoji"). Screens add them with one call to ComposerMediaButtons.
 
-suspend fun Api.sendLocation(conversationId: Long, lat: Double, lng: Double, name: String = ""): Item =
+suspend fun Api.sendLocation(conversationId: Long, lat: Double, lng: Double, name: String = "",
+    profileId: String? = null, accountId: String? = null): Item =
     client.request("channel.send_location", buildJsonObject {
         put("conversation_id", conversationId); put("lat", lat); put("lng", lng); put("name", name)
+        profileId?.let { put("profile_id", it) }
+        accountId?.let { put("account_id", it) }
     })
 
 suspend fun Api.recentStickers(): List<Item> = client.request("media.recent_stickers", buildJsonObject { put("limit", 48) })
@@ -134,10 +139,15 @@ internal fun sharedAttachments(files: List<PickedFile>, media: MediaFeatures?): 
 }
 
 private sealed interface Pending {
-    data object Location : Pending
+    data class Location(val destination: ComposerLocationDestination) : Pending
     data object Event : Pending
     data object Emoji : Pending
 }
+
+private data class ComposerLocationDestination(
+    val conversationId: Long?, val route: ComposerAttachmentRoute?, val profileId: String, val activeProfile: String,
+    val accessRevision: Int,
+)
 
 /**
  * The attachment, emoji and microphone buttons of a composer, with every sheet and dialog they open.
@@ -179,6 +189,9 @@ fun ComposerMediaButtons(
     val attachmentDraft = LocalComposerAttachments.current
     val currentDraft by rememberUpdatedState(attachmentDraft)
     var pickerOwner by remember { mutableStateOf<ComposerAttachments?>(null) }
+    var cameraCapture by rememberSaveable(stateSaver = jsonSaver(ComposerCameraCapture.serializer().nullable)) {
+        mutableStateOf<ComposerCameraCapture?>(null)
+    }
     var awaitingGalleryBatch by remember { mutableStateOf(false) }
     var sheet by remember { mutableStateOf(false) }
     var pending by remember(attachmentDraft) { mutableStateOf<Pending?>(null) }
@@ -188,6 +201,22 @@ fun ComposerMediaButtons(
     val offered = media
     @Suppress("NAME_SHADOWING") val media = media ?: MediaFeatures()
     val currentMedia by rememberUpdatedState(offered?.takeIf { canAttach && mediaKnown })
+    val deviceLocation = platformCapabilities.deviceSources
+    val locationChoices = locationOptions(offered?.takeIf { canAttach && mediaKnown }, deviceLocation)
+    val locationAccess = rememberMapLocationAccess(api, enabled = locationChoices.isNotEmpty(), protectSources = true)
+    val locationDestination = ComposerLocationDestination(conversationId, attachmentDraft?.route,
+        profileId ?: EverythingProfileId, draftProfile, locationAccess.value)
+    val currentLocationDestination by rememberUpdatedState(locationDestination)
+    val locationActive = LocalScreenActive.current
+    val locationActiveNow by rememberUpdatedState(locationActive)
+    var locationError by remember(locationDestination) { mutableStateOf<String?>(null) }
+    val pendingLocation = pending as? Pending.Location
+    LaunchedEffect(pendingLocation, locationDestination, locationActive, locationChoices) {
+        if (pendingLocation != null && (pendingLocation.destination != locationDestination || !locationActive || locationChoices.isEmpty())) {
+            pending = null
+        }
+    }
+    OnAppBackground { if (pending is Pending.Location) pending = null }
     val currentFileEnabled by rememberUpdatedState(attachmentDraft != null && canAttach && !sending)
     val currentAccept by rememberUpdatedState(onAttachmentSent)
     val currentSent by rememberUpdatedState(onSent)
@@ -393,16 +422,45 @@ fun ComposerMediaButtons(
         awaitingGalleryBatch = false
         addFiles(owner, source, files)
     }
+    val capture = cameraCapture
+    val profilesReady = profiles?.loaded != false
+    LaunchedEffect(capture, attachmentDraft, draftProfile, profileId, profilesReady, mediaKnown) {
+        val photo = capture?.photo ?: return@LaunchedEffect
+        if (cameraCapture !== capture || profiles?.loaded == false) return@LaunchedEffect
+        val owner = capture.draftFor(currentDraft, pickerOwner, profiles?.active ?: GlobalProfileId, profiles?.scopeId)
+        if (owner != null && !mediaKnown) return@LaunchedEffect
+        cameraCapture = null
+        pickerOwner = null
+        reportCameraDraft(addFiles(owner, PickSource.Camera, listOf(photo)))
+    }
     val pick = rememberPicker(
-        onPicked = { source, file -> addPicked(source, listOfNotNull(file)) },
-        onError = { pickerOwner = null; awaitingGalleryBatch = false; onError(it) },
+        onPicked = { source, file ->
+            if (source != PickSource.Camera) {
+                addPicked(source, listOfNotNull(file))
+            } else if (file == null) {
+                cameraCapture = null
+                pickerOwner = null
+            } else {
+                val expected = cameraCapture
+                if (expected == null) {
+                    pickerOwner = null
+                    reportCameraDraft(false)
+                    onError("The chat changed. Open Camera to take the photo again.")
+                } else cameraCapture = expected.copy(photo = file)
+            }
+        },
+        onError = { cameraCapture = null; pickerOwner = null; awaitingGalleryBatch = false; onError(it) },
         onGalleryPicked = if (conversationId != null || awaitingGalleryBatch) {
             { files -> addPicked(PickSource.Gallery, files) }
         } else null,
     )
     fun pickForComposer(source: PickSource) {
         val owner = attachmentDraft ?: return
-        if (!currentFileEnabled || owner.busy || pickerOwner != null) return
+        if (!currentFileEnabled || owner.busy || pickerOwner != null || cameraCapture != null) return
+        if (source == PickSource.Camera) {
+            val route = owner.route ?: return
+            cameraCapture = ComposerCameraCapture(route, draftProfile, profileId)
+        }
         pickerOwner = owner
         awaitingGalleryBatch = source == PickSource.Gallery && conversationId != null
         pick(source)
@@ -413,7 +471,7 @@ fun ComposerMediaButtons(
         val ready by rememberUpdatedState {
             currentDraft === attachmentDraft && currentFileEnabled && !attachmentDraft.busy &&
                 (profiles?.active ?: GlobalProfileId) == draftProfile && profiles?.scopeId == profileId &&
-                pickerOwner == null && !voiceOpen && !talk && pending == null &&
+                pickerOwner == null && cameraCapture == null && !voiceOpen && !talk && pending == null &&
                 currentMedia?.kinds?.keys?.any { it == "file" || it == "image" || it == "gif" || it == "video" } == true
         }
         val receive by rememberUpdatedState<(List<PickedFile>) -> Boolean> { addFiles(attachmentDraft, PickSource.Gallery, it) }
@@ -475,6 +533,51 @@ fun ComposerMediaButtons(
         }
     }
 
+    fun stillOnLocationRoute(request: Pending.Location): Boolean =
+        pending === request && request.destination == currentLocationDestination && locationActiveNow &&
+            AppForeground.visible.value && request.destination.accessRevision == locationAccess.value &&
+            request.destination.activeProfile == (profiles?.active ?: GlobalProfileId) &&
+            request.destination.profileId == (profiles?.scopeId ?: EverythingProfileId)
+
+    fun sendSelectedLocation(request: Pending.Location, lat: Double, lng: Double, label: String, durationS: Long? = null) {
+        if (!stillOnLocationRoute(request) || sending) return
+        locationError = null
+        sending = true
+        scope.launch {
+            try {
+                var unconfirmed = false
+                val error = runAction {
+                    check(stillOnLocationRoute(request)) { "The selected chat changed. Open Location again." }
+                    val dest = request.destination
+                    val id = dest.conversationId ?: startConversation!!()
+                    check(stillOnLocationRoute(request)) { "The selected chat changed. Open Location again." }
+                    val account = dest.route?.account
+                    if (durationS == null) {
+                        unconfirmed = api.sendLocation(id, lat, lng, label, dest.profileId, account).sendStatus == "uncertain"
+                    } else {
+                        val info = api.liveStart(id, lat, lng, durationS, dest.profileId, account)
+                        try {
+                            check(stillOnLocationRoute(request)) { "The selected chat changed. Open Location again." }
+                            liveRunner.start(info)
+                        } catch (failure: Exception) {
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { runCatching { api.liveStop(info.shareId) } }
+                            throw failure
+                        }
+                        LiveShares.refresh(api)
+                    }
+                }
+                if (stillOnLocationRoute(request)) {
+                    if (error == null) {
+                        pending = null
+                        onSent()
+                        if (unconfirmed) onError("Delivery could not be confirmed. Check the chat before trying again.")
+                    } else locationError = error
+                }
+            } finally {
+                sending = false
+            }
+        }
+    }
 
     // The composer toolbar (views.md "Composer"): the supported attachment actions inline as outline
     // icons, then emoji and the microphone. "+" appears only when not every action fits, and its
@@ -489,7 +592,12 @@ fun ComposerMediaButtons(
         if (attachmentDraft != null && k.containsKey("file")) add(Action(Glyphs.Attach, "File") { pickForComposer(PickSource.File) })
         // One Location entry for a point and, where the network keeps it moving, a live location
         // (location-sharing.md "Sending"); none where the network takes neither.
-        if (platformCapabilities.deviceSources && locationOptions(media).isNotEmpty()) add(Action(Glyphs.Place, "Location") { pending = Pending.Location })
+        if (locationChoices.isNotEmpty() && locationActive && (conversationId != null || attachmentDraft?.route != null)) {
+            add(Action(Glyphs.Place, "Location") {
+                locationError = null
+                pending = Pending.Location(locationDestination)
+            })
+        }
         if (attachmentDraft != null && platformCapabilities.deviceSources && k.containsKey("file"))
             add(Action(Glyphs.Contact, "Contact") { pickForComposer(PickSource.Contact) })
         if (attachmentDraft != null && platformCapabilities.deviceSources && k.containsKey("file"))
@@ -681,18 +789,18 @@ fun ComposerMediaButtons(
 
     if (voiceModel) SpeechModelDialog(api.itemTextState, onDismiss = { voiceModel = false }, onInstalled = { voiceModel = false })
 
-    when (pending) {
-        Pending.Location -> LocationSheet(services, locationOptions(media), sending,
-            untilStopped = media?.liveLocationUntilStopped == true, incognito = IncognitoState.on,
-            onSendPoint = { lat, lng, label -> send { api.sendLocation(it, lat, lng, label) } },
-            onShareLive = { lat, lng, d ->
-                send { conv ->
-                    val info = api.liveStart(conv, lat, lng, d)
-                    liveRunner.start(info)
-                    LiveShares.refresh(api)
-                }
-            },
-            onError = { onError(it) }, onDismiss = { pending = null })
+    when (val action = pending) {
+        is Pending.Location -> if (action.destination == locationDestination && locationActive) {
+            LocationSheet(
+                services, locationChoices, sending,
+                untilStopped = media?.liveLocationUntilStopped == true, incognito = IncognitoState.on,
+                deviceLocation = deviceLocation, submissionError = locationError,
+                onSendPoint = { lat, lng, label -> sendSelectedLocation(action, lat, lng, label) },
+                onShareLive = { lat, lng, duration -> sendSelectedLocation(action, lat, lng, "", duration) },
+                onError = { locationError = it },
+                onDismiss = { if (!sending) pending = null },
+            )
+        }
         Pending.Event -> EventPicker(services, onPicked = { ev ->
             val draft = attachmentDraft
             if (draft != null && currentDraft === draft && !draft.busy && currentMedia?.kinds?.containsKey("file") == true) {

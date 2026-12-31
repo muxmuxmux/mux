@@ -552,24 +552,35 @@ func appleFailure(err error) error {
 	}
 	var failure *icloud.ClientError
 	if errors.As(err, &failure) {
+		var deadlines []string
 		for _, header := range failure.ResponseHeaders() {
 			if strings.EqualFold(header.Name, "Retry-After") {
-				if seconds, err := strconv.ParseInt(header.Value, 10, 64); err == nil && seconds >= 0 && seconds <= math.MaxInt64/int64(time.Second) {
-					return &RetryAfter{At: time.Now().Add(time.Duration(seconds) * time.Second)}
-				}
-				if when, err := http.ParseTime(header.Value); err == nil {
-					return &RetryAfter{At: when}
-				}
+				deadlines = append(deadlines, header.Value)
 			}
+		}
+		if wait := appleProviderWait(failure.StatusCode(), deadlines); wait != nil {
+			return wait
 		}
 		if failure.StatusCode() == http.StatusUnauthorized || failure.Kind() == icloud.AuthenticationRequired || failure.Kind() == icloud.Unauthorized {
 			return ErrSignIn
 		}
-		if failure.StatusCode() == http.StatusTooManyRequests {
-			return &RetryAfter{At: time.Now().Add(15 * time.Minute), Fallback: true}
-		}
 	}
 	return ErrUnavailable
+}
+
+func appleProviderWait(status int, deadlines []string) *RetryAfter {
+	for _, value := range deadlines {
+		if seconds, err := strconv.ParseInt(value, 10, 64); err == nil && seconds >= 0 && seconds <= math.MaxInt64/int64(time.Second) {
+			return &RetryAfter{At: time.Now().Add(time.Duration(seconds) * time.Second)}
+		}
+		if when, err := http.ParseTime(value); err == nil {
+			return &RetryAfter{At: when}
+		}
+	}
+	if status == http.StatusTooManyRequests {
+		return &RetryAfter{At: time.Now().Add(15 * time.Minute), Fallback: true}
+	}
+	return nil
 }
 
 // The SDK's discovered service origin still has to belong to Apple. Preserve system TLS
@@ -596,6 +607,15 @@ func (t appleTransport) RoundTrip(request *http.Request) (*http.Response, error)
 		return nil, err
 	}
 	response.Body = &appleBody{Reader: io.LimitReader(response.Body, 4<<20), body: response.Body, cancel: cancel}
+	if resume, _ := request.Context().Value(appleSavedSessionResumeKey{}).(bool); resume &&
+		response.StatusCode >= http.StatusBadRequest {
+		// The SDK falls back after provider errors from cookie validation. A provider
+		// wait must terminate the operation before a second HTTP request is issued.
+		if wait := appleProviderWait(response.StatusCode, response.Header.Values("Retry-After")); wait != nil {
+			_ = response.Body.Close()
+			return nil, appleResumeFailure(icloud.RateLimited, response.StatusCode, wait)
+		}
+	}
 	if capture, _ := request.Context().Value(appleRosterKey{}).(*appleRosterCapture); capture != nil {
 		if err := capture.observeResponse(request, response); err != nil {
 			return nil, err

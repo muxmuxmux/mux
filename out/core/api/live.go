@@ -282,29 +282,26 @@ func (c *Core) liveSenderFor(network string) *networks.LiveSender {
 
 // startLiveShare starts sharing the user's live location in one chat, after their Share tap. A
 // zero d runs until the user stops it, where the network keeps a live location with no end.
-func (c *Core) startLiveShare(convID int64, lat, lng float64, d time.Duration) (*LiveShareInfo, error) {
+func (c *Core) startLiveShare(convID int64, profileID, accountID string, lat, lng float64, d time.Duration) (*LiveShareInfo, error) {
 	if !validLivePoint(lat, lng) {
 		return nil, errors.New("not a valid location")
 	}
 	if d < 0 || d > liveMaxDuration {
 		return nil, errors.New("a live location runs for 15 minutes to 8 hours")
 	}
-	r, err := c.chatRoom(convID)
+	conv, err := c.locationDestination(convID, profileID, accountID)
 	if err != nil {
 		return nil, err
 	}
-	login := r.login
-	if login == nil {
-		login = c.liveAccountLogin(r.h.net.ID, r.conv.AccountID)
+	r, err := c.directBridgeRoute(conv)
+	if err != nil {
+		return nil, err
 	}
 	if r.h.net.LiveLocation == nil {
 		return nil, errors.New(r.h.net.DisplayName + " does not take live locations")
 	}
-	if r.portal == nil || login == nil || login.Client == nil || !login.Client.IsLoggedIn() {
-		return nil, errors.New("Not connected to " + r.h.net.DisplayName)
-	}
 	return c.beginLiveShare(liveTarget{ConversationID: convID, Network: r.h.net.ID, NetworkName: r.h.net.DisplayName,
-		AccountID: r.conv.AccountID, Title: r.conv.Title, Login: login, Portal: r.portal.PortalKey}, lat, lng, d)
+		AccountID: r.conv.AccountID, Title: r.conv.Title, Login: r.login, Portal: r.portal.PortalKey}, lat, lng, d)
 }
 
 // beginLiveShare sends the start and records the running share.
@@ -686,6 +683,8 @@ func (c *Core) handleLive(method string, params json.RawMessage) (result any, ok
 	type point struct {
 		ShareID        string  `json:"share_id"`
 		ConversationID int64   `json:"conversation_id"`
+		ProfileID      string  `json:"profile_id"`
+		AccountID      string  `json:"account_id"`
 		Lat            float64 `json:"lat"`
 		Lng            float64 `json:"lng"`
 		DurationS      int64   `json:"duration_s"`
@@ -696,7 +695,7 @@ func (c *Core) handleLive(method string, params json.RawMessage) (result any, ok
 		if err != nil {
 			return nil, true, err
 		}
-		res, err := c.startLiveShare(p.ConversationID, p.Lat, p.Lng, time.Duration(p.DurationS)*time.Second)
+		res, err := c.startLiveShare(p.ConversationID, p.ProfileID, p.AccountID, p.Lat, p.Lng, time.Duration(p.DurationS)*time.Second)
 		return res, true, err
 	case "live.update":
 		p, err := parse[point](params)
