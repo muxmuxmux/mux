@@ -310,7 +310,8 @@ arrives.
    (or reading them fails), the user taps **Download** on each part instead, as before. Once every
    part is handed over, the panel says it is safe to close; the downloads go on in the core.
    - If Google asks for the password again for a later part, the panel's highlighted step says
-     "Google wants your password again (part 5 of 12)" and the browser waits for it.
+     that Google verification is still open and identifies the part. The browser waits for Google
+     and lets the user reopen the same part with **Continue to Takeout** when needed.
    - A part whose download is refused later (its cookies or link no longer work) puts the account in
      the "needs sign-in" state, and the bar and Settings offer **Sign in again**, which opens the
      browser again and hands over only the parts not yet read.
@@ -327,17 +328,26 @@ arrives.
 The Takeout browser uses the same header, WebView area and bottom guidance as the other Android
 provider imports. Turning the phone keeps the page, guidance and hand-over. The guidance steps out
 of the way while the keyboard is open. Sign-in and verification stay on Google's own page. A stale
-load result cannot offer account confirmation. Mux checks the visible Takeout account again after
-returning to the browser and briefly while the page loads. **Continue to Takeout** is for when Google
-does not continue automatically. It opens the original Takeout destination on request and leaves
-Google to decide whether verification is complete. The **More** menu offers **Import a file** for a
-Takeout ZIP or TGZ and **Open in external browser** at the public Takeout page. The external
-browser uses its own sign-in. These alternatives are available while setup or browser hand-over
-is idle.
+load result cannot offer account confirmation. Both setup and download check the currently visible
+Takeout account on browser return and briefly while the page loads. If Google's verification is
+still open on return, **Continue to Takeout** opens the exact original Manage or part destination
+for that step. Google decides whether its verification is complete. If Takeout has returned and
+Mux cannot confirm the account, the guidance says so. A direct download that reaches a file before
+Mux can verify the account offers **Continue to Takeout** to check the account on Takeout itself.
+After confirmation, Mux reopens the original part with that account. A later part that returns to
+a different account requires confirmation before any more handovers.
+
+The **More** menu offers **Import a file** for a Takeout ZIP or TGZ and **Open in external browser**
+at the public Takeout page. These remain available if initial verification or a later file's
+verification stalls. The external browser uses its own sign-in, and already handed-over parts keep
+downloading. **Copy diagnostics** copies a short local report of steps, focus and page categories,
+progress counts and known error reasons. It includes no account or page contents, addresses,
+codes, URLs or session data. Mux records that Google's page remains open or that Takeout returned,
+and can only verify the account after reading the delegated Takeout page.
 
 **The steps.** The footer shows the current step and its actions:
 
-1. **Sign in to Google**: active until the export's page has loaded in an account. Its details
+1. **Sign in to Google**: active until Mux can confirm which account Takeout is showing. Its details
    say to pick the account that made the export, and carry the one line on how the sign-in is kept.
 2. **Confirm the account**: active once it has. It names the account, says "mux will download all
    N parts with this account" (or "this export's parts" when the page lists none), and holds

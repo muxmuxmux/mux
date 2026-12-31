@@ -3836,8 +3836,9 @@ Settings → **People & contacts**, under **Contacts**, holds what concerns cont
 - **The Takeout browser** (see [google-photos.md](google-photos.md#the-takeout-browser)) uses the
   shared provider browser layout. The Google page sits above a compact footer with the current
   step, any needed sign-in or account confirmation action, and import progress. **Continue to
-  Takeout** reopens the original destination after Google verification if the page stalls.
-  **Continue in background** closes the browser after hand-over. **Details** expands the part
+  Takeout** resumes the selected export or checks the account when a direct file arrived first.
+  **More** offers external Takeout, file import and a copyable report with only local stage and
+  error information. **Continue in background** closes the browser after hand-over. **Details** expands the part
   progress. The footer makes room for the keyboard.
 - **Google Photos**: opens the Google Photos screen (see
   [google-photos.md](google-photos.md#settings)). Before Setup it shows only what Google Photos in

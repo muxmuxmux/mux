@@ -46,6 +46,15 @@ only classes and methods.
 - **Recent issues**, newest first, each with its time, kind, source and detail.
 - **Copy report** copies the health summary and recent issues as text. **Clear** asks first.
 
+## Google Photos export browser
+
+**Copy diagnostics** in the Takeout browser’s More menu copies the current setup or download
+step, part counts, and the latest 24 browser events. The events name fixed categories for page
+navigation, foreground and focus changes, recovery actions, and errors. Their times are elapsed
+since the browser opened. This helps tell whether Google returned to Takeout after verification.
+Mux keeps the report in memory for the current browser only. The report excludes addresses, URLs,
+account details, verification data, cookies, page content, and exception messages.
+
 ## Core API
 
 - `diagnostics.snapshot` answers the health summary (`summary`) and the recent issues (`issues`,
