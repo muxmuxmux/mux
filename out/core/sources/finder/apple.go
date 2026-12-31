@@ -423,13 +423,10 @@ func (s *appleSession) devices(snapshot *icloud.FindMySnapshot) []Device {
 }
 
 func appleDevice(device *icloud.FindMyDeviceDescription) Device {
-	out := Device{ID: device.Device.Id, Name: device.Name, ModelName: device.ModelName, DeviceType: device.DeviceType,
+	out := Device{ID: device.Device.Id, Name: device.Name, ModelName: device.ModelName, DeviceType: appleDeviceType(device),
 		Status: "unknown", CanPlaySound: device.Capabilities.Sound}
 	if out.ModelName == "" && device.Device.ModelDisplayName != nil {
 		out.ModelName = *device.Device.ModelDisplayName
-	}
-	if out.DeviceType == "" && device.Device.IsMac != nil && *device.Device.IsMac {
-		out.DeviceType = "Mac"
 	}
 	if share := device.Device.FmlyShare; share != nil {
 		out.FamilyShared = *share
@@ -457,11 +454,64 @@ func appleDevice(device *icloud.FindMyDeviceDescription) Device {
 		}
 		if validAppleLocation(&p) {
 			out.Position = &Position{Lat: *p.Latitude, Lng: *p.Longitude,
-				Current: !out.LastSeen.IsZero() && p.IsOld != nil && !*p.IsOld &&
-					(p.LocationFinished == nil || *p.LocationFinished) && out.Status != "offline"}
+				Current: !out.LastSeen.IsZero() && (p.IsOld == nil || !*p.IsOld) &&
+					(p.LocationFinished == nil || *p.LocationFinished)}
 		}
 	}
 	return out
+}
+
+// Classify only Apple's device metadata. A user-editable device name never supplies a type.
+func appleDeviceType(description *icloud.FindMyDeviceDescription) string {
+	device := &description.Device
+	fromFields := []*string{&description.DeviceType, device.DeviceClass, device.DeviceModel,
+		device.RawDeviceModel, device.ModelDisplayName, device.DeviceDisplayName}
+	specific := ""
+	for _, field := range fromFields {
+		if field == nil {
+			continue
+		}
+		kind := appleModelType(strings.ReplaceAll(strings.ToLower(strings.TrimSpace(*field)), " ", ""))
+		if specific == "" || specific == "Mac" && (kind == "iMac" || strings.HasPrefix(kind, "Mac")) {
+			specific = kind
+		}
+	}
+	if specific != "" {
+		return specific
+	}
+	if device.IsMac != nil && *device.IsMac {
+		return "Mac"
+	}
+	return description.DeviceType
+}
+
+func appleModelType(model string) string {
+	switch {
+	case strings.HasPrefix(model, "iphone"):
+		return "iPhone"
+	case strings.HasPrefix(model, "ipad"):
+		return "iPad"
+	case strings.HasPrefix(model, "airpods"):
+		return "AirPods"
+	case strings.HasPrefix(model, "macbook"):
+		return "MacBook"
+	case strings.HasPrefix(model, "imac"):
+		return "iMac"
+	case strings.HasPrefix(model, "macmini"):
+		return "Mac mini"
+	case strings.HasPrefix(model, "macstudio"):
+		return "Mac Studio"
+	case strings.HasPrefix(model, "macpro"):
+		return "Mac Pro"
+	case strings.HasPrefix(model, "macdesktop"):
+		return "Mac desktop"
+	case strings.HasPrefix(model, "mac"):
+		return "Mac"
+	case strings.HasPrefix(model, "applewatch") || strings.HasPrefix(model, "watch"):
+		return "Watch"
+	default:
+		return ""
+	}
 }
 
 func appleLocationDisabled(enabled *bool, features *icloud.FindMyFeatures) bool {

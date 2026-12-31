@@ -45,9 +45,12 @@ internal fun resolvePersonPresence(
             put(share.personId, PersonPresence.Live)
     }
     for (device in finder) {
-        val marker = device.contactMapMarker(now)
-        if (marker?.observationLive == true) put(marker.id, PersonPresence.Live)
+        device.liveContact(now)?.let { put(it.id, PersonPresence.Live) }
     }
+}
+
+private fun FinderDeviceSummary.liveContact(now: Long): FinderMapContact? = mapContact?.takeIf {
+    it.id == personId && it.id > 0 && conversationId > 0 && savedMapPoint() != null && hasLiveLocation(now)
 }
 
 internal class ScopedPersonPresence(
@@ -71,10 +74,8 @@ internal fun ScopedPersonPresence.shortcutPeople(): List<OnlineContact> {
         if (share.lat in -90.0..90.0 && share.lng in -180.0..180.0) addLive(share.personId, share.name, share.avatar)
     }
     for (device in finder.devices) {
-        val contact = device.mapContact ?: continue
-        if (device.contactMapMarker(finderTime)?.observationLive == true) {
-            addLive(contact.id, contact.name, contact.avatar)
-        }
+        val contact = device.liveContact(finderTime) ?: continue
+        addLive(contact.id, contact.name, contact.avatar)
     }
     return contacts.values.toList()
 }

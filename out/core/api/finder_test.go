@@ -10,6 +10,7 @@ import (
 
 	"most/core/graph"
 	"most/core/people"
+	"most/core/sources/finder"
 	"most/core/store"
 )
 
@@ -115,6 +116,95 @@ func TestFinderMapUsesTheExactContactAndRespectsGraphVisibility(t *testing.T) {
 	got = read(profile.ID)
 	if got == nil || got.MapContact != nil || got.Location == nil {
 		t.Fatal("hiding from Graph must withhold the map contact and retain the exact device observation")
+	}
+}
+
+func TestAppleFamilyLocationUsesTheReviewedPersonAcrossProfileReads(t *testing.T) {
+	c, _ := newBareCore(t)
+	ctx := c.ctx
+	if err := c.graph.SetState(ctx, graph.StateOn); err != nil {
+		t.Fatal(err)
+	}
+	profile, err := c.Store.CreateProfile(ctx, "Shared", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	report := c.now().Add(-10 * time.Minute).Truncate(time.Millisecond)
+	read := func(profileID string, personID int64) []*finderDeviceView {
+		t.Helper()
+		return finderCall[[]*finderDeviceView](t, c, "finder.devices.list", map[string]any{
+			"profile_id": profileID, "person_id": personID, "with_map_contact": true,
+		})
+	}
+	accounts := []string{finder.AccountID(store.AppleFindMyNetwork, "fixture-shared"), finder.AccountID(store.AppleFindMyNetwork, "fixture-other")}
+	for i, id := range accounts {
+		account := &store.Account{ID: id, LoginID: id, Network: store.AppleFindMyNetwork, Kind: store.FinderAccountKind, State: "CONNECTED"}
+		if err = c.Store.UpsertAccount(ctx, account); err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 {
+			if err = c.Store.SetAccountMember(ctx, profile.ID, id, true); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err = c.projectFinderDevices(ctx, account, []finder.Device{{ID: "fixture-device", Name: "Same tablet", Status: "offline",
+			FamilyShared: true, LastSeen: report, Position: &finder.Position{Lat: 45, Lng: -75, Current: true}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	contactID, _, err := c.Store.EnsureIdentity(ctx, "qrcontacts", "fixture-family-contact", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = c.Store.SetIdentityName(ctx, contactID, "Alice Example"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = people.Resolve(ctx, c.Store, contactID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = c.people.Recompute(ctx); err != nil {
+		t.Fatal(err)
+	}
+	contact, _, _, err := c.Store.PersonOfIdentity(ctx, contactID)
+	if err != nil || contact == 0 {
+		t.Fatal("fixture contact unavailable", err)
+	}
+	before := read(store.EverythingProfile, 0)
+	if len(before) != 2 || before[0].PersonID == before[1].PersonID || before[0].ConversationID == before[1].ConversationID {
+		t.Fatal("same labels and provider device tokens crossed accounts")
+	}
+	ids := []int64{contact}
+	for _, device := range before {
+		if device.PersonID == contact || device.InMyProfile {
+			t.Fatal("family roster assumed a contact or self")
+		}
+		ids = append(ids, device.PersonID)
+	}
+	merged := finderCall[struct {
+		PersonID int64 `json:"person_id"`
+	}](t, c, "people.merge", map[string]any{"person_ids": ids}).PersonID
+	all := read(store.EverythingProfile, merged)
+	visible := read(profile.ID, merged)
+	if len(all) != 2 || all[0].ConversationID == all[1].ConversationID || len(visible) != 1 || visible[0].AccountID != accounts[0] {
+		t.Fatal("contact merge changed device identity or exposed the other account")
+	}
+	d := visible[0]
+	if d.MapContact == nil || d.MapContact.ID != merged || d.Location == nil || !d.Location.Current ||
+		d.Location.ObservedAt != report.UnixMilli() || d.Status != "offline" || d.Relationship != "family_shared" || d.CanPlaySound {
+		t.Fatal("fresh family position did not resolve through the exact reviewed person")
+	}
+	call(t, c, "profiles.exclude", map[string]any{"conversation_id": d.ConversationID, "profile_id": profile.ID, "excluded": true})
+	if len(read(profile.ID, merged)) != 0 {
+		t.Fatal("excluded device still supplies position")
+	}
+	call(t, c, "profiles.exclude", map[string]any{"conversation_id": d.ConversationID, "profile_id": profile.ID, "excluded": false})
+	call(t, c, "people.split", map[string]any{"person_id": merged, "identity_ids": []int64{d.IdentityID}})
+	if len(read(profile.ID, merged)) != 0 {
+		t.Fatal("a split device still contributes to its former contact")
+	}
+	separate := read(profile.ID, 0)
+	if len(separate) != 1 || separate[0].ConversationID != d.ConversationID || separate[0].Location == nil {
+		t.Fatal("unlinking changed the exact device observation")
 	}
 }
 

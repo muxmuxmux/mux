@@ -205,11 +205,11 @@ func TestProviderFinderRetainsExactLastPositionAcrossIncompleteRefreshes(t *test
 		t.Fatalf("unexpected initial observation: %+v", original.Location)
 	}
 
-	clock.Advance(15 * time.Minute)
+	clock.Advance(10 * time.Minute)
 	device.Status, device.LastSeen, device.Position, device.ModelName, device.DeviceType = "offline", time.Time{}, nil, "", ""
 	retained := project(device)
 	if retained.Location == nil || retained.Location.ObservedAt != start.UnixMilli() ||
-		retained.Location.ReceivedAt != start.UnixMilli() || retained.Location.Current || retained.LastSeenAt != 0 ||
+		retained.Location.ReceivedAt != start.UnixMilli() || !retained.Location.Current || retained.LastSeenAt != 0 ||
 		retained.ModelName != "iPhone" || retained.DeviceType != "iPhone" || retained.ConversationID != original.ConversationID {
 		t.Fatalf("an incomplete refresh erased, renewed, or reassigned the position: %+v", retained.Location)
 	}
@@ -229,6 +229,20 @@ func TestProviderFinderRetainsExactLastPositionAcrossIncompleteRefreshes(t *test
 	clock.Advance(15 * time.Minute)
 	if repeated := project(device); repeated.Location == nil || *repeated.Location != *moved.Location {
 		t.Fatalf("rereading the same report renewed it: %+v", repeated.Location)
+	}
+
+	// Repeated timestamps and coordinates identify the exact same Apple report.
+	device.LastSeen, device.Position = clock.Now(), &finder.Position{Lat: 46, Lng: -74, Current: false}
+	stale := project(device)
+	clock.Advance(time.Minute)
+	device.Position.Current = true
+	if sparse := project(device); sparse.Location == nil || sparse.Location.Current || *sparse.Location != *stale.Location {
+		t.Fatalf("a sparse reread restored a saved-only report: %+v", sparse.Location)
+	}
+	device.LastSeen = clock.Now()
+	moved = project(device)
+	if moved.Location == nil || !moved.Location.Current || moved.Location.ObservedAt != clock.Now().UnixMilli() {
+		t.Fatalf("a new exact-device report did not restore the position: %+v", moved.Location)
 	}
 
 	clock.Advance(48 * time.Hour)

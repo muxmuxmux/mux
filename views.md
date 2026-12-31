@@ -1159,7 +1159,9 @@ The user pins the chats and groups they care about to the top of the hub.
   an enabled category has a visible tile.
 - Hub rows, pins, chat headers and contact profiles use the same contact avatar, story ring and
   green dot as the Map. The dot shows when a verified network reports the person online or the
-  active profile can see their current location.
+  active profile can see their current location. A fresh Find My observation on a family device
+  linked to the contact supplies the same **Live location** dot, including while the device is
+  offline. The saved point can still show its report age after the dot expires.
   - Nearby endpoints come from the live rosters of enabled Bitchat, LocalSend, Bonjour chat, and
     paired, connected KDE Connect devices in the active profile. Paired Mux devices with a
     direct-message grant appear here with the same start-side green dot and **Online**, and the

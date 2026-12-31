@@ -79,6 +79,10 @@ internal fun DrawScope.drawMapPerson(marker: PlacedMapPerson, at: Offset, face: 
         drawText(text, topLeft = Offset(at.x - text.size.width / 2f, at.y - text.size.height / 2f), alpha = style.alpha)
     }
     if (storyUnseen != null) drawContactStoryRing(at, radius + 1.5f * d, storyUnseen, opacity)
+    if (marker.person.observationCount > 1) {
+        drawMapMarkerCount(at + Offset(face * 0.40f, -face * 0.42f), marker.person.observationCount, d,
+            measurer, surface, onSurface, style.alpha)
+    }
     if (presence) drawAvatarPresence(at, face, surface, opacity)
 }
 

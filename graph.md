@@ -935,16 +935,18 @@ context, so the layers merge instead of piling up.
 - **Photos** is a toggle in the floating Map filters. Opening the Map
   from a profile's places, or from a photo's Show on map, shows Photos for that visit without
   changing the remembered choice.
-- **Device locations** appear as the ordinary pins of their contacts on the People layer. They use
-  the contact’s avatar, normal marker layout and contact card. Each location keeps its device,
-  provider, account and observation time. When a contact has multiple devices, each available
-  location has its own pin and exact device chat. The pin announces the device name, any known
-  device type and the age of the report. Tap it to see those details and open that device chat.
-  Nearby devices and other contacts use the same
-  layout. Device locations are current or last reported positions alongside other contact
-  locations. They never supply a home address. They follow Graph and the active profile, and
-  are omitted in Incognito and shared map images. **Show on map** in a device chat centers its
-  latest available point. The Map explains if it cannot show that point.
+- **Device locations** use the normal contact marker layout and contact card. A marker
+  shows its representative device’s picture or a recognizable type icon. Apple Find My
+  devices linked to one contact share a pin when every pair of points is within 25 metres.
+  Devices farther apart keep separate pins. A grouped pin shows how many devices are there
+  and opens their exact names, types, accounts, report ages and device chats. Directions use
+  the representative device's point. A fresh iPhone is preferred, then another fresh device,
+  then the most recent last report. The contact card defaults to its preferred fresh Find My point.
+  Selecting an exact device or a live share uses that source's own location. Fitting the contact
+  includes its other visible locations. A last reported pin
+  cannot inherit another device's **Live** indicator. These locations follow Graph and the
+  active profile and are omitted in Incognito and shared map images. **Show on map** from a
+  device chat centers that exact device’s latest available point.
 - **Loading photos.** Turning Photos on or changing its person filter shows its
   progress at once: a progress ring around Map filters and a thin progress line along the top of the map,
   until the first photos are drawn. A failed read retries after 1, 2 and 4 seconds for the current

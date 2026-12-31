@@ -54,7 +54,7 @@ class WorldMapPresenceOffscreenTest {
         val device = FinderDeviceSummary(accountId = "fixture", provider = "applefindmy", deviceId = "watch", name = "Watch",
             personId = 1, conversationId = 55, mapContact = FinderMapContact(1, "Alice"), source = "provider",
             lastSeenAt = now, location = FinderLocation(45.4, -75.68, current = true))
-        val markers = liveContactMarkers(listOf(share)) + finderContactMarkers(listOf(device), now)
+        val markers = liveContactMarkers(listOf(share)) + finderMapLocations(listOf(device), now).markers
         val data = GraphMapData(people = distinctWorldMapPeople(markers, exact = false))
         val camera = GeoCamera(45.4, -75.69, 12)
         val projection = MapProjection(camera, 256.0, 280.0, 200.0)

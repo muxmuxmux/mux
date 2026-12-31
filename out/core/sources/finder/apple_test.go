@@ -317,7 +317,7 @@ func TestAppleFindMyUsesVerifiedDiscoveryAndOneSoundRequest(t *testing.T) {
 	}
 }
 
-func TestAppleFindMyPositionCarriesExplicitCurrentEvidence(t *testing.T) {
+func TestAppleFindMyFamilyPositionIsIndependentOfDeviceReachability(t *testing.T) {
 	lat, lng, ts := 45.0, -75.0, int64(1790000000000)
 	yes, no := true, false
 	position := icloud.FindMyLocation{Latitude: &lat, Longitude: &lng, TimeStamp: &ts}
@@ -329,7 +329,7 @@ func TestAppleFindMyPositionCarriesExplicitCurrentEvidence(t *testing.T) {
 	}{
 		{"current", &no, &yes, &ts, true},
 		{"stale", &yes, &yes, &ts, false},
-		{"unknown", nil, &yes, &ts, false},
+		{"flags omitted", nil, nil, &ts, true},
 		{"still locating", &no, &no, &ts, false},
 		{"undated", &no, &yes, nil, false},
 	} {
@@ -337,12 +337,36 @@ func TestAppleFindMyPositionCarriesExplicitCurrentEvidence(t *testing.T) {
 			report := position
 			report.IsOld, report.LocationFinished, report.TimeStamp = test.old, test.finished, test.timestamp
 			got := appleDevice(&icloud.FindMyDeviceDescription{
-				Device: icloud.FindMyDevice{Location: nullable.NewNullableWithValue(report)},
+				Device: icloud.FindMyDevice{Location: nullable.NewNullableWithValue(report), FmlyShare: &yes},
+				Status: icloud.FindMyDeviceStatus{DeviceStatus: nullable.NewNullableWithValue("offline")},
 			})
-			if got.Position == nil || got.Position.Current != test.want {
+			if got.Status != "offline" || !got.FamilyShared || got.Position == nil || got.Position.Current != test.want {
 				t.Fatalf("position = %+v, want current = %t", got.Position, test.want)
 			}
 		})
+	}
+}
+
+func TestAppleFindMyDeviceTypeUsesProviderMetadata(t *testing.T) {
+	model, laptop, genericMac, mini := "iPhone14,3", "MacBookPro17,1", "Mac19,1", "Mac mini"
+	for _, tc := range []struct {
+		label, reported string
+		model           *string
+		want            string
+	}{
+		{"Alice's mobile", "Unknown", &model, "iPhone"},
+		{"Alice's iPhone", "Unknown", nil, "Unknown"},
+		{"Alice's iPhone", "iPad", &model, "iPad"},
+		{"Work computer", "Mac", &laptop, "MacBook"},
+		{"Family computer", "iMac", &genericMac, "iMac"},
+		{"The other computer", "Mac", &mini, "Mac mini"},
+		{"MacBook in device name", "Mac", nil, "Mac"},
+	} {
+		got := appleDevice(&icloud.FindMyDeviceDescription{Name: tc.label, DeviceType: tc.reported,
+			Device: icloud.FindMyDevice{RawDeviceModel: tc.model}})
+		if got.DeviceType != tc.want || got.Name != tc.label {
+			t.Fatalf("device class = %q, want %q", got.DeviceType, tc.want)
+		}
 	}
 }
 

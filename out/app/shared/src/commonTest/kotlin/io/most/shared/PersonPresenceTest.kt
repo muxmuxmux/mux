@@ -22,14 +22,34 @@ class PersonPresenceTest {
             5L to PersonPresence.Live), resolvePersonPresence(online, live, listOf(finder), now))
         assertEquals(mapOf(1L to PersonPresence.Online, 2L to PersonPresence.Online),
             resolvePersonPresence(online, live, listOf(finder, finder.copy(personId = 6),
-                finder.copy(personId = 7, mapContact = FinderMapContact(7, "Rowan"), source = "manual")), now + 300_000))
+                finder.copy(personId = 7, mapContact = FinderMapContact(7, "Rowan"), source = "manual")), now + 900_000))
         assertEquals(mapOf(5L to PersonPresence.Live),
             resolvePersonPresence(emptyList(), emptyList(), listOf(finder, finder.copy(personId = 6)), now))
     }
 
     @Test
+    fun offlineFamilyDeviceSuppliesOneCanonicalLivePresenceUntilItsReportExpires() {
+        val report = 1_000_000L
+        val now = report + 600_000L
+        val family = FinderDeviceSummary("fixture-account", "applefindmy", "fixture-device", "Tablet",
+            status = "offline", source = "provider", relationship = "family_shared", personId = 8, conversationId = 24,
+            mapContact = FinderMapContact(8, "Alice"),
+            location = FinderLocation(45.1, -75.0, current = true, observedAt = report, receivedAt = now))
+        val visible = listOf(family, family.copy(deviceId = "second-device", conversationId = 25),
+            family.copy(personId = 9), family.copy(personId = 10, mapContact = null))
+        assertEquals(mapOf(8L to PersonPresence.Live), resolvePersonPresence(emptyList(), emptyList(), visible, now))
+        val scoped = ScopedPersonPresence("fixture-profile", emptyList(), LiveMapRead(emptyList()), FinderDevicesState(visible),
+            now, mapOf(8L to PersonPresence.Live), {}, ForegroundSelfPresence())
+        assertEquals(listOf(OnlineContact(8, "Alice", locationOnly = true)), scoped.shortcutPeople())
+        assertTrue(family.contactMapMarker(now)?.observationLive == true)
+        val expire = report + 900_000L
+        assertFalse(checkNotNull(family.contactMapMarker(expire)).observationLive)
+        assertEquals(emptyMap(), resolvePersonPresence(emptyList(), emptyList(), visible, expire))
+    }
+
+    @Test
     fun shortcutsReuseOnlyCurrentContactObservationsAndPreferRealOnlineAccounts() {
-        val now = 500_000L
+        val now = 1_500_000L
         val live = listOf(
             LivePosition(personId = 2, name = "Alice", lat = 45.0, lng = -75.0, updatedTs = now - 1),
             LivePosition(personId = 3, name = "Ren", lat = 45.0, lng = -75.0, updatedTs = now - 1),
@@ -40,7 +60,8 @@ class PersonPresenceTest {
         val online = listOf(OnlineContact(1, nearbyOnly = true), OnlineContact(2, nearbyOnly = true),
             OnlineContact(3, name = "Ren", networks = listOf("discord")))
         val finder = listOf(watch, watch.copy(personId = 5, deviceId = "other"), watch.copy(
-            personId = 6, conversationId = 12, mapContact = FinderMapContact(6, "Jamie"), lastSeenAt = 1,
+            personId = 6, conversationId = 12, mapContact = FinderMapContact(6, "Jamie"),
+            location = watch.location?.copy(observedAt = now - 900_000L, receivedAt = now),
         ))
         val scoped = ScopedPersonPresence("fixture", online, LiveMapRead(live), FinderDevicesState(devices = finder), now,
             mapOf(7L to PersonPresence.SelfLive), {}, ForegroundSelfPresence())

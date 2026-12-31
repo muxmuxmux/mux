@@ -69,8 +69,8 @@ class MapLocationAccessOffscreenTest {
                 val preview = rememberFinderDevices(api, GlobalProfileId, enabled = true, personId = 3, withMapContact = true)
                 Column {
                     if (liveContactMarkers(moving).isNotEmpty()) Text("Moving contact")
-                    if (finderContactMarkers(world.visibleOnMap(mineOnly = false), now).isNotEmpty()) Text("World device")
-                    if (finderContactMarkers(preview.visibleOnMap(mineOnly = false), now).isNotEmpty()) Text("Contact preview device")
+                    if (finderMapLocations(world.visibleOnMap(mineOnly = false), now).markers.isNotEmpty()) Text("World device")
+                    if (finderMapLocations(preview.visibleOnMap(mineOnly = false), now).markers.isNotEmpty()) Text("Contact preview device")
                 }
             }) {
                 val labels = listOf("Moving contact", "World device", "Contact preview device")

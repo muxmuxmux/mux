@@ -2,17 +2,22 @@
 
 An Apple Find My account signs in to Apple and reads the devices Apple makes available to that
 account in Find My, including Family Sharing devices. Device details show the
-status and last-seen time the provider reports. The contact’s Map shows the most recent point
-for each visible device, identified by its device name and any model name the provider supplies.
-Device pins use the same circle size and indicators as other map pins. They show the exact
-device’s saved picture when available, or an icon based on its reported device type.
-Tapping a pin shows the device, provider, account and position report time. A newer point
-moves that pin without keeping a movement trail.
-A provider position marked current and reported within the past five minutes shows a green
-**Live** indicator. The indicator expires at five minutes even if Mux rereads the same report.
-The last saved point stays on the Map with its report age even after a failed check. An undated
-point stays visible with its report time unavailable. A check that returns the same report, an
+status and last-seen time the provider reports. The contact’s Map shows the most recent points
+for its visible devices. Apple Find My devices linked to the same contact share a pin when every
+pair of points is within 25 metres. The pin prefers a fresh iPhone, then another fresh device,
+then the most recent saved report. Device pins use the same circle size and indicators as other
+map pins. They show the representative device’s saved picture when available, or an icon based on
+its reported type. Tapping a pin shows each device, its name and type, provider, account, report
+time, and exact device chat. A newer point updates the Map without keeping a movement trail.
+A Find My report with valid coordinates and a provider timestamp less than 15 minutes old
+shows a green **Live** indicator unless Apple marks the location old or unfinished. An offline
+device can still have a fresh location. The indicator expires 15 minutes after the provider's
+report, even if Mux rereads it or receives device status without a new position. The last saved
+point stays on the Map with its report age even after a failed check. An undated point stays
+visible with its report time unavailable. A check that returns the same report, an
 older report, no position, or an incomplete device list does not erase or renew a newer point.
+An Apple point already saved without **Live** stays saved-only when the same coordinates and
+provider timestamp are returned again. A newer report can supply a new **Live** indicator.
 An undated reply does not replace a point with a known report time. If the provider explicitly
 disables location access for the device, Mux clears its saved point. Account and profile visibility
 still apply. A device for which Mux has no saved position has no Map pin.
@@ -27,10 +32,14 @@ shows it once with ownership unverified. That roster cannot enable Play Sound, g
 in My profile, or suggest a contact link for it. Mux can keep the newest valid point returned
 for that exact device in the same account unless a duplicate explicitly disables location.
 Confirmed owned devices with an exact verified match to [My profile](people.md#marking-yourself)
-join it automatically. Devices without that match remain independent, and family-shared observations
-can still be linked manually. Use Remove in My addresses to stop grouping an exact device automatically.
-You can link a device to a contact using Merge from its contact profile. Its channel shows the saved observation
-and up to 20 past status changes without generating messages, unread counts or notifications.
+join it automatically. Apple identifies family sharing without identifying the matching Mux
+contact. Use **Merge** from the device's contact profile to link the exact device to its owner.
+The link follows the person's current merge and split choices. Scoped fresh observations then
+show the green **Live location** dot on that contact in the Hub, chats, profile and Map. Several
+linked devices share the contact's dot and keep their exact device channels and observations.
+Use **Remove** in **My addresses** to stop grouping an exact device automatically. Its channel
+shows the saved observation and up to 20 past status changes without generating messages, unread
+counts or notifications.
 For connected accounts, a new check or last-seen time updates the current observation without
 adding another status entry.
 The device’s exact channel opens a chat with its recorded observations in the timeline. A Hub row

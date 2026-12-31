@@ -82,14 +82,15 @@ class FinderDeviceChatTest {
         )
         val devices = listOf(
             snapshot,
+            // Nearby on screen, but farther apart than the geographic co-location tolerance.
             snapshot.copy(conversationId = 8, deviceId = "two", name = "Headphones", avatar = "", deviceType = "AirPods",
-                relationship = "family_shared", inMyProfile = false),
+                relationship = "family_shared", inMyProfile = false, location = snapshot.location?.copy(lng = -75.699)),
             snapshot.copy(conversationId = 9, deviceId = "three", location = null),
             snapshot.copy(conversationId = 10, deviceId = "four", location = snapshot.location?.copy(lat = 100.0)),
             snapshot.copy(conversationId = 11, deviceId = "five", mapContact = null),
         )
         val ordinary = GraphMapPerson(id = 4, name = "Bob", lat = 45.4, lon = -75.7)
-        val markers = finderContactMarkers(devices, 0) + (ordinary.stableKey to ordinary)
+        val markers = finderMapLocations(devices, 0).markers + (ordinary.stableKey to ordinary)
         val projection = MapProjection(GeoCamera(45.4, -75.7, 13), 256.0, 400.0, 400.0)
         val placed = MapPeopleLayout(markers.values, exact = false, zoom = 13.0, tilePx = 256.0, density = 1f)
             .visible(projection, mapPersonDp(13.0), margin = 0f)
@@ -118,8 +119,9 @@ class FinderDeviceChatTest {
         val fresh = checkNotNull(device.contactMapMarker(1_000_000))
         assertTrue(fresh.observationLive)
         assertFalse(device.hasLiveLocation(899_999))
-        assertFalse(device.hasLiveLocation(1_200_000))
-        assertFalse(device.copy(recordedAt = 1_200_000).hasLiveLocation(1_200_000))
+        assertTrue(device.hasLiveLocation(1_500_000))
+        assertFalse(device.hasLiveLocation(1_800_000))
+        assertFalse(device.copy(recordedAt = 1_800_000).hasLiveLocation(1_800_000))
         assertFalse(device.copy(source = "manual").hasLiveLocation(1_000_000))
         assertFalse(device.copy(location = device.location?.copy(current = false)).hasLiveLocation(1_000_000))
         val moved = checkNotNull(device.copy(location = FinderLocation(45.0, -75.0, current = true),
