@@ -1,5 +1,8 @@
 package io.most.shared
 
+import kotlin.math.abs
+import kotlin.math.sqrt
+
 /** How firm and how many back-and-forth movements make a shake (login-and-health.md "Feedback"). */
 enum class ShakeSensitivity(val key: String, val label: String, val thresholdG: Float, val reversals: Int) {
     Low("low", "Low", 3.2f, 4),
@@ -14,11 +17,11 @@ enum class ShakeSensitivity(val key: String, val label: String, val thresholdG: 
 /**
  * Recognises a deliberate back-and-forth shake (login-and-health.md "Feedback") from raw
  * accelerometer samples in m/s² (gravity included). A low-pass filter tracks gravity; the rest is
- * the phone's own movement. A shake is [ShakeSensitivity.reversals] changes of direction along one
- * dominant axis within [windowMs], each jolt at least [ShakeSensitivity.thresholdG] of linear
- * acceleration. A single jolt, a slide or a lift (one push and one stop), walking (soft bumps) and
- * movement while the phone stays lying flat do not count; after a shake nothing counts for
- * [cooldownMs].
+ * the phone's own movement. A shake is [ShakeSensitivity.reversals] changes along the physical
+ * direction of the first jolt within [windowMs], each jolt at least [ShakeSensitivity.thresholdG]
+ * of linear acceleration along that direction. A single jolt, a slide or a lift (one push and one
+ * stop), walking (soft bumps), and movement while the phone stays lying flat do not count. After
+ * a shake nothing counts for [cooldownMs].
  */
 class ShakeDetector(
     var sensitivity: ShakeSensitivity = ShakeSensitivity.Normal,
@@ -27,9 +30,10 @@ class ShakeDetector(
     private val maxGapMs: Long = 450,
     private val cooldownMs: Long = 3_000,
 ) {
-    private data class Peak(val timeMs: Long, val axis: Int, val sign: Int, val flat: Boolean)
+    private data class Peak(val timeMs: Long, val sign: Int, val flat: Boolean)
 
     private val gravity = FloatArray(3)
+    private val direction = FloatArray(3)
     private var lastTime = -1L
     private var started = false
     private val peaks = ArrayDeque<Peak>()
@@ -50,24 +54,28 @@ class ShakeDetector(
         val alpha = dt / (400f + dt)
         for (i in 0..2) gravity[i] += alpha * (raw[i] - gravity[i])
         if (timeMs - lastShake < cooldownMs) return false
-        val lin = FloatArray(3) { raw[it] - gravity[it] }
-        var axis = 0
-        for (i in 1..2) if (kotlin.math.abs(lin[i]) > kotlin.math.abs(lin[axis])) axis = i
-        val g = kotlin.math.abs(lin[axis]) / GRAVITY
+        val linear = FloatArray(3) { raw[it] - gravity[it] }
+        val magnitude = sqrt(linear[0] * linear[0] + linear[1] * linear[1] + linear[2] * linear[2])
+        val threshold = sensitivity.thresholdG * GRAVITY
         while (peaks.isNotEmpty() && timeMs - peaks.first().timeMs > windowMs) peaks.removeFirst()
-        if (g < sensitivity.thresholdG) return false
-        val sign = if (lin[axis] > 0) 1 else -1
-        val gn = kotlin.math.sqrt(gravity[0] * gravity[0] + gravity[1] * gravity[1] + gravity[2] * gravity[2])
-        val flat = gn > 0 && kotlin.math.abs(gravity[2]) / gn > 0.9f
+        if (magnitude < threshold || !magnitude.isFinite()) return false
+        val gn = sqrt(gravity[0] * gravity[0] + gravity[1] * gravity[1] + gravity[2] * gravity[2])
+        val flat = gn > 0 && abs(gravity[2]) / gn > 0.9f
         val last = peaks.lastOrNull()
+        if (last == null || timeMs - last.timeMs > maxGapMs) {
+            beginShake(linear, magnitude, timeMs, flat)
+            return false
+        }
+        // Project onto the first jolt's direction, whichever way it lies across the phone.
+        val along = linear[0] * direction[0] + linear[1] * direction[1] + linear[2] * direction[2]
+        if (abs(along) < maxOf(threshold, MIN_DIRECTION_ALIGNMENT * magnitude)) return false
+        val sign = if (along > 0) 1 else -1
+        val gap = timeMs - last.timeMs
         when {
             // The same jolt, still above the threshold.
-            last != null && last.axis == axis && last.sign == sign && timeMs - last.timeMs < maxGapMs -> return false
-            // A change of direction along the same axis, soon enough after the last jolt.
-            last != null && last.axis == axis && last.sign != sign && timeMs - last.timeMs in minGapMs..maxGapMs ->
-                peaks.addLast(Peak(timeMs, axis, sign, flat))
-            // Anything else starts over.
-            else -> { peaks.clear(); peaks.addLast(Peak(timeMs, axis, sign, flat)) }
+            last.sign == sign && gap < maxGapMs -> return false
+            last.sign != sign && gap >= minGapMs -> peaks.addLast(Peak(timeMs, sign, flat))
+            else -> beginShake(linear, magnitude, timeMs, flat)
         }
         if (peaks.size - 1 < sensitivity.reversals) return false
         // A phone that stayed lying flat throughout is being slid or bumped on a table, not shaken.
@@ -78,8 +86,15 @@ class ShakeDetector(
         return true
     }
 
+    private fun beginShake(linear: FloatArray, magnitude: Float, timeMs: Long, flat: Boolean) {
+        for (i in direction.indices) direction[i] = linear[i] / magnitude
+        peaks.clear()
+        peaks.addLast(Peak(timeMs, 1, flat))
+    }
+
     private companion object {
         const val GRAVITY = 9.80665f
+        const val MIN_DIRECTION_ALIGNMENT = 0.8f
     }
 }
 

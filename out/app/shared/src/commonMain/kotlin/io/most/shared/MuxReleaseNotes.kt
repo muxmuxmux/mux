@@ -4,6 +4,7 @@ package io.most.shared
 // Dates come from the recorded package version codes at the cited revisions.
 // Archived entries have versioned build notes but no retained delivery evidence used by this catalog.
 internal val muxReleaseHistory = ReleaseHistory(listOf(
+    release("1.0.153", "2026-12-30", "Shake diagonally to open the feedback sheet on Android.", "Accept or decline LocalSend offers from the merged contact chat."),
     release("1.0.152", "2026-12-30", "Check for newer public GitHub updates on official Android developer builds and confirm before installing."),
     release("1.0.151", "2026-12-30", "Choose avatar pins or pinned rows in Pin settings, show pins in Inbox activity, and reorder shortcuts.", "Jump to new or latest messages and see one Inbox entry for paired copies of the same chat.", "Mux AI can use visible messages from the open chat when you send from its floating panel, including merged chats."),
     release("1.0.150", "2026-12-30", "Open Map from a profile to fit that contact’s visible locations above the card, including your own permitted phone location.", "Keep the last saved Find My pin and its report age visible when a check fails.", "See why Find My is waiting. Mux limits its own retry delays to one hour and honors longer waits from Apple."),
