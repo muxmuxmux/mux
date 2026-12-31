@@ -1,0 +1,17 @@
+{
+  "description": "Returns one of this client's drafts with its revision.",
+  "parameters": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      {{>includes/tool-parameters/profile.mustache}},
+      "draft_id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "profile_id",
+      "draft_id"
+    ]
+  }
+}
