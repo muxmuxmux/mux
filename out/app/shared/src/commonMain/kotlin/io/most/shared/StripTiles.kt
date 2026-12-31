@@ -14,7 +14,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-// The pin strip's tiers (views.md "Pinning"): pins, stories, statuses, online people, nearby.
+// Saved pins come first. The remaining shortcuts follow the order in Pin settings (views.md "Pinning").
 
 /** A person a connected account currently reports as online (chat-networks.md "Contact presence"). */
 @Serializable
@@ -23,6 +23,8 @@ data class OnlineContact(
     val name: String = "",
     val avatar: String = "",
     val networks: List<String> = emptyList(),
+    val nearbyOnly: Boolean = false,
+    val locationOnly: Boolean = false,
 ) {
     val key: String get() = "online:$personId"
 }
@@ -48,7 +50,7 @@ internal sealed interface StripTile {
     }
 
     data class Nearby(val endpoint: NearbyEndpoint) : StripTile {
-        override val key: String get() = endpoint.key
+        override val key: String get() = endpoint.tileKey
     }
 }
 
@@ -75,33 +77,43 @@ internal fun interleaveStories(stories: List<GraphStoryPerson>): List<GraphStory
     return out
 }
 
-/**
- * The strip's tiles after the pins (views.md "Pinning"): new stories, statuses, online people,
- * nearby endpoints, then viewed stories last. A person appears once, in the first tier that has
- * them, and a pinned person has no extra tile, viewed or not.
- */
+internal fun Thread.pinStoryScope(): Long? = personId?.takeIf { it > 0 }
+    ?: groupId.takeIf { it > 0 }?.let { -it }
+    ?: conversationId.takeIf { it > 0 }?.let { -it }
+
+/** Each contact uses the first enabled category in their saved order. */
 internal fun stripTiles(
     pins: List<Thread>,
     stories: List<GraphStoryPerson>,
     steamPlaying: List<SteamPlayingContact>,
     online: List<OnlineContact>,
     endpoints: List<NearbyEndpoint>,
-): List<StripTile> {
-    val pinnedScopes = pins.mapNotNull { it.personId ?: (-it.conversationId).takeIf { id -> id < 0 } }.toSet()
-    val seen = pinnedScopes.toMutableSet()
-    val unpinned = unpinnedStoryPeople(stories, pinnedScopes)
-    val out = ArrayList<StripTile>()
-    val (newStories, viewedStories) = unpinned.filter { !it.isStatus }.partition { it.unseenTs > 0 }
-    interleaveStories(newStories).forEach { if (seen.add(it.stripId)) out += StripTile.Story(it) }
-    unpinned.filter { it.isStatus }.sortedByDescending { it.preview.ts }
-        .forEach { if (seen.add(it.stripId)) out += StripTile.Status(it) }
-    // Viewed stories go last; hold their people so a later tier does not take them.
-    val viewed = interleaveStories(viewedStories).filter { seen.add(it.stripId) }
-    steamPlaying.forEach { if (seen.add(it.personId)) out += StripTile.Playing(it) }
-    online.forEach { if (seen.add(it.personId)) out += StripTile.Online(it) }
-    nearbyEndpointTiles(endpoints, pins).forEach { out += StripTile.Nearby(it) }
-    viewed.forEach { out += StripTile.Story(it) }
-    return out
+    preferences: PinPreferences = PinPreferences(),
+): List<StripTile> = buildList {
+    val seen = pins.mapNotNullTo(mutableSetOf()) { it.pinStoryScope() }
+    for (category in preferences.categories.distinct()) {
+        if (category in preferences.hiddenCategories) continue
+        when (category) {
+            PinShortcutCategory.Nearby -> for (endpoint in nearbyEndpointTiles(endpoints, pins)) {
+                if (endpoint.personId <= 0 || seen.add(endpoint.personId)) add(StripTile.Nearby(endpoint))
+            }
+            PinShortcutCategory.Online -> for (contact in online) {
+                if ((!contact.nearbyOnly || contact.locationOnly) && contact.personId > 0 && seen.add(contact.personId)) {
+                    add(StripTile.Online(contact))
+                }
+            }
+            PinShortcutCategory.Stories -> {
+                val (statuses, storyEntries) = unpinnedStoryPeople(stories, seen).partition { it.isStatus }
+                val (unviewed, viewed) = storyEntries.partition { it.unseenTs > 0 }
+                for (story in interleaveStories(unviewed)) if (seen.add(story.stripId)) add(StripTile.Story(story))
+                for (status in statuses.sortedByDescending { it.preview.ts }) if (seen.add(status.stripId)) add(StripTile.Status(status))
+                for (story in interleaveStories(viewed)) if (seen.add(story.stripId)) add(StripTile.Story(story))
+            }
+            PinShortcutCategory.Activity -> for (friend in steamPlaying) {
+                if (friend.personId > 0 && seen.add(friend.personId)) add(StripTile.Playing(friend))
+            }
+        }
+    }
 }
 
 @Composable
@@ -118,7 +130,7 @@ internal fun rememberOnlinePeople(api: Api, profileId: String?, visible: Boolean
             api.client.events.collect {
                 if (it.isPeopleEvent() || it.type() in setOf(
                     "presence.changed", "profile.about.changed", "steam.presence.changed",
-                    "account.changed", "profiles.changed",
+                    "account.changed", "profiles.changed", "devicesync.changed", "settings.changed",
                 )) refresh.trySend(Unit)
             }
         }

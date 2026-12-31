@@ -16,8 +16,9 @@ internal const val HubChatPageSize = 40
 
 internal class HubThreadPaging {
     var page by mutableStateOf<HubThreadPage?>(null)
-    private var refreshingRows by mutableStateOf<List<Thread>?>(null)
-    val visibleRows: List<Thread>? get() = refreshingRows ?: page?.threads
+    private var refreshPreview by mutableStateOf<HubThreadPage?>(null)
+    val visibleRows: List<Thread>? get() = (refreshPreview ?: page)?.threads
+    val visiblePins: List<Thread>? get() = (refreshPreview ?: page)?.pins
     var refreshing by mutableStateOf(false)
     var loading by mutableStateOf(false)
     var failed by mutableStateOf(false)
@@ -34,7 +35,7 @@ internal class HubThreadPaging {
         }
         val checked = head.threads.toMutableList()
         val checkedIds = checked.mapTo(HashSet()) { it.id }
-        refreshingRows = head.threads + previous.threads.filterNot { it.id in checkedIds }
+        refreshPreview = head.copy(threads = head.threads + previous.threads.filterNot { it.id in checkedIds })
         try {
             var nextCursor: String? = head.nextCursor
             while (checked.size < previous.threads.size) {
@@ -46,9 +47,9 @@ internal class HubThreadPaging {
                 nextCursor = older.nextCursor?.takeUnless { it == cursor }
                 if (checked.size == before) break
             }
-            return HubThreadPage(checked, nextCursor).also { page = it }
+            return head.copy(threads = checked, nextCursor = nextCursor).also { page = it }
         } finally {
-            refreshingRows = null
+            refreshPreview = null
         }
     }
 }
@@ -77,6 +78,7 @@ internal class HubThreadUpdates {
 internal fun HubThreadPage.appendPage(older: HubThreadPage): HubThreadPage = HubThreadPage(
     threads = (threads + older.threads).distinctBy { it.id },
     nextCursor = older.nextCursor?.takeUnless { it == nextCursor },
+    pins = pins,
 )
 
 internal fun nearHubListEnd(lastVisible: Int?, itemCount: Int) =

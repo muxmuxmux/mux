@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/oapi-codegen/nullable"
 	"github.com/portpowered/go-icloud/pkg/icloud"
@@ -116,6 +117,41 @@ func TestAppleFindMyColdCheckLocatesOnce(t *testing.T) {
 	}
 }
 
+func TestAppleFindMyRateLimitKeepsFullRetryAfter(t *testing.T) {
+	for _, explicit := range []bool{true, false} {
+		token := "synthetic-session"
+		auth := icloud.AuthContext{AccountID: "fixture-owner", ClientID: "fixture-client",
+			FindMyServiceURL: "https://fixture-find.icloud.com", SessionToken: &token}
+		encoded, err := json.Marshal(auth)
+		if err != nil {
+			t.Fatal(err)
+		}
+		calls := 0
+		deadline := time.Now().Add(10 * time.Hour).Truncate(time.Second)
+		sdk, err := icloud.New(icloud.WithHTTPTransport(appleTransport{base: appleFixtureTransport(func(*http.Request) (*http.Response, error) {
+			calls++
+			header := http.Header{"Content-Type": {"application/json"}}
+			if explicit {
+				header.Set("Retry-After", deadline.UTC().Format(http.TimeFormat))
+			}
+			return &http.Response{StatusCode: http.StatusTooManyRequests, Header: header,
+				Body: io.NopCloser(strings.NewReader("{}"))}, nil
+		})}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = (&Apple{sdk: sdk}).Open(t.Context(), AccountID(AppleNetwork, auth.AccountID), encoded, nil)
+		var retry *RetryAfter
+		var failure *AppleRefreshFailure
+		if calls != 1 || !errors.As(err, &retry) || !errors.As(err, &failure) || failure.Status != 429 || retry.Fallback == explicit {
+			t.Fatalf("provider rate limit lost its source: %d requests, %v", calls, err)
+		}
+		if explicit && !retry.At.Equal(deadline) {
+			t.Fatalf("provider deadline = %v, expected %v", retry.At, deadline)
+		}
+	}
+}
+
 func TestAppleFindMyExpiredSessionRecoversOnlyForTheSameAccount(t *testing.T) {
 	const renewedOrigin = "https://renewed-find.icloud.com"
 	for _, tt := range []struct {
@@ -133,6 +169,7 @@ func TestAppleFindMyExpiredSessionRecoversOnlyForTheSameAccount(t *testing.T) {
 		{"foreign service", "fixture-owner", "https://icloud.com.fixture.invalid", http.StatusOK, false, ErrUnavailable},
 		{"unencrypted Apple service", "fixture-owner", "http://renewed-find.icloud.com", http.StatusOK, false, ErrUnavailable},
 		{"transient provider error", "", "", http.StatusServiceUnavailable, false, ErrUnavailable},
+		{"Apple setup refuses renewal with 421", "", "", http.StatusMisdirectedRequest, false, ErrUnavailable},
 		{"rejected saved credentials", "", "", http.StatusUnauthorized, false, ErrSignIn},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -210,6 +247,9 @@ func TestAppleFindMyExpiredSessionRecoversOnlyForTheSameAccount(t *testing.T) {
 				if tt.authStatus != http.StatusOK &&
 					(failure.Stage != "renew" || failure.Status != tt.authStatus) {
 					t.Fatal("renewal failure lost its phase or HTTP status")
+				}
+				if tt.authStatus == http.StatusMisdirectedRequest && failure.Kind != "renewal-refused" {
+					t.Fatalf("incorrect 421 renewal classification: %s", failure.Kind)
 				}
 				if session != nil || oldFindCalls != 1 || newFindCalls != 0 {
 					t.Fatal("failed renewal opened a second Find My session")

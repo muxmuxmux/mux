@@ -118,13 +118,21 @@ class AppUpdateTest {
         assertNotNull(AppUpdatePolicy.verifyApk(m, o, installed, apkSha, apk(pkg = "com.example.other")))
         assertNotNull(AppUpdatePolicy.verifyApk(m, o, installed, apkSha, apk(code = 2030010099)))
         assertNotNull(AppUpdatePolicy.verifyApk(m, o, installed, apkSha, apk(debuggable = true)))
+        assertNotNull(AppUpdatePolicy.verifyApk(m, o, installed.copy(versionCode = o.versionCode), apkSha, apk()))
     }
 
-    @Test fun debuggableOrNonDirectIsDisabled() {
+    @Test fun onlyAnOfficialDirectDeveloperBuildCanReadThePublicFeed() {
+        val official = installed.copy(signingCertSha256 = AppUpdatePolicy.DIRECT_SIGNING_CERT_SHA256)
         assertTrue(AppUpdatePolicy.enabled(direct = true, debuggable = false))
+        assertTrue(AppUpdatePolicy.enabled(direct = true, debuggable = true, installed = official))
         assertFalse(AppUpdatePolicy.enabled(direct = true, debuggable = true))
-        assertFalse(AppUpdatePolicy.enabled(direct = false, debuggable = false))
-        assertFalse(AppUpdatePolicy.enabled(direct = false, debuggable = true))
+        assertFalse(AppUpdatePolicy.enabled(direct = true, debuggable = true, installed = installed))
+        assertFalse(AppUpdatePolicy.enabled(direct = true, debuggable = true,
+            installed = official.copy(signingCertSha256 = null)))
+        assertFalse(AppUpdatePolicy.enabled(direct = true, debuggable = true,
+            installed = official.copy(packageName = "io.most.app.benchmark")))
+        assertFalse(AppUpdatePolicy.enabled(direct = false, debuggable = false, installed = official))
+        assertFalse(AppUpdatePolicy.enabled(direct = false, debuggable = true, installed = official))
     }
 
     @Test fun sixHourThrottle() {
@@ -179,7 +187,7 @@ class AppUpdateTest {
             installs++
             installGate?.await()
             if (!installStarts) return false
-            sessions += AppUpdatePolicy.installSession(sdkInt, automatic)
+            sessions += AppUpdatePolicy.installSession(sdkInt, automatic, developerBuild = debuggable)
             pendingReport = installerReports to automatic
             return true
         }
@@ -281,6 +289,56 @@ class AppUpdateTest {
         f.clock += 7 * 60 * 60_000L
         u.periodic()
         assertEquals(2, f.fetched.size)
+    }
+
+    private fun officialDeveloperBuild() = fakes().apply {
+        val cert = AppUpdatePolicy.DIRECT_SIGNING_CERT_SHA256
+        debuggable = true
+        installedApp = installed.copy(signingCertSha256 = cert)
+        feed = fixture.replace(certA, cert)
+        downloaded = apkSha to apk(signers = listOf(cert), lineage = listOf(cert))
+    }
+
+    @Test fun officialDeveloperBuildDownloadsButRequiresAnExplicitConfirmedPublicInstall() = runTest {
+        val f = officialDeveloperBuild().apply { installerReports = InstallerStatus.PendingUserAction }
+        val u = updater(f)
+        u.periodic()
+        assertEquals(AppUpdateState.Status.Ready, u.state.value.status)
+        assertTrue(u.state.value.developerBuild)
+        assertFalse(u.state.value.silentSupported)
+        assertEquals(1, f.downloads)
+        u.autoInstall { error("A developer build must not begin an unattended install") }
+        assertEquals(0, f.installs)
+
+        u.install()
+        assertEquals(1, f.installs)
+        assertEquals(InstallSession.UserAction.Required, f.sessions.single().userAction)
+        assertEquals(InstallerAction.ShowConfirmation, f.deliver(u))
+    }
+
+    @Test fun githubUpdateStopsWhenAdbAlreadyInstalledTheSameOrANewerBuild() = runTest {
+        val offeredCode = manifest().androidVersionCode
+        for (installedCode in listOf(offeredCode, offeredCode + 1)) {
+            val f = officialDeveloperBuild()
+            val u = updater(f)
+            u.check()
+            assertTrue(f.exists())
+            f.installedApp = f.installedApp.copy(versionCode = installedCode)
+            u.install()
+            assertEquals(0, f.installs)
+            u.check()
+            assertEquals(AppUpdateState.Status.UpToDate, u.state.value.status)
+            assertFalse(f.exists())
+        }
+    }
+
+    @Test fun officialDeveloperBuildDoesNotDownloadAReleaseSignedByAnotherKey() = runTest {
+        val f = officialDeveloperBuild().apply { feed = fixture }
+        val u = updater(f)
+        u.check()
+        assertEquals(AppUpdateState.Status.Failed, u.state.value.status)
+        assertEquals(0, f.downloads)
+        assertEquals(0, f.installs)
     }
 
     @Test fun disabledUpdaterNeverTouchesTheNetwork() = runTest {
@@ -522,6 +580,8 @@ class AppUpdateTest {
         assertEquals(InstallSession.UserAction.NotRequired, AppUpdatePolicy.installSession(31, automatic = true).userAction)
         assertEquals(InstallSession.UserAction.Default, AppUpdatePolicy.installSession(30, automatic = true).userAction)
         assertEquals(InstallSession.UserAction.Default, AppUpdatePolicy.installSession(36, automatic = false).userAction)
+        assertEquals(InstallSession.UserAction.Required, AppUpdatePolicy.installSession(36, automatic = false, developerBuild = true).userAction)
+        assertEquals(InstallSession.UserAction.Default, AppUpdatePolicy.installSession(30, automatic = false, developerBuild = true).userAction)
         assertFalse(AppUpdatePolicy.installSession(36, automatic = false).requestUpdateOwnership)
     }
 

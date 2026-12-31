@@ -29,6 +29,24 @@ class MapPeopleLayoutTest {
     }
 
     @Test
+    fun overlappingFacesPickTheSelectedPortraitAboveMeButKeepMyExposedFaceReachable() {
+        val contact = person(2)
+        val me = person(1).copy(selfFix = true)
+        val markers = listOf(
+            PlacedMapPerson(contact, Offset.Zero, Offset(10f, 10f), false),
+            PlacedMapPerson(me, Offset.Zero, Offset(20f, 10f), false),
+        )
+        val overlap = Offset(17f, 10f)
+        val before = mapPersonPaintOrder(markers, matches = null, selectedPerson = 0)
+        val after = mapPersonPaintOrder(markers, matches = null, selectedPerson = contact.id)
+        assertEquals(listOf(0, 1), before)
+        assertEquals(listOf(1, 0), after)
+        assertEquals(me, hitMapPerson(markers, overlap, 10f, paintOrder = before) { markers[it].slot })
+        assertEquals(contact, hitMapPerson(markers, overlap, 10f, paintOrder = after) { markers[it].slot })
+        assertEquals(me, hitMapPerson(markers, Offset(25f, 10f), 10f, paintOrder = after) { markers[it].slot })
+    }
+
+    @Test
     fun densityLimitsMotionButKeepsFacesReachableByPanning() {
         val input = (1L..900).map(::person)
         val face = mapPersonDp(city.zoom)

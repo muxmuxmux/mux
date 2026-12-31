@@ -26,11 +26,17 @@ object HubSnapshot {
         val allThreads: List<Thread> = emptyList(),
         val accounts: List<Account> = emptyList(),
         val labels: List<Label> = emptyList(),
+        val pinsInActivityOrder: Boolean = false,
+        val pins: List<Thread> = emptyList(),
+        val pinPreferences: PinPreferences = PinPreferences(),
     ) {
         companion object {
             /** Keeps only the first screen of each list: a start needs no more, and the file stays small. */
-            fun firstScreen(threads: List<Thread>, allThreads: List<Thread>, accounts: List<Account>, labels: List<Label>) =
-                Entry(threads.take(FIRST_SCREEN_ROWS), allThreads.take(FIRST_SCREEN_ROWS), accounts, labels)
+            fun firstScreen(threads: List<Thread>, allThreads: List<Thread>, accounts: List<Account>, labels: List<Label>,
+                pinsInActivityOrder: Boolean = false, pins: List<Thread> = emptyList(),
+                pinPreferences: PinPreferences = PinPreferences(),
+            ) = Entry(threads.take(FIRST_SCREEN_ROWS), allThreads.take(FIRST_SCREEN_ROWS), accounts, labels,
+                pinsInActivityOrder, pins.take(FIRST_SCREEN_ROWS), pinPreferences)
         }
     }
 

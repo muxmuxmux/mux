@@ -430,7 +430,7 @@ fun PersonScreen(
         val counts = p.channels.associate { it.id to it.unreadCount }
         opener.onLoaded(listState, counts, { entries.mapNotNull { it.item } },
             loadAnchors = { api.loadUnreadAnchors(counts) },
-            rowOf = { m -> rowKeys.indexOf(personRowKey(m.firstUnreadId)) })
+            rowOf = { rowKeys.indexOf(UnreadDividerRowKey) })
         for (c in p.channels) if (c.unreadCount > 0 && activeNow && scopeIsCurrent() && readingAccess == accessRevision) {
             reading.read(api, c.id) { activeNow && scopeIsCurrent() && readingAccess == accessRevision }
         }
@@ -540,7 +540,10 @@ fun PersonScreen(
     val aiPage = muxAIPersonChatPage(p?.takeUnless { typed }, privateChat, shownChannels.filter {
         initialAccountIds.isEmpty() || it.accountId in initialAccountIds
     })
-    ReportMuxPageSelection(aiPage)
+    ReportMuxPageSelection(aiPage) {
+        aiPage?.context?.visibleMessageIds(listState.visibleMuxMessageRows(),
+            entries.asReversed().asSequence().mapNotNull { it.item }, { personRowKey(it.id) }).orEmpty()
+    }
     val instructionEditor = rememberConversationInstructionEditor(api,
         aiPage?.context?.takeIf { !it.conversationIds.isNullOrEmpty() }?.personId?.let { ConversationInstructionTarget(personId = it) })
     instructionEditor?.Dialog()
@@ -655,6 +658,7 @@ fun PersonScreen(
                                 else personRowKey(groupAlbums(page.mapNotNull { it.item }).visibleRowId(hit))
                             highlight = target
                             chatSearch.close()
+                            opener.keepUserPosition()
                             rowKeys.awaitIndex(target, since)?.let { listState.scrollToItem(it) }
                         } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
                     }
@@ -678,17 +682,20 @@ fun PersonScreen(
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
             ChatMessageTimeline(
-                state = listState, reveal = reveal,
+                state = listState, reveal = reveal, rowKeys = rowKeys, opener = opener,
                 outgoing = immediateChatPreviews(api, shownChannels
                     .filter { initialAccountIds.isEmpty() || it.accountId in initialAccountIds }.map {
                     ImmediateChatRoute(it.id, it.accountId, profileId)
                 }, entries.mapNotNull { it.item }),
                 dismissOutgoing = api.immediateChatSends::remove,
                 modifier = Modifier.fillMaxSize().loadEarlierOnScroll(listState) { loadEarlier(manual = false) },
-            ) { keyedRows(rowKeys) {
+            ) {
                 val reversed = entries.asReversed()
                 val items = entries.mapNotNull { it.item }
                 val albums = groupAlbums(items) // views.md "Albums"
+                val unread = opener.mark
+                val unreadRowId = unread?.firstUnreadId?.let(albums::visibleRowId)
+                val unreadIndex = reversed.indexOfFirst { it.item != null && it.item.id == unreadRowId }
                 val dayStarts = chatDayStarts(entries, ::personTimelineKey, { e ->
                     e.ts.takeIf { e.multiSend != null || e.item?.let { item -> !albums.hides(item) } == true }
                 })
@@ -714,7 +721,8 @@ fun PersonScreen(
                     }
                 }
                 if (moments.any { it.ts > newestTs }) item(key = "moments-now") { MomentLines(api, momentsBetween(moments, newestTs, null)) }
-                items(reversed.size, key = { i -> personTimelineKey(reversed[i]) }) { i ->
+                itemsAroundUnreadDivider(reversed.size, { i -> personTimelineKey(reversed[i]) },
+                    unread, unreadIndex, dayStarts[personRowKey(unreadRowId)]) { i ->
                     val e = reversed[i]
                     val rowKey = personTimelineKey(e)
                     val highlightModifier = if (rowKey == highlight) Modifier.clip(RoundedCornerShape(16.dp))
@@ -746,10 +754,10 @@ fun PersonScreen(
                             }
                             if (i > 0) MomentLines(api, momentsBetween(moments, e.ts, reversed[i - 1].ts))
                         }
-                        return@items
+                        return@itemsAroundUnreadDivider
                     }
-                    val item = e.item ?: return@items
-                    if (albums.hides(item)) return@items
+                    val item = e.item ?: return@itemsAroundUnreadDivider
+                    if (albums.hides(item)) return@itemsAroundUnreadDivider
                     val channel = p?.channels?.firstOrNull { it.id == item.conversationId }
                     val sourceNetwork = e.network.ifBlank { item.accountId.substringBefore(':') }
                     val sourceAccount = accountLabel(LocalAccounts.current, item.accountId)
@@ -760,10 +768,8 @@ fun PersonScreen(
                                 it.canUseComposer(accountsNow)
                         }?.let { ReplyTarget.Existing(it) }
                     }
-                    // The unread divider sits above the first unread message (views.md).
                     Column {
-                    ChatDayDivider(dayStarts[rowKey])
-                    if (opener.mark?.firstUnreadId == item.id) UnreadDivider(opener.mark?.count ?: 0)
+                    if (item.id != unreadRowId) ChatDayDivider(dayStarts[rowKey])
                     Box(highlightModifier) {
                         val system = item.systemLine()
                         if (system != null) {
@@ -818,7 +824,7 @@ fun PersonScreen(
                             olderFailed || !hasOlder && (earlierHistory?.failures ?: 0) > 0) { loadEarlier(manual = true) }
                     }
                 }
-            } }
+            }
             }
             error?.let {
                 Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -838,7 +844,7 @@ fun PersonScreen(
                 is ReplyTarget.Email -> true
             } }
             // After every send the newest message comes into view, also once it arrives (views.md "Composer").
-            val toNewest = rememberScrollToNewest(listState, entries.lastOrNull()?.personCursor())
+            val toNewest = rememberScrollToNewest(listState, entries.lastOrNull()?.personCursor(), opener)
             // Sends on a reply channel; a "new chat" channel starts the 1:1 first. The tap is the explicit action.
             suspend fun sendOn(t: ReplyTarget, text: String, mentions: ChatMentionContext? = null, talk: Boolean = false): Item? {
                 // Email: a reply to the chosen email, or a new email to the chosen address (views.md).

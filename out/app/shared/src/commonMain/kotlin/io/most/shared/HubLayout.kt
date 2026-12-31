@@ -23,6 +23,7 @@ import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -218,6 +219,14 @@ class HubChrome(
         private set
     var calendarView by mutableStateOf(CalendarView.Schedule)
         private set
+    var pinnedChatsInInbox by mutableStateOf(false)
+        private set
+    var pinPreferences by mutableStateOf(PinPreferences())
+        private set
+    var savingPinSettings by mutableStateOf(false)
+        private set
+    var pinSettingsError by mutableStateOf(false)
+        private set
     private val calendarViewWrite = Mutex()
     /** True once the remembered preferences were read (or failed to). */
     var loaded by mutableStateOf(false)
@@ -253,6 +262,8 @@ class HubChrome(
             railLayout = RailLayout.decode(p[RAIL_LAYOUT])
             railExpanded = decodeRailExpanded(p[RAIL_EXPANDED])
             calendarView = CalendarView.fromSetting(p[CALENDAR_VIEW])
+            pinnedChatsInInbox = p[PINNED_CHATS_IN_INBOX] == "1"
+            pinPreferences = PinPreferences.decode(p[PIN_PREFERENCES])
         } catch (e: Exception) {
             e.rethrowCancellation()
         } finally {
@@ -265,6 +276,33 @@ class HubChrome(
         event.exchangedPreference(RAIL_LABELS)?.let {
             val show = it == "1"
             if (railLabels.open != show) railLabels.snapTo(show)
+        }
+    }
+
+    internal fun showPinnedChatsInInbox(show: Boolean) {
+        if (show != pinnedChatsInInbox) {
+            writePinSetting(PINNED_CHATS_IN_INBOX, if (show) "1" else "") { pinnedChatsInInbox = show }
+        }
+    }
+
+    internal fun changePinPreferences(next: PinPreferences) {
+        if (next != pinPreferences) writePinSetting(PIN_PREFERENCES, next.encode()) { pinPreferences = next }
+    }
+
+    private fun writePinSetting(key: String, value: String, apply: () -> Unit) {
+        if (!loaded || savingPinSettings) return
+        savingPinSettings = true
+        pinSettingsError = false
+        scope.launch {
+            try {
+                api.setPref(key = key, value = value)
+                apply()
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+                pinSettingsError = true
+            } finally {
+                savingPinSettings = false
+            }
         }
     }
 
@@ -341,8 +379,12 @@ class HubChrome(
         const val RAIL_LAYOUT = "hub.rail_layout"
         const val RAIL_EXPANDED = "hub.rail_expanded"
         internal const val CALENDAR_VIEW = "calendar.view"
+        internal const val PINNED_CHATS_IN_INBOX = "hub.pinned_chats_in_inbox"
+        internal const val PIN_PREFERENCES = "hub.pin_preferences"
     }
 }
+
+internal val LocalInboxChrome = compositionLocalOf<HubChrome?> { null }
 
 /** The hub's state, held by the app so it survives navigating away from the hub. */
 @Composable

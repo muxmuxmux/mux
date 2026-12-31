@@ -43,7 +43,10 @@ internal enum class FinderProvider(val network: String, val label: String, val d
 }
 
 @Serializable
-internal data class FinderLocation(val lat: Double, val lng: Double, val current: Boolean = false)
+internal data class FinderLocation(
+    val lat: Double, val lng: Double, val current: Boolean = false,
+    val observedAt: Long = 0, val receivedAt: Long = 0,
+)
 
 @Serializable
 internal data class FinderMapContact(val id: Long, val name: String, val avatar: String = "")
@@ -71,6 +74,8 @@ internal data class FinderDeviceSummary(
     val relationship: String = "",
     val inMyProfile: Boolean = false,
     val mapContact: FinderMapContact? = null,
+    val modelName: String = "",
+    val locationDisabled: Boolean = false,
 )
 
 internal fun FinderDeviceSummary.relationshipLabel(): String? = when {
@@ -86,19 +91,41 @@ internal data class FinderRefreshStatus(
     val refreshed: Boolean = false,
     val lastSuccessAt: Long = 0,
     val lastFailure: FinderRefreshFailure? = null,
+    val waitReason: String = "",
+    val providerWaitUntil: Long = 0,
 ) {
     fun nextCheckLabel(now: Long): String = when {
         nextAt <= now -> "Ready to check while Mux is open"
         nextAt - now <= 30_000 -> "Next check in less than a minute"
         else -> "Next check ${friendlyTime(nextAt, now)}"
     }
+
+    fun offersReconnect(now: Long): Boolean = lastFailure?.offersReconnect == true && providerWaitUntil <= now &&
+        (nextAt <= now || waitReason == "interval" || waitReason == "backoff")
+
+    fun waitLabel(now: Long): String? = if (nextAt <= now) null else when (waitReason) {
+        "interval" -> "Mux spaces checks at least 15 minutes apart."
+        "backoff" -> "Mux is waiting after an unsuccessful check."
+        "retry_after" -> "The Find service supplied this retry time."
+        "rate_limit" -> "Mux is waiting after the Find service limited requests."
+        else -> "Mux is honoring an earlier retry schedule."
+    }
 }
 
 @Serializable
-internal data class FinderRefreshFailure(val kind: String) {
-    fun label(): String = when (kind) {
-        "authentication-required" -> "Last check needs you to sign in again."
-        "rate-limited" -> "The Find service asked Mux to wait after the last check."
+internal data class FinderRefreshFailure(val kind: String, val stage: String = "", val status: Int = 0) {
+    val offersReconnect: Boolean get() = stage == "renew" && status == 421 && kind != "rate-limited"
+
+    fun label(): String = when {
+        kind == "authentication-required" -> "Last check needs you to sign in again."
+        kind == "rate-limited" -> "The Find service asked Mux to wait after the last check."
+        stage == "renew" && status in 100..599 -> "Apple couldn’t renew the saved session (HTTP $status)."
+        kind == "timeout" -> "The last check timed out."
+        stage == "saved_session_read" -> "Mux couldn’t read the saved session for the last check."
+        stage == "saved_session_write" -> "Mux couldn’t save the updated session."
+        stage == "saved_refresh_schedule" -> "Mux couldn’t save the next check time."
+        stage == "save_observations" -> "Mux couldn’t save the device reports from the last check."
+        status in 100..599 -> "The last check received an error from the Find service (HTTP $status)."
         else -> "Last check could not refresh devices."
     }
 }
@@ -293,11 +320,21 @@ internal fun FinderAccountDevices(
         refreshMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         if (connected) refreshStatus?.let { status ->
             val style = MaterialTheme.typography.bodySmall
-            if (account.state != "BAD_CREDENTIALS") Text(status.nextCheckLabel(MinuteClock.now), style = style)
+            if (account.state != "BAD_CREDENTIALS") {
+                Text(status.nextCheckLabel(MinuteClock.now), style = style)
+                status.waitLabel(MinuteClock.now)?.let { Text(it, style = style) }
+            }
             if (status.lastSuccessAt > 0) {
                 FriendlyTime(status.lastSuccessAt, style = style, prefix = "Last successful check ")
+            } else {
+                Text("No successful check recorded yet.", style = style)
             }
-            status.lastFailure?.let { Text(it.label(), style = style) }
+            status.lastFailure?.let { failure ->
+                Text(failure.label(), style = style)
+                if (status.offersReconnect(MinuteClock.now) && account.state != "BAD_CREDENTIALS" && onSignIn != null) {
+                    TextButton(onClick = onSignIn) { Text("Sign in again") }
+                }
+            }
         }
         loadError?.let {
             Text(it, color = MaterialTheme.colorScheme.error)
@@ -320,8 +357,11 @@ internal fun FinderAccountDevices(
                         style = MaterialTheme.typography.bodySmall)
                     FinderObservationTimes(device.recordedAt, device.lastSeenAt)
                     if (connected) {
-                        Text(if (device.location != null) "Location available" else "No location in the saved report",
-                            style = MaterialTheme.typography.bodySmall)
+                        when {
+                            device.locationDisabled -> Text("Location disabled by the Find service", style = MaterialTheme.typography.bodySmall)
+                            device.savedMapPoint() != null -> FinderLocationStatus(device, live = false)
+                            else -> Text("No saved location", style = MaterialTheme.typography.bodySmall)
+                        }
                     }
                     if (device.conversationId > 0) TextButton(onClick = {
                         AppNavigation.request(NavRequest.Conversation(device.conversationId, device.name))

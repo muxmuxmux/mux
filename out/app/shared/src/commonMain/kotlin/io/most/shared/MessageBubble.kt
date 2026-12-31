@@ -323,7 +323,8 @@ private fun MessageBubble(api: Api, item: Item, actions: MessageActions, album: 
         return
     }
     val mine = item.fromMe
-    var menu by remember { mutableStateOf(false) }
+    val viewerOpen = platformCapabilities.separateMediaViewerWindow && MediaViewerState.start != null
+    var menu by remember(viewerOpen) { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var confirmDeleteForMe by remember { mutableStateOf(false) }
     var forwarding by remember { mutableStateOf(false) }
@@ -336,7 +337,7 @@ private fun MessageBubble(api: Api, item: Item, actions: MessageActions, album: 
     var galleryResult by remember(item.id) { mutableStateOf<String?>(null) }
     val hasMedia = album != null || (item.isPicture() || item.isVideo()) && !item.redacted
     val photoHandlesPress = album != null || hasMedia && item.isPicture()
-    val showMenu = { menu = true }
+    val showMenu: () -> Unit = { if (!viewerOpen) menu = true }
     val contextPress = Modifier.messageContextClick(showMenu)
     val messagePress = contextPress.combinedClickable(onClick = {}, onLongClickLabel = "Message actions", onLongClick = showMenu)
     val captionItem = album?.captionItem ?: item
@@ -393,7 +394,8 @@ private fun MessageBubble(api: Api, item: Item, actions: MessageActions, album: 
                 }
             }
         }
-        MessageMenu(item, menu, actions, speechItem = captionItem, onDismiss = { menu = false }, onDelete = { menu = false; confirmDelete = true },
+        // An always-on-top desktop popup must leave composition while the viewer owns input.
+        if (!viewerOpen) MessageMenu(item, menu, actions, speechItem = captionItem, onDismiss = { menu = false }, onDelete = { menu = false; confirmDelete = true },
             extra = { close ->
                 if (album != null) DropdownMenuItem(
                     text = { Text("Save all") },

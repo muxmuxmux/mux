@@ -40,6 +40,40 @@ class PersonMapTest {
     }
 
     @Test
+    fun selectedProfileFitsOnlyItsOwnDeviceShareAndPrivatePhonePointsAboveItsCard() {
+        val now = 2_000_000L
+        val tablet = MapPoint(43.65, -79.38)
+        val live = MapPoint(45.50, -73.57)
+        val phone = MapPoint(45.42, -75.69)
+        val device = FinderDeviceSummary("fixture-provider", "applefindmy", "fixture-tablet", "Tablet",
+            personId = 7, conversationId = 10,
+            location = FinderLocation(tablet.lat, tablet.lon, observedAt = now - 30_000))
+        val share = LivePosition(7, "Me", lat = live.lat, lng = live.lon, updatedTs = now, untilTs = now + 60_000)
+        val self = GraphMapPerson(7, "Me", lat = phone.lat, lon = phone.lon, selfFix = true)
+        val points = mapPersonObservationPoints(7, listOf(device, device.copy(personId = 9)),
+            listOf(share, share.copy(personId = 9)), self)
+        assertEquals(listOf(tablet, live, phone), points)
+        assertEquals(emptyList(), mapPersonObservationPoints(9, listOf(device), listOf(share), self))
+        val camera = assertNotNull(fitPersonMap(points, 640.0, 660.0, 256.0, 30.0, bottomInset = 160.0))
+        val projection = MapProjection(camera, 256.0, 640.0, 660.0)
+        for (point in points) {
+            val (x, y) = projection.point(point.lat, point.lon)
+            assertTrue(x in 29.99..610.01 && y in 29.99..470.01)
+        }
+    }
+
+    @Test
+    fun focusedPlaceLayerKeepsTheAlreadyDrawnPortraitAndDistinctAddressActions() {
+        val primary = PersonMapPlace("fixture-home", "Home", 45.0, -75.0, primary = true)
+        val other = PersonMapPlace("fixture-work", "Work", 45.1, -75.1)
+        val home = GraphMapPerson(7, "Alice", lat = primary.lat, lon = primary.lon)
+        val focus = PersonMapFocus(7, places = listOf(primary, other))
+        assertEquals(listOf(other), unrepresentedMapPlaces(focus, listOf(home), false))
+        assertEquals(emptyList(), unrepresentedMapPlaces(focus, listOf(home, home.copy(placeId = other.id)), false))
+        assertEquals(listOf(primary, other), unrepresentedMapPlaces(focus, listOf(home.copy(id = 8)), false))
+    }
+
+    @Test
     fun aSinglePointUsesCloseZoomAndFitsAboveTheCard() {
         val point = MapPoint(45.0, -75.0)
         val camera = assertNotNull(fitPersonMap(listOf(point), 400.0, 700.0, 256.0, 20.0,
@@ -49,6 +83,20 @@ class PersonMapTest {
         assertEquals(200.0, pixel.first, 0.001)
         assertEquals(270.0, pixel.second, 0.001)
         assertNull(fitPersonMap(emptyList(), 400.0, 700.0, 256.0, 20.0))
+    }
+
+    @Test
+    fun contactFitUsesTheFullClearWidthBetweenUnevenSideControls() {
+        val points = listOf(MapPoint(45.0, -119.0), MapPoint(45.0, -109.0))
+        val camera = assertNotNull(fitPersonMap(points, 320.0, 500.0, 256.0, 30.0,
+            bottomInset = 160.0, leftInset = 48.0, rightInset = 64.0))
+        val projection = MapProjection(camera, 256.0, 320.0, 500.0)
+        val (firstX, firstY) = projection.point(points[0].lat, points[0].lon)
+        val (lastX, lastY) = projection.point(points[1].lat, points[1].lon)
+        assertEquals(78.0, firstX, 0.001)
+        assertEquals(226.0, lastX, 0.001)
+        assertEquals(170.0, firstY, 0.001)
+        assertEquals(firstY, lastY, 0.001)
     }
 
     @Test

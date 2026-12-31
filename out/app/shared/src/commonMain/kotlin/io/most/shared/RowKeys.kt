@@ -3,6 +3,9 @@ package io.most.shared
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -12,8 +15,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /** The keys of a LazyColumn's rows, in list order, as last emitted through [keyedRows]. */
 class RowKeys {
-    private var building = ArrayList<Any>()
-    private var keys: List<Any> = emptyList()
+    private var building = ArrayList<Any?>()
+    private var keys by mutableStateOf<List<Any?>>(emptyList())
 
     /** Bumped each time the list's rows are emitted again. */
     var version: Int = 0
@@ -26,7 +29,7 @@ class RowKeys {
         building = ArrayList()
     }
 
-    internal fun record(key: Any) {
+    internal fun record(key: Any?) {
         building.add(key)
     }
 
@@ -74,12 +77,12 @@ suspend fun awaitListRow(timeoutMs: Long = 5_000, row: () -> Int): Int? = withTi
     null
 }
 
-/** A LazyColumn's rows, each recorded in [RowKeys] as it is emitted. A row without a key gets a unique one. */
+/** A LazyColumn's rows, including the positions of rows without keys. */
 class KeyedRows internal constructor(private val scope: LazyListScope?, private val keys: RowKeys) {
     // Each takes the content type too: a call with an argument these lacked would resolve to the
     // outer LazyListScope's and emit a row no jump can find.
     fun item(key: Any? = null, contentType: Any? = null, content: @Composable LazyItemScope.() -> Unit) {
-        keys.record(key ?: Any())
+        keys.record(key)
         scope?.item(key = key, contentType = contentType, content = content)
     }
 

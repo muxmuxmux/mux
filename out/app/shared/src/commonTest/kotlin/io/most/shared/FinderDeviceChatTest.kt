@@ -104,11 +104,41 @@ class FinderDeviceChatTest {
     }
 
     @Test
+    fun retainedPointUsesItsOwnReportAgeWithoutBecomingLiveAgain() {
+        val reported = 1_000_000L
+        val later = reported + 15 * 60_000
+        val device = FinderDeviceSummary(
+            accountId = "fixture-account", deviceId = "fixture-device", provider = "applefindmy", name = "Tablet",
+            conversationId = 7, personId = 3, mapContact = FinderMapContact(3, "Alice"), source = "provider",
+            location = FinderLocation(45.4, -75.7, current = true, observedAt = reported, receivedAt = reported),
+            lastSeenAt = later, recordedAt = later,
+        )
+        assertEquals(reported, device.locationReportTime())
+        assertTrue(device.hasLiveLocation(reported + 60_000))
+        val retained = checkNotNull(device.contactMapMarker(later))
+        assertFalse(retained.observationLive)
+        val threeDaysLater = reported + 3 * 24 * 60 * 60_000L
+        assertEquals(listOf(device), FinderDevicesState(listOf(device), failed = true).visibleOnMap(false))
+        val old = checkNotNull(device.contactMapMarker(threeDaysLater))
+        assertEquals(retained.stableKey, old.stableKey)
+        assertFalse(old.observationLive)
+        assertNull(FinderDevicesState(listOf(device), failed = true).focusNotice(mineOnly = false))
+        val disabled = device.copy(locationDisabled = true)
+        assertNull(disabled.contactMapMarker(threeDaysLater))
+        assertEquals("The Find service has disabled location for this device",
+            FinderDevicesState(listOf(disabled)).focusNotice(mineOnly = false))
+        val undated = device.copy(location = device.location?.copy(observedAt = 0))
+        assertEquals(0L, undated.locationReportTime())
+        assertFalse(undated.hasLiveLocation(later))
+        assertEquals(retained.stableKey, undated.contactMapMarker(later)?.stableKey)
+    }
+
+    @Test
     fun aFocusedMapDistinguishesADeviceLosingItsPointFromLosingAccessToTheDevice() {
         val device = FinderDeviceSummary(
             accountId = "fixture-account", deviceId = "fixture-device", provider = "applefindmy", name = "Tablet", conversationId = 7,
         )
-        assertEquals("This device has no reported location", FinderDevicesState(listOf(device)).focusNotice(mineOnly = false))
+        assertEquals("This device has no saved location", FinderDevicesState(listOf(device)).focusNotice(mineOnly = false))
         assertEquals("This device is unavailable in the active profile", FinderDevicesState().focusNotice(mineOnly = false))
     }
 

@@ -2,13 +2,18 @@
 
 An Apple Find My account signs in to Apple and reads the devices Apple makes available to that
 account in Find My, including Family Sharing devices. Device details show the
-status and last-seen time the provider reports. The contact’s Map shows the latest position
-from each of its visible device accounts, with the device, provider, account and report time.
-A newer provider observation moves the ordinary contact pin without keeping a movement trail.
+status and last-seen time the provider reports. The contact’s Map shows the most recent point
+for each visible device, identified by its device name and any model name the provider supplies.
+Tapping that point shows the device, provider, account and position report time. A newer point
+moves that pin without keeping a movement trail.
 A provider position marked current and reported within the past five minutes shows a green
 **Live** indicator. The indicator expires at five minutes even if Mux rereads the same report.
-A stale or undated point shows as a last reported position. The provider supplies positions
-during foreground refresh, so the map can show a last reported position between refreshes.
+The last saved point stays on the Map with its report age even after a failed check. An undated
+point stays visible with its report time unavailable. A check that returns the same report, an
+older report, no position, or an incomplete device list does not erase or renew a newer point.
+An undated reply does not replace a point with a known report time. If the provider explicitly
+disables location access for the device, Mux clears its saved point. Account and profile visibility
+still apply. A device for which Mux has no saved position has no Map pin.
 Previously saved manual entries keep their manual source and original times. They can be
 viewed, edited and removed.
 
@@ -23,7 +28,9 @@ join it automatically. Devices without that match remain independent, and family
 can still be linked manually. Use Remove in My addresses to stop grouping an exact device automatically.
 You can link a device to a contact using Merge from its contact profile. Its channel shows the saved observation
 and up to 20 past status changes without generating messages, unread counts or notifications.
-Each device opens a chat with the recorded observations in its timeline. The bottom action bar
+The device’s exact channel opens a chat with its recorded observations in the timeline. A Hub row
+for a contact with linked device identities opens the person’s merged chat, from which each exact
+device channel remains available. The bottom action bar
 shows Play Sound, Show on map and the paired device action when available. When a linked action
 is unavailable, the chat shows the reason. The **Device chat actions** menu opens the provider,
 contact profile, account and paired shortcut setup. **Open Mux chat** opens the exact paired
@@ -56,6 +63,9 @@ trusted same-account renewal with a verified Apple Find My service before readin
 If the list is temporarily unavailable, the next permitted attempt uses that saved renewal.
 A temporary failure before renewal leaves the previously saved session available.
 If Apple requires verification or rejects the saved credentials, sign in again in account settings.
+Mux preserves the saved session when a renewal returning HTTP 421 cannot be verified as a permanent
+sign-in failure, and offers to sign in again to the same account. That option waits out any active
+provider delay or earlier wait whose origin is unknown.
 Mux leaves terms acceptance to Apple’s site. Mux saves valid session updates Apple returns during
 successful Find My reads. The password and code are not retained. Mux reads Apple Find My Devices
 using the pinned open-source go-icloud SDK. Apple controls sign-in and device access. For a security
@@ -66,7 +76,10 @@ shared device's location is included. Mux shows a shared device without a map po
 Signing in again from an account's settings requires that same Apple Account and preserves its existing profile memberships.
 
 Provider refreshes run while Mux is on screen. Each account gets one refresh attempt per
-15 minutes at most, and provider Retry-After and failure backoff can extend that interval.
+15 minutes at most. After ordinary failures the waiting periods are 15 minutes, 30 minutes and
+then at most one hour. A provider’s explicit retry deadline can require a longer wait, including
+a deadline received during Play Sound or just as the app leaves the foreground. Mux honors
+an existing saved wait when its origin was not recorded.
 A refresh reserves its normal interval when its first provider request is ready to go out.
 Leaving before that request does not postpone the next check. When the request may have reached
 the provider, the interval still applies.
@@ -77,9 +90,10 @@ If Apple supplies a continuation and its device discovery has not already reques
 during the family readiness check, Mux asks once for current locations in that same attempt.
 That request takes the place of further family polling for the fresh session. An existing
 session retains its single retry when Apple is still loading family devices.
-The account screen shows when the next check can run, when it last succeeded, and any more
-recent failure. Each visible device row shows its saved time, provider report time when
-available, and whether its saved observation has a location.
+The account screen shows when the next check can run, why it is waiting, and when a check last
+succeeded or whether Mux has recorded no successful check. It also shows any more recent
+failure. Each visible device row shows its saved time, the age of its last position when supplied,
+or that it has no saved point or the provider has disabled location.
 Leaving the app cancels provider requests and closes the foreground session. Account removal clears the session, device observations
 and channels on this device.
 

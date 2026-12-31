@@ -23,7 +23,7 @@ class StripTilesTest {
     }
 
     @Test
-    fun tiersRunPinsStoriesStatusesOnlineThenNearby() {
+    fun defaultOrderShowsNearbyThenOnlineStoriesAndActivityAfterThePins() {
         val pin = Thread("person:1", kind = "person", personId = 1)
         val pinnedStory = story(1, "whatsapp", 500)
         val ig = story(2, "instagram", 300)
@@ -36,15 +36,16 @@ class StripTilesTest {
         val onlinePlaying = OnlineContact(6, "Frank", networks = listOf("steam"))
         val gina = OnlineContact(7, "Gina", networks = listOf("messenger"))
         val nearby = NearbyEndpoint("localsend", "wifi", "device", "Laptop")
-        val tiles = stripTiles(listOf(pin), listOf(pinnedStory, discord, wa, slack, ig), listOf(playing),
+        val separatePlaying = SteamPlayingContact(9, "Ira", "", "Fixture Game")
+        val tiles = stripTiles(listOf(pin), listOf(pinnedStory, discord, wa, slack, ig), listOf(playing, separatePlaying),
             listOf(onlineStoryPerson, onlinePinned, onlinePlaying, gina), listOf(nearby))
         assertEquals(listOf<StripTile>(
-            StripTile.Story(ig), StripTile.Story(wa),
-            StripTile.Status(slack), StripTile.Status(discord), StripTile.Playing(playing),
-            StripTile.Online(gina),
             StripTile.Nearby(nearby),
+            StripTile.Online(onlineStoryPerson), StripTile.Online(onlinePlaying), StripTile.Online(gina),
+            StripTile.Story(wa), StripTile.Status(slack), StripTile.Status(discord),
+            StripTile.Playing(separatePlaying),
         ), tiles)
-        assertEquals(listOf("person:1", "story:2", "story:3", "status:5", "status:4", playing.key, "online:7", nearby.key),
+        assertEquals(listOf("person:1", nearby.key, "online:2", "online:6", "online:7", "story:3", "status:5", "status:4", separatePlaying.key),
             pinStripPositions(listOf(pin.id), emptyList(), tiles.map { it.key }).keys.toList())
     }
 
@@ -55,7 +56,7 @@ class StripTilesTest {
     }
 
     @Test
-    fun viewedStoriesGoBehindEverythingIncludingNearby() {
+    fun viewedStoriesFollowUnviewedStoriesAndStatusesInTheirOwnCategory() {
         val newIg = story(1, "instagram", 300)
         val newWa = story(2, "whatsapp", 200)
         val seenWa = story(3, "whatsapp", 400, viewed = true)
@@ -68,13 +69,9 @@ class StripTilesTest {
         val tiles = stripTiles(emptyList(), listOf(seenWa, newIg, seenTg, slack, newWa, seenWa2), emptyList(),
             listOf(gina, seenAndOnline), listOf(nearby))
         assertEquals(listOf<StripTile>(
-            StripTile.Story(newIg), StripTile.Story(newWa),
-            StripTile.Status(slack),
-            StripTile.Online(gina),
-            StripTile.Nearby(nearby),
-            // Viewed stories last, interleaved across networks like new ones; a person with a
-            // viewed story keeps that tile rather than moving to the online tier.
-            StripTile.Story(seenWa), StripTile.Story(seenTg), StripTile.Story(seenWa2),
+            StripTile.Nearby(nearby), StripTile.Online(gina), StripTile.Online(seenAndOnline),
+            StripTile.Story(newIg), StripTile.Story(newWa), StripTile.Status(slack),
+            StripTile.Story(seenTg), StripTile.Story(seenWa2),
         ), tiles)
     }
 
@@ -90,4 +87,34 @@ class StripTilesTest {
         assertEquals(listOf("person:1", "person:2", nearby.key, "story:3"),
             pinStripPositions(pins.map { it.id }, emptyList(), tiles.map { it.key }).keys.toList())
     }
+
+    @Test
+    fun hidingAndReorderingShortcutsKeepsTheFirstEnabledExactContact() {
+        val nearby = NearbyEndpoint("bitchat", "mesh", "peer", "Alice", personId = 4)
+        val sameName = nearby.copy(id = "other-peer", personId = 5)
+        val location = OnlineContact(4, "Alice", nearbyOnly = true, locationOnly = true)
+        val alice = story(4, "whatsapp", 20)
+        val bob = story(6, "telegram", 10)
+        val activity = SteamPlayingContact(8, "Cara", "", "Fixture Game")
+        val input = PinPreferences(categories = listOf(PinShortcutCategory.Stories, PinShortcutCategory.Nearby,
+            PinShortcutCategory.Online, PinShortcutCategory.Activity), hiddenCategories = setOf(PinShortcutCategory.Activity))
+        val reordered = stripTiles(emptyList(), listOf(alice, bob), listOf(activity), listOf(location), listOf(nearby, sameName), input)
+        assertEquals(listOf(StripTile.Story(alice), StripTile.Story(bob), StripTile.Nearby(sameName)), reordered)
+        assertEquals(listOf(alice, bob), storyViewOrder(reordered))
+        val hidden = input.copy(hiddenCategories = setOf(PinShortcutCategory.Stories, PinShortcutCategory.Nearby, PinShortcutCategory.Activity))
+        assertEquals(listOf(StripTile.Online(location)),
+            stripTiles(emptyList(), listOf(alice, bob), listOf(activity), listOf(location), listOf(nearby, sameName), hidden))
+        val pin = Thread("person:4", kind = "person", personId = 4)
+        assertEquals(emptyList(), stripTiles(listOf(pin), listOf(alice), listOf(activity), listOf(location), listOf(nearby), hidden))
+    }
+
+    @Test
+    fun aMergedGroupPinUsesItsSavedGroupIdToSuppressTheStoryShortcut() {
+        val latest = Thread("conv:8", kind = "group", groupId = 8, conversationId = 9)
+        val group = story(1, "whatsapp", 20).copy(groupId = 8)
+        val person = story(1, "whatsapp", 20)
+        assertEquals(listOf(StripTile.Story(person)),
+            stripTiles(listOf(latest), listOf(group, person), emptyList(), emptyList(), emptyList()))
+    }
+
 }

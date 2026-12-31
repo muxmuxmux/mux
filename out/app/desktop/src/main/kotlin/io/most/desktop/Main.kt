@@ -50,6 +50,8 @@ import java.beans.PropertyChangeListener
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.prefs.Preferences
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -409,6 +411,13 @@ private fun FrameWindowScope.CoreWindow(
                 startScreen = startScreen,
                 floatingMuxAIPreviouslyEnabled = prefs?.getBoolean("floatingMuxAI", false) ?: false,
                 releaseHistoryProgress = releaseHistoryProgress,
+                copyOneTimeCode = { offer ->
+                    val reply = client.call("desktop.otp.copy", buildJsonObject {
+                        put("code", offer.code)
+                        put("expires_at", offer.expiresAt)
+                    })
+                    (reply as? JsonPrimitive)?.booleanOrNull == true
+                },
             )
         }
     }

@@ -92,6 +92,12 @@ expect fun OnAppBackground(onBackground: () -> Unit)
 @Composable
 expect fun rememberVoiceRecorder(): VoiceRecorder
 
+internal data class RecentMapFix(val point: MapPoint, val observedAt: Long)
+
+/** Reads an existing recent device fix with already-granted permission. It never requests one. */
+@Composable
+internal expect fun rememberRecentMapFix(): suspend () -> RecentMapFix?
+
 /** Gets the current position once, asking for the location permission first. */
 @Composable
 expect fun rememberLocationRequest(

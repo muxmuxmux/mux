@@ -105,7 +105,7 @@ class EmailReaderNavigationOffscreenTest {
                 click(paneStart + 24, 22f)
                 settle()
                 assertEquals(Screen.EmailReader, stack.top.screen)
-                assertEquals(selectedEmail, route.selection())
+                assertEquals(selectedEmail, route.selection()?.context)
                 assertEquals(listOf(Screen.Hub, chat), BackStack.restore(stack.save())?.screens)
                 pixel(width - 15, 0xff0000ff.toInt())
                 if (paneStart > 0f) pixel(15, 0xffff0000.toInt())

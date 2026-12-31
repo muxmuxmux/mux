@@ -429,6 +429,10 @@ class MainActivity : ComponentActivity() {
                         AndroidCore,
                         floatingMuxAIPreviouslyEnabled = floatingMuxAIPreviouslyEnabled,
                         releaseHistoryProgress = releaseHistoryProgress,
+                        copyOneTimeCode = { offer ->
+                            hasWindowFocus() && CodeNotifications.unlocked(this) &&
+                                CodeNotifications.copySensitive(this, offer.code, offer.issuer.ifBlank { "One-time code" }, verifyWrite = true)
+                        },
                     )
                 }
                 phoneToolsHost?.let { io.most.shared.MostTheme { io.most.shared.PhoneToolsOverlay(it) } }

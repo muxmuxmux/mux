@@ -378,9 +378,13 @@ The sideloaded direct edition (`io.most.app` built without `muxPlay` or `muxFdro
 from the public GitHub release. The Play edition updates through Play and the F-Droid edition
 through F-Droid; neither has the checker, the install permission or any of its UI.
 
-- **Disabled for development builds.** A debuggable build (`ApplicationInfo.FLAG_DEBUGGABLE`)
-  never checks, downloads or offers an update. Settings → About says "Updates are off for
-  development builds". The maintainer's phone runs such builds.
+- **Updates from a developer build.** A debuggable Direct build with the approved Mux
+  package and current Direct signing certificate can check for and download a newer public
+  GitHub release. **Install GitHub release** in Settings → About is an explicit switch to
+  the public build and requires Android's confirmation. This switch never happens automatically.
+  The update preserves app data. The public build disables ADB access to Mux's private files,
+  which current managed ADB preflight and snapshot tools need. Other developer builds leave
+  the public checker off.
 - **When it checks.** When the app starts, and then at most every 6 hours, on the foreground
   service's shared 15-minute periodic tick; it adds no alarm or wake of its own. **Automatically
   check for updates** (Settings → About, on by default, a local setting) turns the automatic checks
@@ -390,7 +394,8 @@ through F-Droid; neither has the checker, the install permission or any of its U
   an update only when `androidPackage` is the installed package, `androidVariant` is `release`,
   `androidSigningCertSha256` is the installed app's signing certificate, the manifest lists a
   SHA-256 for `mux-android-arm64.apk`, and `androidVersionCode` is greater than the installed
-  version code. An equal or older code means up to date.
+  version code. An equal or older code means up to date. An update installed over authorized ADB
+  changes that same installed code. The next in-app check discards an equal or older cached APK.
 - **Download.** The APK comes from the same release's tag,
   `https://github.com/muxmuxmux/mux/releases/download/v<version>/mux-android-arm64.apk`, into the
   app's cache. On an unmetered network it downloads automatically after a check finds the update.
@@ -398,7 +403,7 @@ through F-Droid; neither has the checker, the install permission or any of its U
   data)** and the user decides.
 - **Verification.** Before offering Install, mux checks that the file's SHA-256 equals the
   manifest's, and that the APK, read with `PackageManager.getPackageArchiveInfo`, has the installed
-  package name and the manifest's version code, is not debuggable, is signed by the manifest's
+  package name and the manifest's newer version code, is not debuggable, is signed by the manifest's
   certificate, and has the installed app's current signing certificate as its signer or in its
   signing lineage. Any mismatch deletes the file and shows the reason; Install is never offered.
 - **Install.** **Install** hands the verified file to a `PackageInstaller` session. Android shows
@@ -406,8 +411,8 @@ through F-Droid; neither has the checker, the install permission or any of its U
   `REQUEST_INSTALL_PACKAGES`; the first install may ask the user to allow mux to install apps. The
   APK is deleted after the install finishes, fails or is cancelled, and when a newer version is
   installed.
-- **Automatic installs.** On Android 12 (API 31) and later, with **Install updates automatically**
-  on (Settings → About, under the automatic check switch, on by default, a local setting), a
+- **Automatic installs.** On a public Direct build on Android 12 (API 31) and later, with
+  **Install updates automatically** on (Settings → About, under the automatic check switch, on by default, a local setting), a
   verified update installs without a prompt. The periodic tick that checks also tries the install,
   and every check above runs again first. The session sets
   `setRequireUserAction(USER_ACTION_NOT_REQUIRED)`, and the direct edition alone also declares

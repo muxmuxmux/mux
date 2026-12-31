@@ -22,7 +22,7 @@ import kotlin.test.assertEquals
 @OptIn(ExperimentalComposeUiApi::class, ExperimentalCoroutinesApi::class)
 class NearbyPinStripOffscreenTest {
     @Test
-    fun nearbyTileGoesAfterStoriesAndOpensTheExactDestination() = runTest {
+    fun nearbyTileFollowsPinsAndOpensTheExactDestinationAtBothSizes() = runTest {
         val api = Api(object : CoreClient {
             override val events = MutableSharedFlow<JsonObject>()
             override suspend fun call(method: String, params: JsonObject): Nothing = error("Unexpected call: $method")
@@ -34,12 +34,13 @@ class NearbyPinStripOffscreenTest {
         var pins by mutableStateOf(listOf(pin))
         var stories by mutableStateOf(listOf(story))
         var endpoints by mutableStateOf(listOf(alreadyPinned, endpoint))
+        var preferences by mutableStateOf(PinPreferences())
         val opened = mutableListOf<String>()
         val scene = ImageComposeScene(325, 120, Density(1f), coroutineContext = coroutineContext) {
             MaterialTheme {
                 PinStrip(pins, api, { opened += it.id }, selecting = false, isSelected = { false },
                     onToggle = {}, stories = stories, onOpenStory = { entry, _ -> opened += "story:${entry.person.id}" },
-                    endpoints = endpoints, onOpenEndpoint = { opened += it.key }, menu = { _, _ -> })
+                    endpoints = endpoints, onOpenEndpoint = { opened += it.key }, menu = { _, _ -> }, preferences = preferences)
             }
         }
         var time = 0L
@@ -64,19 +65,24 @@ class NearbyPinStripOffscreenTest {
             tap(38f)
             tap(110f)
             tap(182f)
-            assertEquals(listOf(pin.id, "story:2", endpoint.key), opened)
+            assertEquals(listOf(pin.id, endpoint.key, "story:2"), opened)
+
+            preferences = PinPreferences(avatarSize = PinAvatarSize.Compact)
+            frame()
+            tap(70f)
+            assertEquals(listOf(pin.id, endpoint.key, "story:2", endpoint.key), opened)
 
             pins = emptyList()
             stories = emptyList()
             endpoints = listOf(endpoint)
             frame()
             tap(38f)
-            assertEquals(listOf(pin.id, "story:2", endpoint.key, endpoint.key), opened)
+            assertEquals(listOf(pin.id, endpoint.key, "story:2", endpoint.key, endpoint.key), opened)
 
             endpoints = emptyList()
             frame()
             tap(38f)
-            assertEquals(4, opened.size)
+            assertEquals(5, opened.size)
         } finally {
             scene.close()
         }

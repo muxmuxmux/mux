@@ -65,7 +65,8 @@ data class Album(val items: List<Item>, val notice: Item? = null) {
 class AlbumIndex(private val byItem: Map<Long, Album>) {
     fun albumOf(item: Item): Album? = byItem[item.id]?.takeIf { it.first.id == item.id }
     fun hides(item: Item): Boolean = byItem[item.id]?.let { it.first.id != item.id } == true
-    internal fun visibleRowId(item: Item): Long = byItem[item.id]?.first?.id ?: item.id
+    internal fun visibleRowId(item: Item): Long = visibleRowId(item.id)
+    internal fun visibleRowId(itemId: Long): Long = byItem[itemId]?.first?.id ?: itemId
     val albums: Collection<Album> get() = byItem.values.toSet()
 }
 

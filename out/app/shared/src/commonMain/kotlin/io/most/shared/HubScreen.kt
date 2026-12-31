@@ -144,6 +144,7 @@ internal fun HubScreen(
     onOpenChannel: (Long, String) -> Unit = { _, _ -> },
     railChrome: HubChrome = chrome,
     onReviewSearchAudience: ((SearchAudienceSelection, NewChatMode) -> Unit)? = null,
+    onOpenPinSettings: (() -> Unit)? = null,
 ) {
     val screenActive = LocalScreenActive.current
     val hubVisible = screenActive || LocalWorkspaceSource.current != null
@@ -217,17 +218,35 @@ internal fun HubScreen(
     val phonePadShown = phonePage && !showPhoneHistory && !session.searching
     val dialData = rememberDialSearchData(api, profileId,
         hubPageActive && (phoneRole == PhoneRoleState.Held || phonePadShown) && profiles?.loaded != false)
-    val chatFilter = effectiveFilter.copy(profileId = profileId)
+    val inboxChrome = LocalInboxChrome.current ?: chrome
+    var startupEntry by remember { mutableStateOf(snapshot) }
+    val pinPreferences = if (inboxChrome.loaded) inboxChrome.pinPreferences else startupEntry?.pinPreferences ?: PinPreferences()
+    val currentPinPreferences by rememberUpdatedState(pinPreferences)
+    val pinsAsRows = showPins && pinPreferences.layout == PinLayout.PinnedRows
+    val pinsInActivityOrder = showPins && channel == null && !pinsAsRows &&
+        (if (inboxChrome.loaded) inboxChrome.pinnedChatsInInbox else startupEntry?.pinsInActivityOrder == true)
+    val pinsInStripOnly = showPins && !pinsAsRows && !pinsInActivityOrder
+    val chatFilter = effectiveFilter.copy(
+        profileId = profileId, pinsInActivityOrder = pinsInActivityOrder, pinsInStripOnly = pinsInStripOnly,
+    )
     val paging = remember(chrome, chatFilter) { chrome.pagesFor(chatFilter) }
-    var startupRows by remember { mutableStateOf(snapshot?.threads) }
     val canShowStartup = ownsRail && effectiveFilter == HubFilter() && (profiles?.switches ?: 0) == 0
+    val matchingStartup = startupEntry.takeIf {
+        canShowStartup && it != null && it.pinsInActivityOrder == pinsInActivityOrder && it.pinPreferences.layout == pinPreferences.layout
+    }
     val scopedProfile = profiles?.active ?: GlobalProfileId
     val unreadChanges by api.hubUnreadChanges.changes.collectAsState()
-    val rawThreads = paging.visibleRows ?: startupRows.takeIf { canShowStartup }
-    val threads = remember(rawThreads, scopedProfile, unreadChanges, chatFilter.unreadOnly, chatFilter.mentionsOnly) {
-        rawThreads?.map { it.withUnreadChanges(scopedProfile, unreadChanges) }?.filter {
+    val rawThreads = paging.visibleRows ?: matchingStartup?.threads
+    val rawPins = paging.visiblePins ?: matchingStartup?.pins
+    fun currentRows(rows: List<Thread>?): List<Thread>? =
+        rows?.map { it.withUnreadChanges(scopedProfile, unreadChanges) }?.filter {
             (!chatFilter.unreadOnly || it.unreadCount > 0) && (!chatFilter.mentionsOnly || it.unreadMention)
         }
+    val threads = remember(rawThreads, scopedProfile, unreadChanges, chatFilter.unreadOnly, chatFilter.mentionsOnly) {
+        currentRows(rawThreads)
+    }
+    val stripPins = remember(rawPins, scopedProfile, unreadChanges, chatFilter.unreadOnly, chatFilter.mentionsOnly) {
+        currentRows(rawPins).orEmpty()
     }
     val answered = paging.page != null
     val chatListVisible = !photos && !calendar && !scheduled && !followUpFilter && !session.searching && !phonePadShown &&
@@ -337,8 +356,8 @@ internal fun HubScreen(
     // A snapshot read from the file after the first frame still fills the hub, until the core answers.
     if (snapshot == null) LaunchedEffect(paging, canShowStartup) {
         val late = snapshotFlow { HubSnapshot.entry }.first { it != null } ?: return@LaunchedEffect
-        if (canShowStartup && paging.page == null && startupRows == null) {
-            startupRows = late.threads
+        if (canShowStartup && paging.page == null && startupEntry == null) {
+            startupEntry = late
             allThreads = late.allThreads
             accounts = late.accounts
             labels = late.labels
@@ -385,6 +404,7 @@ internal fun HubScreen(
     LaunchedEffect(api, paging, hubPageActive, chatListVisible, railScopeRevision, inHomeStrip) {
         if (!hubPageActive || !chatListVisible) return@LaunchedEffect
         snapshotFlow { chrome.loaded }.first { it }
+        if (channel == null) snapshotFlow { inboxChrome.loaded }.first { it }
         if (profiles != null && !profiles.loaded) withTimeoutOrNull(2_000) { snapshotFlow { profiles.loaded }.first { it } }
         val revisions = api.hubThreadUpdates.revisions
         launch {
@@ -409,7 +429,8 @@ internal fun HubScreen(
                     withContext(Dispatchers.Default) { api.threads(chatFilter.copy(pastOnly = true)) }
                 } else emptyList()
                 if (ownsRail && effectiveFilter == HubFilter()) {
-                    HubSnapshot.save(HubSnapshot.Entry.firstScreen(next.threads, allThreads, accounts, labels))
+                    HubSnapshot.save(HubSnapshot.Entry.firstScreen(next.threads, allThreads, accounts, labels,
+                        pinsInActivityOrder = pinsInActivityOrder, pins = next.pins, pinPreferences = currentPinPreferences))
                 }
                 error = null
                 paging.refreshedAt = readingRevision.takeIf { inHomeStrip }
@@ -442,14 +463,14 @@ internal fun HubScreen(
 
     val chatGraph = LocalGraph.current
     val noVisibleMomentRows = filter.momentsOnly && chatGraph?.state == "on" &&
-        liftRows(paging.page?.threads.orEmpty(), chatGraph, momentsOnly = true, showPins).isEmpty()
+        liftRows(paging.page?.threads.orEmpty(), chatGraph, momentsOnly = true, showPins && !pinsInActivityOrder).isEmpty()
     LaunchedEffect(paging, hubPageActive, chatListVisible, noVisibleMomentRows) {
         if (!hubPageActive || !chatListVisible) return@LaunchedEffect
         snapshotFlow {
             val list = listState.layoutInfo
             val page = paging.page
             val mutedTail = !mutedOpen && !chatFilter.mutedOnly && channel?.filter == null &&
-                page?.threads?.lastOrNull()?.let { it.muted && !it.unreadMention && !it.pinned } == true
+                page?.threads?.lastOrNull()?.let { it.muted && !it.unreadMention && (!it.pinned || pinsInActivityOrder) } == true
             if (!paging.failed && !paging.refreshing && !mutedTail && (noVisibleMomentRows ||
                 nearHubListEnd(list.visibleItemsInfo.maxOfOrNull { it.index }, list.totalItemsCount))) {
                 page?.nextCursor
@@ -470,7 +491,8 @@ internal fun HubScreen(
     val snackbar = remember { SnackbarHostState() }
     ScreenNotices(snackbar)
     // A rail filter such as Archived keeps search inside it: the query narrows its rows (views.md "Channel rail").
-    val shownRows: List<Thread> = threads.orEmpty().let { l ->
+    val selectableRows = if (pinsInActivityOrder || pinsInStripOnly) (stripPins + threads.orEmpty()).distinctBy { it.id } else threads.orEmpty()
+    val shownRows: List<Thread> = selectableRows.let { l ->
         if (followUpFilter || channel?.requests == true || photos || scheduled) emptyList()
         else if (session.showsResults) emptyList()
         else if (filter.mutedOnly || channel?.filter != null) l
@@ -515,15 +537,19 @@ internal fun HubScreen(
     val searchPinned = session.searching || keepSearchHeader
     val storyPeople = LocalGraph.current?.storyPeople.orEmpty()
     val unfilteredStrip = channel == null && filter == HubFilter()
+    val showShortcuts = unfilteredStrip && !session.searching && !selection.active
+    val hiddenShortcuts = pinPreferences.hiddenCategories
     val stripStories = storyStripPeople(storyPeople, MinuteClock.now, unfilteredStrip, session.searching, selection.active)
+    val hasStoryShortcuts = stripStories.isNotEmpty() && PinShortcutCategory.Stories !in hiddenShortcuts
+    val stripReady = chrome.loaded && showShortcuts && profiles?.loaded != false
     val stripSteam = rememberSteamPlaying(api, profileId,
-        chrome.loaded && unfilteredStrip && !session.searching && !selection.active &&
-            profiles?.loaded != false && accounts.any { it.network == "steam" })
+        stripReady && PinShortcutCategory.Activity !in hiddenShortcuts && accounts.any { it.network == "steam" })
     val presence = LocalPersonPresence.current
-    val stripOnline = presence?.online.orEmpty().takeIf {
-        chrome.loaded && unfilteredStrip && !session.searching && !selection.active && profiles?.loaded != false
-    }.orEmpty()
-    val showNearby = chrome.loaded && unfilteredStrip && !session.searching && !selection.active && profiles?.loaded != false
+    val stripOnline = remember(presence, profileId, hiddenShortcuts, stripReady) {
+        presence?.takeIf { it.profile == (profileId ?: EverythingProfileId) &&
+            stripReady && PinShortcutCategory.Online !in hiddenShortcuts }?.shortcutPeople().orEmpty()
+    }
+    val showNearby = stripReady && PinShortcutCategory.Nearby !in hiddenShortcuts
     val stripNearby = rememberNearbyEndpoints(api, profileId, showNearby,
         pollLocal = accounts.any { it.network in nearbyEndpointNetworks })
     val nearbyScope by rememberUpdatedState(profileId to showNearby)
@@ -531,7 +557,9 @@ internal fun HubScreen(
         scope.launch {
             try {
                 val conversation = api.openNearbyEndpoint(profileId, endpoint)
-                if (nearbyScope == (profileId to true) && (!endpoint.online || !IncognitoState.on)) onOpenConversation(conversation)
+                if (nearbyScope == (profileId to true) && (!endpoint.online || !IncognitoState.on)) {
+                    conversation.nearbyContactChat()?.let(onOpenContactChat) ?: onOpenConversation(conversation)
+                }
             } catch (e: Exception) {
                 e.rethrowCancellation()
                 if (nearbyScope == (profileId to true))
@@ -1001,7 +1029,10 @@ internal fun HubScreen(
             Column(Modifier.fillMaxSize()) {
             (error ?: threadActions.error ?: chatActions.error)?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp)) }
             val graph = LocalGraph.current
-            val list = if (followUpFilter) emptyList() else threads?.let { liftRows(it, graph, filter.momentsOnly, showPins) }
+            val list = if (followUpFilter) emptyList() else threads?.let {
+                liftRows(it, graph, filter.momentsOnly, showPins && !pinsInActivityOrder)
+            }
+            val separatePins = liftRows(stripPins, graph, filter.momentsOnly)
             val visibleBlasts = if (showBlastsInHub(effectiveFilter)) {
                 blastGroups.filter { !effectiveFilter.unreadOnly || it.unseen > 0 }.associateBy { "blast:${it.id}" }
             } else emptyMap()
@@ -1134,14 +1165,16 @@ internal fun HubScreen(
                 list == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
                 list.isEmpty() && channel?.drafts == true && emailDrafts.isNotEmpty() ->
                     Column(pullable.verticalScroll(rememberScrollState())) { EmailDraftRows(api, emailDrafts) }
-                list.isEmpty() && (!queryFollowUps || followUps.isEmpty()) && pastTrips.isEmpty() && visibleBlasts.isEmpty() && stripStories.isEmpty() &&
-                    stripNearby.isEmpty() -> Box(pullable.verticalScroll(rememberScrollState())) {
+                list.isEmpty() && separatePins.isEmpty() && (!queryFollowUps || followUps.isEmpty()) && pastTrips.isEmpty() && visibleBlasts.isEmpty() && !hasStoryShortcuts &&
+                    stripNearby.isEmpty() && stripOnline.isEmpty() && stripSteam.isEmpty() -> Box(pullable.verticalScroll(rememberScrollState())) {
                     val text = hubEmptyText(channel, filter, "", hubEmpty = allThreads.isEmpty(), accounts)
                     if (text == null) EmptyHub(onAccounts)
                     else Text(text, modifier = Modifier.padding(16.dp))
                 }
                 else -> {
-                    val (pins, rows) = if (showPins) list.partition { it.pinned } else emptyList<Thread>() to list
+                    val (pins, rows) = if (showPins) {
+                        inboxPinRows(list, separatePins, pinsInActivityOrder)
+                    } else emptyList<Thread>() to list
                     val pinnedIds = pins.map { it.id }
                     // The core sorts muted rows last; they sit behind a collapsible "Muted (N)" divider,
                     // except under the Muted filter and the rail's other filters. A muted row with an
@@ -1170,17 +1203,49 @@ internal fun HubScreen(
                             act { api.reorderPins(order, profileId) }
                         }
                     }
+                    val rowContent: @Composable (Thread) -> Unit = { thread -> Column(Modifier.openWorkspaceRow(
+                        !selection.active && workspaceDetail.matchesWorkspaceRow(thread),
+                    )) {
+                        val blast = visibleBlasts[thread.id]
+                        if (blast != null) BlastHubRow(blast, api, enabled = !selection.active) { onOpenBlast(blast.id) }
+                        else ThreadRow(
+                            thread, api,
+                            selecting = selection.active,
+                            selected = thread.id in selection,
+                            onToggle = { selection = selection.toggle(thread.id) },
+                            onClick = { openRow(thread) },
+                            onPin = { act { api.pin(thread.id, profileId) } },
+                            onUnpin = { act { api.unpin(thread.id, profileId) } },
+                            onMerge = rowEdit(thread),
+                            onMove = { delta -> movePin(thread, delta) },
+                            canMoveUp = pinnedIds.indexOf(thread.id) > 0,
+                            canMoveDown = pinnedIds.indexOf(thread.id).let { it >= 0 && it < pinnedIds.lastIndex },
+                            showPinMark = showPins,
+                            onOpenPinSettings = onOpenPinSettings,
+                            menuExtras = { dismiss ->
+                                threadActions.MenuItems(thread.id, 0, thread.archived, thread.reminder, dismiss)
+                                chatActions.RowItems(thread, dismiss)
+                                profileActions.MenuItem(thread.id, dismiss)
+                                if (thread.kind == "person") thread.personId?.let { personActions.QuickItems(it, thread.title, dismiss) }
+                            },
+                            labelColors = thread.labels.mapNotNull { id -> labels.firstOrNull { it.id == id }?.color },
+                        )
+                    } }
                     val now = MinuteClock.now
                     LazyColumn(pullable, state = listState,
                         contentPadding = PaddingValues(bottom = hubButtonSpace)) {
-                        if (pins.isNotEmpty() || stripStories.isNotEmpty() || stripNearby.isNotEmpty() || stripSteam.isNotEmpty() ||
+                        if (pinsAsRows) items(pins, key = { it.id }) { rowContent(it) }
+                        val avatarPins = if (pinsAsRows) emptyList() else pins
+                        if (avatarPins.isNotEmpty() || hasStoryShortcuts || stripNearby.isNotEmpty() || stripSteam.isNotEmpty() ||
                             stripOnline.isNotEmpty()) item(key = "pin-strip") {
-                            PinStrip(pins, api,
+                            PinStrip(avatarPins, api,
                                 onOpen = ::openRow,
                                 stories = stripStories,
                                 onOpenStory = { entry, key ->
                                     if (entry.preview.isFriendStatus) onOpenProfile(entry.person.id)
-                                    else storyViewer = StripStoryOpen(entry, key, storyViewOrder(pins, stripStories))
+                                    else storyViewer = StripStoryOpen(entry, key, storyViewOrder(
+                                        stripTiles(pins, stripStories, stripSteam, stripOnline, stripNearby, pinPreferences),
+                                    ))
                                 },
                                 endpoints = stripNearby,
                                 steamPlaying = stripSteam,
@@ -1195,6 +1260,7 @@ internal fun HubScreen(
                                 menu = { thread, dismiss ->
                                     DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Pin), text = { Text("Unpin") },
                                         onClick = { dismiss(); act { api.unpin(thread.id, profileId) } })
+                                    if (onOpenPinSettings != null) PinSettingsMenuItem(dismiss, onOpenPinSettings)
                                     val at = pinnedIds.indexOf(thread.id)
                                     if (at > 0) DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.ArrowLeft), text = { Text("Move left") },
                                         onClick = { dismiss(); movePin(thread, -1) })
@@ -1208,36 +1274,10 @@ internal fun HubScreen(
                                     profileActions.MenuItem(thread.id, dismiss)
                                     if (thread.kind == "person") thread.personId?.let { personActions.QuickItems(it, thread.title, dismiss) }
                                 },
-                                scrollRevision = profiles?.switches ?: 0)
+                                scrollRevision = profiles?.switches ?: 0,
+                                preferences = pinPreferences, suppressedPins = pins)
                         }
                         if (channel?.drafts == true && emailDrafts.isNotEmpty()) item(key = "email-drafts") { EmailDraftRows(api, emailDrafts) }
-                        val rowContent: @Composable (Thread) -> Unit = { thread -> Column(Modifier.openWorkspaceRow(
-                            !selection.active && workspaceDetail.matchesWorkspaceRow(thread),
-                        )) {
-                            val blast = visibleBlasts[thread.id]
-                            if (blast != null) BlastHubRow(blast, api, enabled = !selection.active) { onOpenBlast(blast.id) }
-                            else ThreadRow(
-                                thread, api,
-                                selecting = selection.active,
-                                selected = thread.id in selection,
-                                onToggle = { selection = selection.toggle(thread.id) },
-                                onClick = { openRow(thread) },
-                                onPin = { act { api.pin(thread.id, profileId) } },
-                                onUnpin = { act { api.unpin(thread.id, profileId) } },
-                                onMerge = rowEdit(thread),
-                                onMove = { delta -> movePin(thread, delta) },
-                                canMoveUp = pinnedIds.indexOf(thread.id) > 0,
-                                canMoveDown = pinnedIds.indexOf(thread.id).let { it >= 0 && it < pinnedIds.lastIndex },
-                                showPinMark = showPins,
-                                menuExtras = { dismiss ->
-                                    threadActions.MenuItems(thread.id, 0, thread.archived, thread.reminder, dismiss)
-                                    chatActions.RowItems(thread, dismiss)
-                                    profileActions.MenuItem(thread.id, dismiss)
-                                    if (thread.kind == "person") thread.personId?.let { personActions.QuickItems(it, thread.title, dismiss) }
-                                },
-                                labelColors = thread.labels.mapNotNull { id -> labels.firstOrNull { it.id == id }?.color },
-                            )
-                        } }
                         val displayedRows = interleaveBlastThreads(mainRows, visibleBlasts.values)
                         if (channel?.filter == null || channel.filter == RailFilter.Muted) {
                             val dividers = hubDayDividers(displayedRows, now, isLifted = { it.isLiftedInHub(graph) })
@@ -1483,6 +1523,7 @@ private fun ThreadRow(
     canMoveUp: Boolean,
     canMoveDown: Boolean,
     showPinMark: Boolean,
+    onOpenPinSettings: (() -> Unit)? = null,
     menuExtras: @Composable (dismiss: () -> Unit) -> Unit = {},
     labelColors: List<String> = emptyList(),
     /** Multi-select (views.md "Multi-select"): the picture toggles; while selecting, so does the row. */
@@ -1507,6 +1548,7 @@ private fun ThreadRow(
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             if (thread.pinned) {
                 DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Pin), text = { Text("Unpin") }, onClick = { menu = false; onUnpin() })
+                if (onOpenPinSettings != null) PinSettingsMenuItem({ menu = false }, onOpenPinSettings)
                 if (canMoveUp) DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.ArrowUp), text = { Text("Move up") }, onClick = { menu = false; onMove(-1) })
                 if (canMoveDown) DropdownMenuItem(leadingIcon = menuIcon(Glyphs.ArrowDown), text = { Text("Move down") }, onClick = { menu = false; onMove(1) })
             } else {
@@ -1516,6 +1558,12 @@ private fun ThreadRow(
             menuExtras { menu = false }
         }
     }
+}
+
+@Composable
+private fun PinSettingsMenuItem(dismiss: () -> Unit, open: () -> Unit) {
+    DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Settings), text = { Text("Pin settings") },
+        onClick = { dismiss(); open() })
 }
 
 /** The shared Inbox row layout, with interaction supplied by the list that owns it. */
@@ -1546,9 +1594,8 @@ internal fun HubThreadRowContent(
     ) {
         // One network's badge, or the network cluster (views.md "Hub list", "Avatar badges").
         val networks = badgeNetworks(thread)
-        // Not clipped, so the network badge past the circle's edge stays whole. A ring while the
-        // person has a new status or story: a visual cue only (graph.md "Stories and statuses").
-        Box(Modifier.storyRing(thread.kind == "person" && hasStory(thread.personId)).then(avatarAction)) {
+        val story = contactStoryRing(thread.personId.takeIf { thread.kind == "person" })
+        Box(Modifier.contactStoryRing(story).then(avatarAction)) {
             ThreadPicture(thread, title, api, networks = networks)
             if (selected) SelectedMark()
         }

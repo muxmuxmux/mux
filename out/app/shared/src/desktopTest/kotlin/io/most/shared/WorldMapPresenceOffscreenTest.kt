@@ -19,12 +19,15 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -170,6 +173,165 @@ class WorldMapPresenceOffscreenTest {
         } finally {
             oldGrant.complete(Unit)
             newGrant.complete(Unit)
+        }
+    }
+
+    @Test
+    fun worldMapPaintsTheVerifiedSelfAvatarFromAnExistingForegroundFix() = runTest {
+        val wasForeground = AppForeground.visible.value
+        AppForeground.set(true)
+        val now = nowMillis()
+        var fixes = 0
+        var scopedSelfReads = 0
+        val fix: suspend () -> RecentMapFix? = {
+            fixes++
+            RecentMapFix(MapPoint(45.4, -75.7), now - 20_000)
+        }
+        val api = Api(object : CoreClient {
+            override val events = MutableSharedFlow<JsonObject>()
+            override suspend fun call(method: String, params: JsonObject): JsonElement = when (method) {
+                "graph.map.settings" -> MostJson.encodeToJsonElement(GraphMapData(state = "on",
+                    myCity = GraphCity("Fixture city", lat = 45.4, lon = -75.7), geocode = GeocodeStatus(asked = true)))
+                "graph.map.search" -> MostJson.encodeToJsonElement(GraphMapPlace("Fixture city", lat = 45.4, lon = -75.7))
+                "graph.map.markers" -> MostJson.encodeToJsonElement(WorldMarkerPage(state = "on", revision = 1))
+                "graph.map.activities" -> MostJson.encodeToJsonElement(MapActivityPage())
+                "people.me" -> buildJsonObject { put("person_id", 7L) }
+                "person.get" -> {
+                    scopedSelfReads++
+                    assertEquals(buildJsonObject { put("person_id", 7L); put("profile_id", EverythingProfileId) }, params)
+                    MostJson.encodeToJsonElement(PersonDetail(7L, "My profile", isSelf = true))
+                }
+                "live.map" -> MostJson.encodeToJsonElement(emptyList<LivePosition>())
+                "accounts.list" -> MostJson.encodeToJsonElement(emptyList<Account>())
+                else -> JsonObject(emptyMap())
+            }
+        })
+        val scene = ImageComposeScene(300, 240, Density(1f), coroutineContext = coroutineContext) {
+            MaterialTheme {
+                WorldMapScreen(api, onBack = {}, onOpenProfile = {}, query = "Fixture city",
+                    readRecentFix = fix, cachedTilesOnly = true)
+            }
+        }
+        var frameTime = 0L
+        fun hasGreenAvatarDot(): Boolean = scene.render(frameTime.also { frameTime += 16_000_000 }).use { image ->
+            assertNotNull(image.encodeToData()).use { encoded ->
+                val bitmap = assertNotNull(ImageIO.read(ByteArrayInputStream(encoded.bytes)))
+                for (x in 100..200) for (y in 95..210) {
+                    if (bitmap.getRGB(x, y) == OnlineGreen.toArgb()) return true
+                }
+                false
+            }
+        }
+        try {
+            var drawn = false
+            for (attempt in 1..120) {
+                if (hasGreenAvatarDot()) { drawn = true; break }
+                runCurrent()
+                // Wait for real map packing without letting runTest advance to the fix's expiry.
+                java.lang.Thread.sleep(5L)
+            }
+            assertEquals(1, fixes, "The foreground Map should look for one existing fix")
+            assertEquals(1, scopedSelfReads, "The Map should authorize the fix against My profile")
+            assertTrue(drawn, "Expected the production Map to draw the My profile location dot")
+            AppForeground.set(false)
+            repeat(6) {
+                scene.render(frameTime).close()
+                frameTime += 16_000_000
+                runCurrent()
+            }
+            assertFalse(hasGreenAvatarDot())
+            assertEquals(1, fixes)
+        } finally {
+            scene.close()
+            AppForeground.set(wasForeground)
+        }
+    }
+
+    @Test
+    fun profileMapWaitsForThePrivatePhoneFixAndFramesItWithItsVisibleDevice() = runTest {
+        val foreground = AppForeground.visible.value
+        val now = nowMillis()
+        val pendingFix = CompletableDeferred<RecentMapFix?>()
+        var checkingFix = false
+        var readFinder = false
+        var checkedScope = false
+        var scopedSelfReads = 0
+        val fix: suspend () -> RecentMapFix? = { checkingFix = true; pendingFix.await() }
+        val observation = FinderDeviceSummary("fixture-provider", "applefindmy", "fixture-tablet", "Tablet",
+            personId = 7, conversationId = 10, source = "provider", mapContact = FinderMapContact(7, "Me"),
+            location = FinderLocation(45.0, -119.0, current = true, observedAt = now - 30_000, receivedAt = now - 10_000))
+        val api = Api(object : CoreClient {
+            override val events = MutableSharedFlow<JsonObject>()
+            override suspend fun call(method: String, params: JsonObject): JsonElement = when (method) {
+                "graph.map.settings" -> MostJson.encodeToJsonElement(GraphMapData(state = "on", geocode = GeocodeStatus(asked = true)))
+                "graph.map.markers" -> MostJson.encodeToJsonElement(WorldMarkerPage(state = "on", revision = 1))
+                "graph.map.activities" -> MostJson.encodeToJsonElement(MapActivityPage())
+                "graph.map.person" -> error("The restricted profile must not read combined places")
+                "person.details" -> {
+                    assertEquals(7L, params.long("person_id"))
+                    assertEquals(GlobalProfileId, params["profile_id"]?.jsonPrimitive?.content)
+                    checkedScope = true
+                    buildJsonObject { put("combined_sources_visible", false) }
+                }
+                "finder.devices.list" -> {
+                    assertEquals(7L, params.long("person_id"))
+                    readFinder = true
+                    MostJson.encodeToJsonElement(listOf(observation))
+                }
+                "people.me" -> buildJsonObject { put("person_id", 7L) }
+                "person.get" -> {
+                    assertEquals(7L, params.long("person_id"))
+                    assertEquals(EverythingProfileId, params["profile_id"]?.jsonPrimitive?.content)
+                    scopedSelfReads++
+                    MostJson.encodeToJsonElement(PersonDetail(7L, "Me", isSelf = true))
+                }
+                "live.map" -> MostJson.encodeToJsonElement(emptyList<LivePosition>())
+                else -> JsonObject(emptyMap())
+            }
+        })
+        AppForeground.set(true)
+        val scene = ImageComposeScene(320, 540, Density(1f), coroutineContext = coroutineContext) {
+            MaterialTheme {
+                WorldMapScreen(api, onBack = {}, onOpenProfile = {}, focusPerson = 7, fromProfileMap = true,
+                    profilePlacesAllowed = true, profileContact = MapPersonCard(7, "Me", "", "", MapsTarget()),
+                    readRecentFix = fix, cachedTilesOnly = true)
+            }
+        }
+        var frameTime = 0L
+        var greenColumns = emptyList<Int>()
+        fun dots(): Pair<Boolean, Boolean> = scene.render(frameTime.also { frameTime += 16_000_000 }).use { image ->
+            assertNotNull(image.encodeToData()).use { encoded ->
+                val bitmap = assertNotNull(ImageIO.read(ByteArrayInputStream(encoded.bytes)))
+                greenColumns = (0 until bitmap.width).filter { x ->
+                    (75..390).any { y -> bitmap.getRGB(x, y) == OnlineGreen.toArgb() }
+                }
+                greenColumns.any { it in 62..145 } to greenColumns.any { it in 175..253 }
+            }
+        }
+        fun frame() {
+            // Advance through packing's debounce without advancing to the phone fix's expiry.
+            advanceTimeBy(16)
+            runCurrent()
+        }
+        try {
+            var painted = false to false
+            repeat(45) { painted = dots(); frame() }
+            assertTrue(readFinder && checkingFix && checkedScope)
+            assertEquals(false to false, painted, "Initial fit must wait for the existing phone location read")
+            pendingFix.complete(RecentMapFix(MapPoint(45.0, -109.0), now - 20_000))
+            for (attempt in 1..150) {
+                painted = dots()
+                if (painted.first && painted.second) break
+                frame()
+                // Real packing uses Dispatchers.Default.
+                java.lang.Thread.sleep(8L)
+            }
+            assertEquals(1, scopedSelfReads)
+            assertEquals(true to true, painted, "Both dots should be clear of the card and controls. Green columns: $greenColumns")
+        } finally {
+            pendingFix.complete(null)
+            scene.close()
+            AppForeground.set(foreground)
         }
     }
 

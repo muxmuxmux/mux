@@ -414,7 +414,8 @@ func (s *appleSession) devices(snapshot *icloud.FindMySnapshot) []Device {
 }
 
 func appleDevice(device *icloud.FindMyDeviceDescription) Device {
-	out := Device{ID: device.Device.Id, Name: device.Name, Status: "unknown", CanPlaySound: device.Capabilities.Sound}
+	out := Device{ID: device.Device.Id, Name: device.Name, ModelName: device.ModelName,
+		Status: "unknown", CanPlaySound: device.Capabilities.Sound}
 	if share := device.Device.FmlyShare; share != nil {
 		out.FamilyShared = *share
 		out.AccountOwned = !*share
@@ -439,6 +440,11 @@ func appleDevice(device *icloud.FindMyDeviceDescription) Device {
 				Current: !out.LastSeen.IsZero() && p.IsOld != nil && !*p.IsOld &&
 					(p.LocationFinished == nil || *p.LocationFinished) && out.Status != "offline"}
 		}
+	}
+	if out.Position == nil {
+		location := device.Device.LocationEnabled
+		features := device.Device.Features
+		out.LocationDisabled = location != nil && !*location || features != nil && features.LOC != nil && !*features.LOC
 	}
 	return out
 }
@@ -467,7 +473,7 @@ func appleFailure(err error) error {
 	if errors.As(err, &failure) {
 		for _, header := range failure.ResponseHeaders() {
 			if strings.EqualFold(header.Name, "Retry-After") {
-				if seconds, err := strconv.ParseInt(header.Value, 10, 32); err == nil && seconds >= 0 {
+				if seconds, err := strconv.ParseInt(header.Value, 10, 64); err == nil && seconds >= 0 && seconds <= math.MaxInt64/int64(time.Second) {
 					return &RetryAfter{At: time.Now().Add(time.Duration(seconds) * time.Second)}
 				}
 				if when, err := http.ParseTime(header.Value); err == nil {
@@ -479,7 +485,7 @@ func appleFailure(err error) error {
 			return ErrSignIn
 		}
 		if failure.StatusCode() == http.StatusTooManyRequests {
-			return &RetryAfter{At: time.Now().Add(15 * time.Minute)}
+			return &RetryAfter{At: time.Now().Add(15 * time.Minute), Fallback: true}
 		}
 	}
 	return ErrUnavailable

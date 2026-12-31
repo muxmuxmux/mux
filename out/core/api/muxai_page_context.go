@@ -43,21 +43,22 @@ func (v muxAIMapViewport) valid() bool {
 }
 
 type muxAIPageReference struct {
-	Page            string               `json:"page"`
-	PageID          string               `json:"page_id,omitempty"`
-	GroupID         int64                `json:"group_id"`
-	ConversationIDs []int64              `json:"conversation_ids"`
-	ConversationID  int64                `json:"conversation_id"`
-	PersonID        int64                `json:"person_id"`
-	ItemID          int64                `json:"item_id"`
-	EventID         int64                `json:"event_id"`
-	Occurrence      *muxAIPageOccurrence `json:"calendar_occurrence"`
-	Date            string               `json:"date"`
-	PlaceID         string               `json:"place_id"`
-	Latitude        *float64             `json:"latitude"`
-	Longitude       *float64             `json:"longitude"`
-	PlaceLabel      string               `json:"place_label"`
-	Viewport        *muxAIMapViewport    `json:"viewport,omitempty"`
+	Page             string               `json:"page"`
+	PageID           string               `json:"page_id,omitempty"`
+	GroupID          int64                `json:"group_id"`
+	ConversationIDs  []int64              `json:"conversation_ids"`
+	ConversationID   int64                `json:"conversation_id"`
+	PersonID         int64                `json:"person_id"`
+	ItemID           int64                `json:"item_id"`
+	EventID          int64                `json:"event_id"`
+	Occurrence       *muxAIPageOccurrence `json:"calendar_occurrence"`
+	Date             string               `json:"date"`
+	PlaceID          string               `json:"place_id"`
+	Latitude         *float64             `json:"latitude"`
+	Longitude        *float64             `json:"longitude"`
+	PlaceLabel       string               `json:"place_label"`
+	Viewport         *muxAIMapViewport    `json:"viewport,omitempty"`
+	RecentMessageIDs []int64              `json:"recent_message_ids,omitempty"`
 }
 
 func (p muxAIPageReference) validate() error {
@@ -108,6 +109,22 @@ func (p muxAIPageReference) validate() error {
 		}
 		seen[id] = true
 	}
+	if len(p.RecentMessageIDs) > muxAIPageRecentLimit {
+		return invalid
+	}
+	if len(p.RecentMessageIDs) > 0 {
+		if p.Page != "chat" && p.Page != "person_chat" && p.Page != "group_chat" ||
+			p.Page == "person_chat" && len(p.ConversationIDs) == 0 {
+			return invalid
+		}
+		clear(seen)
+		for _, id := range p.RecentMessageIDs {
+			if id <= 0 || seen[id] {
+				return invalid
+			}
+			seen[id] = true
+		}
+	}
 	if o := p.Occurrence; o != nil {
 		if p.EventID != 0 || o.Start == nil || o.AccountID == "" || o.CalendarID == "" || o.EventID == "" ||
 			len(o.AccountID) > 512 || len(o.CalendarID) > 512 || len(o.EventID) > 512 {
@@ -138,6 +155,7 @@ type muxAIPageIdentity struct {
 	item         string
 	person       string
 	group        string
+	recent       string
 }
 
 type muxAIPageAttachment struct {
@@ -213,6 +231,16 @@ func (c *Core) resolveMuxAIPage(ctx context.Context, profile string, page muxAIP
 				}
 				attachment.identity.conversation = thread
 			}
+		}
+		if len(page.RecentMessageIDs) > 0 {
+			recent, fingerprint, err := c.muxAIPageRecentMessages(ctx, members, profile, page)
+			if err != nil {
+				return attachment, err
+			}
+			if len(recent) > 0 {
+				data["recent_messages"] = recent
+			}
+			attachment.identity.recent = fingerprint
 		}
 	}
 	if page.Page == "map" {

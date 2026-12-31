@@ -237,7 +237,7 @@ use the same local composer. Dictation inserts reviewable text before Apply.
 
 The hub list is the first screen.
 
-- It shows one row per thread. The pin strip comes first when shown (see [Pinning](#pinning)).
+- It shows one row per thread. Saved pins come first when shown (see [Pinning](#pinning)).
   Unmuted rows follow by last activity, newest first, then muted rows in the same order. When the
   sidebar filters to one or more networks, pinned chats appear in that ordinary order as rows
   without a pin mark. The core sorts before paging.
@@ -1119,60 +1119,56 @@ The user pins the chats and groups they care about to the top of the hub.
   a standalone thread. Supported chat headers offer one **Pin** or **Unpin** action in their
   "…" menu, including the email and GitHub channel menus. In a channel view this pins the
   thread the conversation belongs to.
-- Pinned chats sit above all other rows as a **pin strip**: one row of avatars side by side,
-  left-aligned, in the order the user sets with "Move left" and "Move right" on their long-press
-  menu. A newly pinned chat goes to the end.
-  - Each pin is the chat's avatar with its network badge (or the several-channels badge), its
-    unread count as a small pill on the avatar's top corner ("99+" above 99), and under it the first
-    name (a group's or standalone chat's title) in small text, cut to one line. A muted pin is
-    dimmed like a muted row.
-  - Tapping a pin opens the chat as its row would. Long-pressing it opens the row's menu (Unpin,
-    Move left and Move right, Edit…, Mute, Snooze…, Labels…, and the rest). During multi-select a
-    tap selects it instead.
-  - The strip shows the active profile's pinned chats that match the current filters. A sidebar
-    network view shows those chats as ordinary rows and keeps their saved pins.
-  - In the unfiltered hub the strip continues after the pins, in six tiers, left to right:
-    1. **Pins**, in the order the user set. A pinned person stays in their pin position whether
-       their story is new or already viewed.
-    2. **New stories**: every other person with an unviewed active story or WhatsApp Status posted
-       in the last 24 hours. Stories interleave across networks one tile at a time, round-robin.
-       Within each network, tiles go newest story first. A person belongs to the network of their
-       newest story, and networks take turns in the order of their own newest story. The story
-       viewer plays on through people in the strip's left-to-right order, starting from the tile
-       tapped (see [graph.md](graph.md#stories-and-statuses)).
-    3. **Statuses**: people with a current custom status. That means Discord or Slack custom text
-       and emoji, Discord playing, listening or streaming, Steam **Playing <game>**, and a LINE
-       status message. Newest update comes first, and Steam game activity follows.
-    4. **Online**: people a connected account currently reports as online. Only *online* counts.
-       Idle, away, busy, do not disturb, invisible and offline people do not appear, on any network.
-       Each tile shows a green dot at the start of its avatar, **Online** below, and badges at
-       the end of the avatar for the networks that report the person online. Tapping it opens the
-       contact profile.
-    5. **Nearby**: available local peers and devices (below).
-    6. **Viewed stories**: unpinned people whose current stories are all viewed on this device,
-       interleaved the same way as new stories. They sit behind every other tile, nearby ones
-       included. Viewing a story moves that person here when the strip next refreshes.
-
-    Person avatars in Hub rows and pins use the same green dot at the lower start as the Map.
-    A verified network reports the contact online, or a current live location is visible to the
-    active profile. A live location adds the dot without adding a new tile to the Online tier.
-
-    A person appears once, in the first tier that includes them. A pinned person gets no extra
-    tile. Their pin shows their story ring and preview, but the whole pin opens the chat, even when
-    they have a story. Their stories stay reachable from their contact profile, which the chat's
-    header opens. The story viewer opened
-    from the strip plays only unpinned tiles. Viewed stories have a dimmer ring. A status or online
-    tile never carries a provider receipt. The strip uses the active profile's accounts and is
-    absent during selection, searching or filtering. With no pins, the row appears when any later
-    tier qualifies.
+- Open **Pin settings** from **Settings → Appearance → Pins** or a pinned chat's long-press
+  menu. The layout, shortcut choices and avatar size are remembered on this device.
+  - **Avatar strip** is the default. Pinned chats are the first avatars, in saved order. Long-press
+    a pin to move it left or right. Each avatar shows the chat's network badges, unread count
+    (up to “99+”) and name. A muted pin is dimmed. Tapping a pin opens its chat; during selection
+    it selects the chat.
+  - **Pinned rows** puts standard chat rows with a pin glyph at the top, in the same saved order.
+    Long-press a pin to move it up or down. Each pin appears once, even when the Avatar strip
+    setting below is on. Other enabled shortcuts still have their own strip below these rows.
+    A newly pinned chat goes to the end of the saved pins in either layout.
+  - **Show pinned chats in the Inbox** is off by default. In Avatar strip layout, turning it on
+    also shows each pinned chat in normal Inbox activity order. New messages move those rows like
+    any other chat. The Inbox's profile, filters and muted section still apply. The existing
+    setting is kept when moving it to Pin settings and when switching between layouts.
+  - **Avatar size** offers Standard and Compact for the strip. The active profile's pinned chats
+    still match the current filters. Sidebar network views show them as ordinary rows.
+- The unfiltered Inbox shows shortcuts in the following default order after the saved pins. In
+  Pin settings, the user can show, hide and reorder each category independently.
+  1. **Nearby**: eligible local peers and devices, including LocalSend and Bitchat.
+  2. **Online and live location**: contacts currently online on a verified scoped account, or
+     contacts whose current live location the active profile can see. The tile shows online
+     network badges when available and opens the contact profile. An expired location does not
+     supply a shortcut. A device-only GPS fix for My profile stays in its existing private scope.
+  3. **Stories and statuses**: unviewed stories, current custom statuses, then viewed stories.
+     Stories interleave across networks one tile at a time, round-robin. Within each network,
+     newest comes first, and a person belongs to the network of their newest story. Networks
+     take turns in order of their newest story. Statuses include current Discord and Slack
+     custom text or emoji, Discord activity, and LINE status messages.
+  4. **Activity**: current Steam game activity.
+- A contact appears in the first enabled category that includes them. A pin already showing the
+  contact suppresses their extra shortcut in either layout. A pinned avatar keeps the story ring
+  and green dot and still opens the chat. The story viewer opened from the strip plays only
+  visible story tiles, in their strip order. Viewed stories have a dimmer ring. A status or online
+  tile does not carry a provider receipt. Shortcuts use the active profile's accounts and are
+  absent during selection, searching or filtering. The shortcut strip appears without pins when
+  an enabled category has a visible tile.
+- Hub rows, pins, chat headers and contact profiles use the same contact avatar, story ring and
+  green dot as the Map. The dot shows when a verified network reports the person online or the
+  active profile can see their current location.
   - Nearby endpoints come from the live rosters of enabled Bitchat, LocalSend, Bonjour chat, and
     paired, connected KDE Connect devices in the active profile. Paired Mux devices with a
     direct-message grant appear here with the same start-side green dot and **Online**, and the
-    Mux badge at the end, while their authenticated connection is fresh. Their tile opens the
-    exact Mux chat. Incognito hides the Mux devices.
-    The endpoint's name and network identify its tile. The exact conversation already represented
-    by a pin has no second tile.
-    Tapping a tile rechecks availability and opens that exact conversation. Pairing, sending and
+    Mux badge at the end, while their authenticated connection is fresh. Incognito hides the Mux
+    devices. An endpoint already linked to a visible contact uses that contact’s name and avatar.
+    Verified own devices grouped under **Me** appear as one **Me** tile. A pin or earlier tier that
+    already shows the contact takes that place in the strip. An unlinked endpoint uses its own name
+    and network, and a pin for its exact chat suppresses its extra tile.
+    Tapping a nearby tile rechecks the exact endpoint and opens its merged contact chat if it
+    belongs to one, or its exact conversation otherwise. The currently connected Mux endpoint also
+    supplies the normal online dot to the same contact across the app. Pairing, sending and
     discovery settings stay in their existing flows. Endpoints leave the row when the connector
     stops or no longer reports them. The row adds no network scans, and past Quick Share arrivals
     and Graph location estimates supply no live endpoints.
@@ -1184,7 +1180,6 @@ The user pins the chats and groups they care about to the top of the hub.
     read in one order left to right. A small arrow and unread dot at either edge indicate unread
     pins hidden in that direction. The hint still shows when only story or nearby tiles are in view. It
     disappears once the unread badges on its side come into view.
-- Unpinned rows keep sorting by last activity.
 - A pin belongs to the thread, not to one conversation. A pinned person thread stays pinned when the
   person's identities are merged with another person or split: after a split, the pin stays with
   the identities that were not split off.
@@ -2077,11 +2072,14 @@ that is loading or has no available locations.
    on and Incognito is off. A restricted profile still shows the section, including its empty
    state. Combined places and photos require access to their combined sources. Find device
    observations and active live shares use the visible conversations of the current profile.
-   Each device keeps its provider, saved time and reported last-seen time. A device's position
+   My profile also shows the same private current phone fix as the main Map when one is available.
+   Its avatar is shown alongside the other visible device points. The phone fix expires and stays
+   on this device. Each device keeps its provider, saved time and reported last-seen time. A device's position
    is separate from the contact's addresses. An active live share shows the contact's avatar
    with the same small green dot used for online presence. **Open Map** opens the interactive
-   Map for the current profile. It focuses on the contact when the combined sources are
-   available. A visible device's **Show on map** opens its exact observation.
+   Map for the current profile, selects this contact and fits their visible locations. This also
+   works when the profile can see device locations or active live shares alone. A visible device's
+   **Show on map** opens its exact observation.
 3. **About**: other names, dates, bio, status, language, notes and custom fields. A fact shows its
    type on the left, with its values stacked on the right and source icons at the end of each value.
    Tapping the icons explains the sources. The section keeps review actions and
@@ -2374,6 +2372,10 @@ exactly like a normal chat app. It opens from a network divider in a person or g
   are marked read.
 - The person view and merged groups open the same way, with the divider above the oldest unread
   message of any of their conversations.
+- When the new-messages divider is above the visible timeline, a floating **Jump to new messages**
+  button brings it back to the top of the timeline. **Jump to latest message** returns to the
+  bottom when the timeline is scrolled up. These buttons are available in channel, person and
+  merged group chats and do not change read state.
 - Pictures and videos take their final height before they load, from the size the network sends.
 - A system line from the network, such as a WhatsApp message still waiting to be decrypted or a
   view-once message, shows as a small centred line of muted text without a bubble, sender or
@@ -3026,7 +3028,9 @@ code where it can be used at once. The research and the options weighed are in
   alert and privacy settings.
 - **On Mac:** while `mux` is open, a banner slides in with the code, source, expiry,
   **Copy**, **Not a code** and **✕**. Tapping the text opens the chat. The banner goes away when
-  the code is copied, dismissed, ruled out or expired.
+  the code is copied, dismissed, ruled out or expired. **Copy** writes a concealed, transient
+  clipboard entry on this Mac. If the clipboard write fails, the banner shows an error and lets
+  the user try again while the code is fresh.
 - **Not a code** opens rule choices. It offers what to rule out: **This sender** (the address or
   number), **This domain** (emails only), **This subject** ("Emails starting “Updated invitation”",
   emails only) and **This chat**. Choosing one stores the rule, removes the offer and says what
@@ -3350,7 +3354,8 @@ The groups, in order, and what each page holds:
   background checks.
 - **Appearance:** **Colour network icons**, a switch, on by default, between the colour network
   icons and the one-colour ones (see [Network branding](#network-branding)). The choice is kept
-  across restarts.
+  across restarts. **Pins** opens [Pin settings](#pinning) for the pin layout, Inbox appearance,
+  avatar size and shortcut order.
 - **Developer:** local experimental switches, **Shake to send feedback** (Android, on by
   default) and its **Shake sensitivity** (Low, Normal or High; see [Feedback](login-and-health.md#feedback)), **Logs**, including the app and network
   logs and debug level, and **Performance & battery**, the health summary and recent issues (see

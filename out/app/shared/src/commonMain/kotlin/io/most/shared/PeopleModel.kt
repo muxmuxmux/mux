@@ -69,6 +69,7 @@ data class Thread(
     val incognitoConversationIds: List<Long> = emptyList(),
     val draftConversationId: Long = 0,
     val unreadConversations: Map<Long, ThreadUnread> = emptyMap(),
+    val finderUsesPersonChat: Boolean = false,
     @Transient internal val unreadRevision: Long = 0,
 )
 
@@ -388,6 +389,8 @@ data class HubFilter(
     val pastOnly: Boolean = false,
     /** Tracking chats of these types, for the rail's Deliveries and Travel groups (views.md "Channel rail"). */
     val trackingTypes: List<String> = emptyList(),
+    val pinsInActivityOrder: Boolean = false,
+    val pinsInStripOnly: Boolean = false,
 )
 
 internal fun longs(values: List<Long>) = JsonArray(values.map { JsonPrimitive(it) })
@@ -402,6 +405,8 @@ private fun hubThreadArgs(filter: HubFilter, limit: Int, cursor: String? = null)
         if (filter.accountIds.isNotEmpty()) put("account_ids", strings(filter.accountIds))
         if (filter.unreadOnly) put("unread_only", true)
         if (filter.mutedOnly) put("muted_only", true)
+        if (filter.pinsInActivityOrder) put("pins_in_activity_order", true)
+        if (filter.pinsInStripOnly) put("pins_in_strip_only", true)
         if (filter.mentionsOnly) put("mentions_only", true)
         if (filter.hasDraft) put("has_draft", true)
         if (filter.archivedOnly) put("archived_only", true)
@@ -423,12 +428,14 @@ suspend fun Api.threads(filter: HubFilter = HubFilter(), limit: Int = 400): List
 internal data class HubThreadPage(
     val threads: List<Thread>,
     @SerialName("next_cursor") val nextCursor: String? = null,
+    val pins: List<Thread> = emptyList(),
 )
 
 internal suspend fun Api.hubThreadPage(filter: HubFilter, limit: Int, cursor: String? = null): HubThreadPage {
     val revision = hubUnreadChanges.revision
     val page = client.request<HubThreadPage>("hub.threads_page", hubThreadArgs(filter, limit, cursor))
-    return page.copy(threads = page.threads.map { it.copy(unreadRevision = revision) })
+    return page.copy(threads = page.threads.map { it.copy(unreadRevision = revision) },
+        pins = page.pins.map { it.copy(unreadRevision = revision) })
 }
 
 suspend fun Api.threadOfConversation(conversationId: Long, profileId: String? = null): ThreadInfo =

@@ -80,6 +80,23 @@ class PinStripTest {
     }
 
     @Test
+    fun canonicalNearbyPeopleShareOneTileWhileExactEndpointsStayDistinct() {
+        val me = NearbyEndpoint("muxchat", "fixture-a", "a", "Fixture Mac", conversationId = 10,
+            online = true, personId = 7, personName = "Me", personAvatar = "mxc://fixture/me")
+        val samePerson = me.copy(accountId = "fixture-b", id = "b", label = "Fixture tablet", conversationId = 11)
+        val sameNameOtherPerson = me.copy(accountId = "fixture-c", id = "c", personId = 8, conversationId = 12)
+        val endpoints = listOf(me, samePerson, sameNameOtherPerson)
+        val online = OnlineContact(7, "Me", networks = listOf("muxchat"), nearbyOnly = true)
+        val tiles = stripTiles(emptyList(), emptyList(), emptyList(), listOf(online), endpoints)
+        assertEquals(listOf(StripTile.Nearby(me), StripTile.Nearby(sameNameOtherPerson)), tiles)
+        val pin = Thread("p:7", kind = "person", personId = 7, conversationId = 13)
+        assertEquals(listOf(sameNameOtherPerson), nearbyEndpointTiles(endpoints, listOf(pin)))
+        val onlineFirst = PinPreferences(categories = listOf(PinShortcutCategory.Online, PinShortcutCategory.Nearby))
+        assertEquals(listOf(StripTile.Online(online.copy(nearbyOnly = false)), StripTile.Nearby(sameNameOtherPerson)),
+            stripTiles(emptyList(), emptyList(), emptyList(), listOf(online.copy(nearbyOnly = false)), endpoints, onlineFirst))
+    }
+
+    @Test
     fun nearbyDestinationsFollowStoriesAndDeduplicateOnlyTheExactPinnedChat() {
         val mesh = NearbyEndpoint("bitchat", "mesh-owner", "peer-a", "Alice", conversationId = 7)
         val different = NearbyEndpoint("bitchat", "mesh-owner", "peer-b", "Alice", conversationId = 8)

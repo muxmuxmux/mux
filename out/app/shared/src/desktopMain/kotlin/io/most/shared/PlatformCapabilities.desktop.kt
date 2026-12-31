@@ -9,6 +9,7 @@ internal actual val platformCapabilities = PlatformCapabilities(
     dialPad = false,
     refreshButton = true,
     inPaneEmailReader = true,
+    separateMediaViewerWindow = true,
 )
 
 internal actual val horizontalResizePointer: PointerIcon = PointerIcon(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.E_RESIZE_CURSOR))

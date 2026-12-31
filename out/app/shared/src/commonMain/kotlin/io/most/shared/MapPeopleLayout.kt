@@ -24,6 +24,22 @@ internal fun mapAvatarTouchRadius(face: Float, density: Float): Float = maxOf(fa
 
 internal data class PlacedMapPerson(val person: GraphMapPerson, val anchor: Offset, val slot: Offset, val exact: Boolean)
 
+internal fun mapPersonPaintOrder(people: List<PlacedMapPerson>, matches: Set<Long>?, selectedPerson: Long): List<Int> {
+    val ordinary = mutableListOf<Int>()
+    val matching = mutableListOf<Int>()
+    val self = mutableListOf<Int>()
+    val selected = mutableListOf<Int>()
+    for ((index, marker) in people.withIndex()) {
+        when {
+            selectedPerson > 0 && marker.person.id == selectedPerson -> selected += index
+            marker.person.selfFix -> self += index
+            matches != null && marker.person.id in matches -> matching += index
+            else -> ordinary += index
+        }
+    }
+    return ordinary + matching + self + selected
+}
+
 /** Packed screen offsets, indexed by longitude. Every person retains their own geographic anchor. */
 internal class MapPeopleLayout(people: Collection<GraphMapPerson>, exact: Boolean, zoom: Double, tilePx: Double, density: Float) {
     private data class Anchor(val person: GraphMapPerson, val x: Double, val y: Double, val exact: Boolean)
@@ -155,7 +171,15 @@ private class FreeMarkerSlots {
 
 /** Hit tests the displayed positions, so taps follow the faces through animation. */
 internal fun hitMapPerson(people: List<PlacedMapPerson>, tap: Offset, radius: Float, radiusScale: (GraphMapPerson) -> Float = { 1f },
+    paintOrder: List<Int>? = null,
     centre: (Int) -> Offset): GraphMapPerson? {
+    if (paintOrder != null) {
+        for (i in paintOrder.asReversed()) {
+            val r = radius * radiusScale(people[i].person)
+            if ((centre(i) - tap).getDistanceSquared() < r * r) return people[i].person
+        }
+        return null
+    }
     var picked: GraphMapPerson? = null
     var best = Float.POSITIVE_INFINITY
     for (i in people.indices.reversed()) {

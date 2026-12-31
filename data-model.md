@@ -567,7 +567,10 @@ Small user settings are stored in `pref(scope, key, value, updated_ts)`.
   Home empty in the saved layout. Hidden or unavailable pages keep their saved placements.
   Groups with no stored override use Automatic. The Developer header retains `group:github`. See
   [views.md](views.md#channel-rail)), `hub.rail_expanded` (the keys of the rail's expanded groups,
-  `group:<group>`, separated by commas; absent when every group is folded), `profile.active` (the active
+  `group:<group>`, separated by commas; absent when every group is folded),
+  `hub.pin_preferences` (the device's pin layout, shortcut order and visibility, and strip avatar
+  size), `hub.pinned_chats_in_inbox` (`1` to also show Avatar strip pins in Inbox activity order;
+  absent by default), `profile.active` (the active
   profile's ID, or `everything`; absent for Global), `notify.quiet` (quiet hours, see
   [Profiles](#profiles)) and `device.zone` (the last time zone the app reported, an IANA name).
 - Per-conversation keys: `translate.incoming` (`1` while Always translate incoming is on),

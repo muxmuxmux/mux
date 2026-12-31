@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
+import android.location.Location
 import android.location.LocationManager
 import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
@@ -237,11 +238,40 @@ actual fun rememberPicker(
     }
 }
 
+private fun LocationManager.enabledMapLocationProviders(): List<String> =
+    listOf("fused", LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
+        .filter { runCatching { isProviderEnabled(it) }.getOrDefault(false) }
+
+@SuppressLint("MissingPermission")
+private fun LocationManager.recentMapLocation(providers: List<String>, now: Long): Location? =
+    providers.mapNotNull { runCatching { getLastKnownLocation(it) }.getOrNull() }
+        .filter { now - it.elapsedRealtimeNanos in 0 until 2 * 60_000_000_000L }
+        .maxByOrNull { it.elapsedRealtimeNanos }
+
+@Composable
+internal actual fun rememberRecentMapFix(): suspend () -> RecentMapFix? {
+    val context = LocalContext.current
+    return remember<suspend () -> RecentMapFix?>(context) {
+        {
+            withContext(Dispatchers.IO) {
+                val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                val coarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                if (!fine && !coarse || !AppForeground.visible.value) return@withContext null
+                val manager = context.getSystemService(LocationManager::class.java) ?: return@withContext null
+                val providers = manager.enabledMapLocationProviders().filter { fine || it != LocationManager.GPS_PROVIDER }
+                val now = SystemClock.elapsedRealtimeNanos()
+                val location = manager.recentMapLocation(providers, now) ?: return@withContext null
+                val observedAt = nowMillis() - (now - location.elapsedRealtimeNanos) / 1_000_000
+                RecentMapFix(MapPoint(location.latitude, location.longitude), observedAt)
+            }
+        }
+    }
+}
+
 @SuppressLint("MissingPermission")
 private fun Context.currentLocation(onLocation: (Double, Double) -> Unit, onError: (String) -> Unit) {
     val lm = getSystemService(LocationManager::class.java)
-    val enabled = listOf("fused", LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
-        .filter { runCatching { lm.isProviderEnabled(it) }.getOrDefault(false) }
+    val enabled = lm.enabledMapLocationProviders()
     if (enabled.isEmpty()) {
         onError("Location is turned off")
         return
@@ -252,10 +282,7 @@ private fun Context.currentLocation(onLocation: (Double, Double) -> Unit, onErro
         onError("The current location is not available")
         return
     }
-    val now = SystemClock.elapsedRealtimeNanos()
-    val last = providers.mapNotNull { runCatching { lm.getLastKnownLocation(it) }.getOrNull() }
-        .filter { now - it.elapsedRealtimeNanos in 0 until 2 * 60_000_000_000L }
-        .maxByOrNull { it.elapsedRealtimeNanos }
+    val last = lm.recentMapLocation(providers, SystemClock.elapsedRealtimeNanos())
     if (last != null) {
         onLocation(last.latitude, last.longitude)
         return

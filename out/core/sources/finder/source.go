@@ -17,8 +17,10 @@ var (
 
 type Device struct {
 	ID, Name, Status string
+	ModelName        string
 	LastSeen         time.Time
 	Position         *Position
+	LocationDisabled bool
 	CanPlaySound     bool
 	// Duplicate indicates that this exact device appeared twice in one provider roster.
 	Duplicate bool
@@ -81,6 +83,10 @@ func DeviceID(nativeID string) string {
 }
 
 // RetryAfter is provider advice, separate from private response bodies and headers.
-type RetryAfter struct{ At time.Time }
+type RetryAfter struct {
+	At time.Time
+	// Fallback identifies a rate limit that came without an explicit retry time.
+	Fallback bool
+}
 
 func (e *RetryAfter) Error() string { return "The Find service asked Mux to wait before trying again." }

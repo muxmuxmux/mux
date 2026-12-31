@@ -240,6 +240,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
         searchHighlight = target
         chatSearch.close()
         val key = page.firstOrNull { it.id == target }?.channelRowKey() ?: target
+        opener.keepUserPosition()
         return rowKeys.awaitIndex(key, since)?.let { listState.scrollToItem(it); true } ?: false
     }
 
@@ -334,7 +335,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                     // messages newest first, with the divider right after the first unread one.
                     val counts = mapOf(conversationId to (conv?.unreadCount ?: 0))
                     opener.onLoaded(listState, counts, { items }, loadAnchors = { api.loadUnreadAnchors(counts) },
-                        rowOf = { rowKeys.indexOf("unread") })
+                        rowOf = { rowKeys.indexOf(UnreadDividerRowKey) })
                 }
                 // The app may have left the screen during the read; what arrives then stays unread until it is back.
                 if (floating == null) AppForeground.await()
@@ -459,10 +460,15 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
         } catch (e: Exception) { e.rethrowCancellation(); null }
     }
     // The 1:1's person, for the header's Call button and menu and for what the call rows open.
-    val callPersonId = conv?.takeIf { it.kind == "dm" }?.threadPersonId
-    val callPerson by produceState<PersonDetail?>(null, api, callPersonId) {
-        value = callPersonId?.let { id ->
-            try { api.person(id) } catch (e: Exception) { e.rethrowCancellation(); null }
+    val callPersonId = conv?.takeIf { it.kind == "dm" && !it.opensMuxProfile() }?.channelProfilePerson(nearbyPerson)
+    val callPerson by androidx.compose.runtime.key(api, callPersonId, profileId) {
+        produceState<PersonDetail?>(null) {
+            val id = callPersonId ?: return@produceState
+            api.client.refreshOnEvents({ it.type() in setOf("people.changed", "profiles.changed") ||
+                id in it.changedAvatarPeople() }) {
+                value = try { api.person(id, profileId ?: EverythingProfileId).takeIf { it.id == id } }
+                catch (e: Exception) { e.rethrowCancellation(); null }
+            }
         }
     }
     val linkedInArchive = rememberLinkedInChatArchive(api, conversationId.takeIf { conv?.network == "linkedin" })
@@ -477,7 +483,10 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     }
 
     val aiPage = if (floating == null && !channelUnavailable) muxAIChannelPage(conv, features) else null
-    ReportMuxPageSelection(aiPage)
+    ReportMuxPageSelection(aiPage) {
+        aiPage?.context?.visibleMessageIds(listState.visibleMuxMessageRows(),
+            items.asReversed().asSequence(), Item::channelRowKey).orEmpty()
+    }
     val instructionEditor = rememberConversationInstructionEditor(api,
         aiPage?.context?.conversationId?.let { ConversationInstructionTarget(conversationId = it) })
     instructionEditor?.Dialog()
@@ -523,7 +532,11 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                                     size = 34, networks = listOf(channel.network))
                             }
                             muxProfile -> MuxAssistantAvatar(api, channel.avatar, size = 34)
-                            dmPerson != null -> ChatStoryAvatar(api, dmPerson, chatTitle, channel.avatar, channel.network, onOpenProfile)
+                            dmPerson != null -> {
+                                val contact = callPerson?.takeIf { it.id == dmPerson }
+                                ChatStoryAvatar(api, dmPerson, contact?.displayName?.ifBlank { chatTitle } ?: chatTitle,
+                                    contact?.avatar ?: channel.avatar, channel.network, onOpenProfile, profileId = profileId)
+                            }
                             else -> Avatar(chatTitle, channel.network, channel.avatar, api, size = 34)
                         }
                         Spacer(Modifier.width(8.dp))
@@ -690,7 +703,10 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 onQuoteTap = { nativeId ->
                     // The quoted message's row by its key, whatever rows sit below it.
                     val row = items.firstOrNull { it.nativeId == nativeId }?.let { rowKeys.indexOf(it.channelRowKey()) } ?: -1
-                    if (row >= 0) scope.launch { listState.animateScrollToItem(row) }
+                    if (row >= 0) {
+                        opener.keepUserPosition()
+                        scope.launch { listState.animateScrollToItem(row) }
+                    }
                 },
                 onSender = { ident -> scope.launch { try { currentOnOpenProfile(api.personOfIdentity(ident)) } catch (e: Exception) { e.rethrowCancellation(); error = e.message } } },
                 onForward = { it, to -> scope.launch { error = runAction { api.forward(it.nativeId, to, profileId) } } },
@@ -721,13 +737,14 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 Modifier.weight(1f).fillMaxWidth().chatThemeBackground(features),
             ) {
             ChatMessageTimeline(
-                state = listState, reveal = reveal, topClearance = if (pinned != null) TrackingPillClearance else 0.dp,
+                state = listState, reveal = reveal, rowKeys = rowKeys, opener = opener,
+                topClearance = if (pinned != null) TrackingPillClearance else 0.dp,
                 outgoing = immediateChatPreviews(api, conv?.let {
                     listOf(ImmediateChatRoute(conversationId, it.accountId, profileId ?: EverythingProfileId))
                 }.orEmpty(), items),
                 dismissOutgoing = api.immediateChatSends::remove,
                 modifier = Modifier.fillMaxSize().loadEarlierOnScroll(listState) { loadEarlier(manual = false) },
-            ) { keyedRows(rowKeys) {
+            ) {
                 val isGroup = conv?.kind != "dm"
                 // The label is read inside the row, so a typing change recomposes only this row.
                 item(key = "typing") {
@@ -760,6 +777,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                     }
                 }
                 val albums = timeline.albums
+                val unreadRowId = unread?.firstUnreadId?.let(albums::visibleRowId)
                 val runs = timeline.runs
                 val deliveryTail = timeline.deliveryTail
                 val readers = timeline.readers
@@ -811,7 +829,9 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                                 modifier = Modifier.align(alignment)) { nativeThreadRoot = it }
                         }
                     } }
-                    if (unread?.firstUnreadId == item.id) item(key = "unread") { UnreadDivider(unread?.count ?: 0) }
+                    if (unread != null && unreadRowId == item.id) {
+                        item(UnreadDividerRowKey) { UnreadDivider(unread.count) }
+                    }
                     timeline.dayStarts[item.id]?.let { ts ->
                         item(key = "chat-day:${item.id}") { ChatDayDivider(ts) }
                     }
@@ -823,7 +843,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                     liveReplies.isEmpty() && pendingSends.list.isEmpty()) item(key = "empty-history") {
                     Text("No messages yet.", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-            } }
+            }
             pinned?.let { card ->
                 TrackingPinnedCard(card, trackingPill, Modifier.align(Alignment.TopCenter)) {
                     if (card.kind == "trip") TripCard(api, card, onOpenConversation, onChanged = {}, onError = { error = it }, embedded = true)
@@ -844,7 +864,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
             chatActions.Dialogs()
             TypingSender(api, conversationId, if (editing == null) draft else "", enabled = features.typing && features.sendTyping)
             // After every send the newest message comes into view, also once it arrives (views.md "Composer").
-            val toNewest = rememberScrollToNewest(listState, items.lastOrNull()?.id)
+            val toNewest = rememberScrollToNewest(listState, items.lastOrNull()?.id, opener)
             // The conversation's "always translate and send" setting applies here too (views.md).
             val translateSend = rememberTranslateSend(api, conversationId, draft, { draft = it }) { text ->
                 val replyTo = replyingTo

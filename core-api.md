@@ -102,6 +102,11 @@ and optionally a `cursor` returned by the previous page. It returns `threads`
 and a `next_cursor` when more rows remain. The cursor is bound to the same
 profile and filters. The live sort keeps pinned rows first where applicable,
 then active and muted sections, with a stable boundary across equal timestamps.
+For Avatar strip layouts, `pins_in_strip_only` keeps pins out of the paged rows, and
+`pins_in_activity_order` includes them in the normal active and muted sections. Either mode
+returns all eligible `pins` in saved order on the first page, independent of the page boundary.
+The two modes are mutually exclusive, and each cursor is bound to its mode. Pinned rows use the
+ordinary pins-first ordering without either flag.
 The existing `hub.threads` response stays available for other callers.
 Both methods attribute nonzero unread counts and unread mentions to visible member chats in the
 optional `unread_conversations` map, keyed by conversation ID. The existing row totals remain
@@ -1039,8 +1044,11 @@ It also offers the actions the hub, person view and merge screens need:
   optional `relationship` of `owned` or `family_shared` when Apple supplies it for that account.
   `in_my_profile` identifies a device with verified automatic membership in My profile.
   Set `with_map_contact` on a list or thread read to include the device’s canonical contact for
-  Map display when permitted by Graph. A provider position can include `current` when the
-  provider identifies the point as current. Its report time is `last_seen_at`.
+  Map display when permitted by Graph. A provider device can include `model_name`. A provider
+  `location` can include `current` when the provider identifies that point as current. Its
+  `observed_at` is the provider’s position report time when known. `received_at` is when Mux
+  received the point, which does not change when a check repeats or omits the position.
+  `last_seen_at` still describes the device’s latest status observation.
   The returned `provider_url` opens the
   first-party dashboard and does not address a device. The optional `history` array lists up to
   20 earlier status changes, most recent first, without position history.
@@ -1057,7 +1065,11 @@ It also offers the actions the hub, person view and merge screens need:
   immediate check with `finder.accounts.refresh` only when the account is due and visible.
   `finder.accounts.refresh_status` reads the existing schedule for the exact `account_id` and
   `profile_id` without contacting the provider. The result includes `next_at`, optional
-  `last_success_at` and the safe `last_failure` if present. Device observations and location
+  `last_success_at`, active `wait_reason` when known, and the safe `last_failure` if present.
+  The wait reason identifies the minimum check `interval`, ordinary failure `backoff`, an
+  explicit provider `retry_after`, or a `rate_limit` without a provider retry deadline.
+  `provider_wait_until` preserves an active provider delay if a longer local wait determines
+  `next_at`. Older saved waits can omit the reason. Device observations and location
   availability use the conversation checks of `finder.devices.list`.
   A refresh that completes successfully also returns `refreshed: true`.
   `finder.devices.play_sound` takes the exact device conversation and active profile. Core checks
@@ -1114,9 +1126,12 @@ It also offers the actions the hub, person view and merge screens need:
 - `nearby.endpoints` lists the current Bitchat, LocalSend, Bonjour chat and paired reachable KDE
   Connect destinations for `profile_id`. It includes Mux message peers with a direct-message
   grant and a fresh authenticated connection, outside Incognito. Each row has its network,
-  receiving account, endpoint ID, label and existing conversation ID when known. Mux peers carry
-  `online: true`. The list reads current connector state. `nearby.endpoint.open` rechecks the exact
-  network, account and endpoint in that profile before opening or preparing its local conversation.
+  receiving account, endpoint ID, label and existing conversation ID when known. An existing
+  contact chat also reports its canonical `person_id`, `person_name` and `person_avatar` when
+  available. Mux peers carry `online: true`. The list reads current connector state.
+  `nearby.endpoint.open` rechecks the exact network, account and endpoint in that profile before
+  opening or preparing its local conversation. Its `thread_person_id` names the current person
+  chat when the exact endpoint belongs to one.
   Mux chat opens use the same authorization as `muxchat.open`. Reading or opening an endpoint
   sends no message and starts no pairing or discovery operation.
 - `outbound.in_flight` returns `{"sends": n}`. It counts own messages this Core process is still

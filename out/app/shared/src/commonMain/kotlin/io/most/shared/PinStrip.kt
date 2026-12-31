@@ -45,6 +45,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -52,19 +53,18 @@ import kotlin.math.roundToInt
 
 // The pin strip (views.md "Pinning"): the pinned chats as one row of avatars at the top of the hub.
 
-/** A pin's width: its avatar with room for the name under it. */
-private val PinItemWidth = 72.dp
+private data class PinTileSize(val avatar: Int, val width: Dp, val activityWidth: Dp) {
+    val leadingPadding get() = 12.dp - (width - avatar.dp) / 2
+    fun avatarSize(storyRing: Boolean): Int = avatar - if (storyRing) StoryRingInset.value.toInt() * 2 else 0
+}
 
-/** A pin's avatar size. */
-private const val PinAvatar = 52
+private val StandardPinTile = PinTileSize(52, 72.dp, 128.dp)
+private val CompactPinTile = PinTileSize(44, 64.dp, 104.dp)
 private val PinUnreadOffset = 2.dp
 private val PinUnreadMinWidth = 19.dp
 
-/**
- * The strip's padding at its start edge, so the first pin's avatar lines up with the hub rows'
- * avatars, which sit 12 dp in (views.md "Pinning").
- */
-val PinStripPadding = 12.dp - (PinItemWidth - PinAvatar.dp) / 2
+/** Align the first standard pin's avatar with the Inbox avatars. */
+val PinStripPadding = StandardPinTile.leadingPadding
 
 /** The name under a pin: a person's first name, otherwise the chat's title. */
 fun pinName(t: Thread): String {
@@ -140,18 +140,33 @@ fun PinStrip(
     menu: @Composable (thread: Thread, dismiss: () -> Unit) -> Unit,
     scrollRevision: Int = 0,
     matterCount: (Thread) -> Int = { 0 },
+    preferences: PinPreferences = PinPreferences(),
+    suppressedPins: List<Thread> = pins,
 ) {
     val state = rememberScopedListState(scrollRevision)
     val more by remember { derivedStateOf { state.canScrollForward } }
     val density = LocalDensity.current
+    val tileSize = if (preferences.avatarSize == PinAvatarSize.Compact) CompactPinTile else StandardPinTile
     val storyByScope = remember(stories) { stories.associateBy { it.stripId } }
-    val tiles = remember(pins, stories, steamPlaying, online, endpoints) { stripTiles(pins, stories, steamPlaying, online, endpoints) }
-    val showStoryLine = steamPlaying.isNotEmpty() || online.isNotEmpty() || stories.any { it.preview.hasPreview } ||
-        tiles.any { it is StripTile.Nearby && it.endpoint.online }
+    val tiles = remember(suppressedPins, stories, steamPlaying, online, endpoints, preferences) {
+        stripTiles(suppressedPins, stories, steamPlaying, online, endpoints, preferences)
+    }
+    if (pins.isEmpty() && tiles.isEmpty()) return
+    val scopedPresence = LocalPersonPresence.current
+    val profile = LocalProfiles.current?.scopeId ?: EverythingProfileId
+    val people = scopedPresence?.takeIf { it.profile == profile }?.people.orEmpty()
+    val showDetailLine = tiles.any {
+        when (it) {
+            is StripTile.Story -> it.entry.preview.hasPreview
+            is StripTile.Status -> it.entry.preview.hasPreview
+            is StripTile.Nearby -> it.endpoint.online || it.endpoint.personId in people
+            else -> true
+        }
+    } || pins.any { it.pinStoryScope()?.let(storyByScope::get)?.preview?.hasPreview == true }
     val positions = remember(pins, tiles) { pinStripPositions(pins.map { it.id }, emptyList(), tiles.map { it.key }) }
     val unread = remember(pins) { pins.filter { it.unreadCount > 0 }.map { it.id }.toSet() }
-    val badgeWidths = remember { mutableStateMapOf<String, Int>() }
-    val edges by remember(positions, unread, density) {
+    val badgeWidths = remember(tileSize) { mutableStateMapOf<String, Int>() }
+    val edges by remember(positions, unread, density, tileSize) {
         derivedStateOf {
             if (unread.isEmpty()) return@derivedStateOf PinUnreadEdges()
             val info = state.layoutInfo
@@ -160,26 +175,26 @@ fun PinStrip(
             }
             with(density) {
                 pinUnreadEdges(positions, unread, visible, info.viewportStartOffset, info.viewportEndOffset,
-                    PinAvatar.dp.roundToPx(), PinUnreadOffset.roundToPx(), badgeWidths, PinUnreadMinWidth.roundToPx(),
+                    tileSize.avatar.dp.roundToPx(), PinUnreadOffset.roundToPx(), badgeWidths, PinUnreadMinWidth.roundToPx(),
                     state.canScrollBackward, state.canScrollForward)
             }
         }
     }
     Box(Modifier.fillMaxWidth()) {
         LazyRow(Modifier.fillMaxWidth(), state = state,
-            contentPadding = PaddingValues(start = PinStripPadding, top = 6.dp, bottom = 2.dp)) {
+            contentPadding = PaddingValues(start = tileSize.leadingPadding, top = 6.dp, bottom = 2.dp)) {
             items(pins, key = { it.id }) { t ->
-                val story = storyByScope[t.personId ?: -t.conversationId]
-                PinItem(t, api, onOpen, selecting, isSelected(t), onToggle, story, showStoryLine,
+                val story = t.pinStoryScope()?.let(storyByScope::get)
+                PinItem(t, api, tileSize, onOpen, selecting, isSelected(t), onToggle, story, showDetailLine,
                     { badgeWidths[t.id] = it }, matterCount(t), menu)
             }
             items(tiles, key = { it.key }) { tile ->
                 when (tile) {
-                    is StripTile.Story -> StoryPin(api, tile.entry, showStoryLine) { onOpenStory(tile.entry, null) }
-                    is StripTile.Status -> StoryPin(api, tile.entry, showStoryLine) { onOpenStory(tile.entry, null) }
-                    is StripTile.Playing -> SteamPlayingPin(api, tile.friend) { onOpenSteamContact(tile.friend.personId) }
-                    is StripTile.Online -> OnlinePin(api, tile.contact, showStoryLine) { onOpenPerson(tile.contact.personId) }
-                    is StripTile.Nearby -> NearbyEndpointPin(tile.endpoint, api, showStoryLine) { onOpenEndpoint(tile.endpoint) }
+                    is StripTile.Story -> StoryPin(api, tile.entry, tileSize, showDetailLine) { onOpenStory(tile.entry, null) }
+                    is StripTile.Status -> StoryPin(api, tile.entry, tileSize, showDetailLine) { onOpenStory(tile.entry, null) }
+                    is StripTile.Playing -> SteamPlayingPin(api, tile.friend, tileSize) { onOpenSteamContact(tile.friend.personId) }
+                    is StripTile.Online -> OnlinePin(api, tile.contact, tileSize) { onOpenPerson(tile.contact.personId) }
+                    is StripTile.Nearby -> NearbyEndpointPin(tile.endpoint, api, tileSize, showDetailLine) { onOpenEndpoint(tile.endpoint) }
                 }
             }
         }
@@ -191,21 +206,14 @@ fun PinStrip(
 }
 
 @Composable
-private fun SteamPlayingPin(api: Api, friend: SteamPlayingContact, onOpen: () -> Unit) {
+private fun SteamPlayingPin(api: Api, friend: SteamPlayingContact, tileSize: PinTileSize, onOpen: () -> Unit) {
     val name = friend.name.ifBlank { "Unknown" }
-    Column(Modifier.width(128.dp).clip(MaterialTheme.shapes.medium)
+    Column(Modifier.width(tileSize.activityWidth).clip(MaterialTheme.shapes.medium)
         .clickable(onClickLabel = "Open $name’s profile", onClick = onOpen)
         .padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box {
-            Avatar(name, "steam", friend.avatar, api, size = PinAvatar,
-                presence = LocalPersonPresence.current?.people?.get(friend.personId)?.label)
-            Box(Modifier.align(Alignment.BottomEnd).clip(MaterialTheme.shapes.small)
-                .background(MaterialTheme.colorScheme.surface).padding(2.dp)) {
-                NetworkIcon("steam", 13)
-            }
-        }
-        Text(name, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp))
+        ContactPinAvatar(api, name, friend.avatar, listOf("steam"), tileSize,
+            contactPresence(friend.personId)?.label, contactStoryRing(friend.personId))
+        PinTitle(name)
         Text(friend.label, style = MaterialTheme.typography.labelSmall, maxLines = 2, textAlign = TextAlign.Center,
             overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 4.dp))
@@ -213,52 +221,49 @@ private fun SteamPlayingPin(api: Api, friend: SteamPlayingContact, onOpen: () ->
 }
 
 @Composable
-private fun OnlinePin(api: Api, contact: OnlineContact, showStoryLine: Boolean, onOpen: () -> Unit) {
+private fun OnlinePin(api: Api, contact: OnlineContact, tileSize: PinTileSize, onOpen: () -> Unit) {
     val name = contact.name.ifBlank { "Unknown" }
     val networks = presenceBadgeNetworks(contact.networks)
-    val presence = if (networks.isEmpty()) "online" else "online on ${clusterLabel(networks)}"
-    Column(Modifier.width(PinItemWidth).clip(MaterialTheme.shapes.medium)
-        .clickable(onClickLabel = "Open $name’s profile, $presence", onClick = onOpen)
+    val presence = contactPresence(contact.personId) ?: if (contact.locationOnly) PersonPresence.Live else PersonPresence.Online
+    val detail = if (presence == PersonPresence.Online && networks.isNotEmpty()) "Online on ${clusterLabel(networks)}"
+        else presence.label
+    Column(Modifier.width(tileSize.width).clip(MaterialTheme.shapes.medium)
+        .clickable(onClickLabel = "Open $name’s profile, $detail", onClick = onOpen)
         .padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        PresencePinAvatar(api, name, contact.avatar, networks,
-            presence = LocalPersonPresence.current?.people?.get(contact.personId)?.label ?: PersonPresence.Online.label)
-        Text(name.substringBefore(' '), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp))
-        if (showStoryLine) OnlinePinLabel()
+        ContactPinAvatar(api, name, contact.avatar, networks, tileSize, presence.label, contactStoryRing(contact.personId))
+        PinTitle(name.substringBefore(' '))
+        PinDetailLabel(presence.label)
     }
-}
-
-@Composable
-private fun OnlinePinLabel() {
-    Text("Online", style = MaterialTheme.typography.labelSmall, maxLines = 1,
-        overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = 4.dp))
 }
 
 internal fun presenceBadgeNetworks(networks: List<String>): List<String> =
     networks.filter { it.isNotBlank() && networkGlyph(it) !== Glyphs.Generic }.distinct()
 
 @Composable
-private fun PresencePinAvatar(api: Api, label: String, avatar: String, networks: List<String>, presence: String?) {
-    Box {
-        Avatar(label, "", avatar, api, size = PinAvatar, presence = presence)
-        AvatarBadges(networks, PinAvatar)
+private fun ContactPinAvatar(
+    api: Api, label: String, avatar: String, networks: List<String>, tileSize: PinTileSize,
+    presence: String?, story: Boolean?,
+) {
+    Box(Modifier.contactStoryRing(story)) {
+        Avatar(label, networks.firstOrNull().orEmpty(), avatar, api, size = tileSize.avatarSize(story != null),
+            networks = networks, presence = presence)
     }
 }
 
 @Composable
-private fun NearbyEndpointPin(endpoint: NearbyEndpoint, api: Api, showStoryLine: Boolean, onOpen: () -> Unit) {
+private fun NearbyEndpointPin(endpoint: NearbyEndpoint, api: Api, tileSize: PinTileSize, showDetailLine: Boolean, onOpen: () -> Unit) {
     val network = networkLabel(endpoint.network)
-    val label = endpoint.label.ifBlank { network }
+    val label = endpoint.personName.ifBlank { endpoint.label.ifBlank { network } }
     val action = if (endpoint.online) "Open chat with $label" else "Open $label on $network"
-    Column(Modifier.width(PinItemWidth).clip(MaterialTheme.shapes.medium)
+    val personId = endpoint.personId.takeIf { it > 0 }
+    val presence = contactPresence(personId)?.label ?: PersonPresence.Online.label.takeIf { endpoint.online }
+    Column(Modifier.width(tileSize.width).clip(MaterialTheme.shapes.medium)
         .clickable(onClickLabel = action, onClick = onOpen)
         .padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        PresencePinAvatar(api, label, "", presenceBadgeNetworks(listOf(endpoint.network)),
-            PersonPresence.Online.label.takeIf { endpoint.online })
-        Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp))
-        if (endpoint.online) OnlinePinLabel() else if (showStoryLine) PinStoryLabel(null, Modifier)
+        ContactPinAvatar(api, label, endpoint.personAvatar, presenceBadgeNetworks(listOf(endpoint.network)),
+            tileSize, presence, contactStoryRing(personId))
+        PinTitle(label)
+        if (showDetailLine) PinDetailLabel(presence.orEmpty())
     }
 }
 
@@ -280,26 +285,19 @@ private fun PinUnreadHint(towardStart: Boolean, modifier: Modifier) {
 }
 
 @Composable
-private fun StoryPin(api: Api, entry: GraphStoryPerson, showStoryLine: Boolean, onOpen: () -> Unit) {
+private fun StoryPin(api: Api, entry: GraphStoryPerson, tileSize: PinTileSize, showDetailLine: Boolean, onOpen: () -> Unit) {
     val person = entry.person
+    val personId = person.id.takeIf { entry.groupId == 0L }
     val name = person.name.ifBlank { "Unknown" }
     val sources = entry.networks.joinToString(", ") { networkLabel(it) }
-    Column(Modifier.width(PinItemWidth).clip(MaterialTheme.shapes.medium)
+    val story = if (personId != null) contactStoryRing(personId)
+        else (entry.unseenTs > 0).takeIf { entry.preview.key.isNotBlank() }
+    Column(Modifier.width(tileSize.width).clip(MaterialTheme.shapes.medium)
         .clickable(onClickLabel = if (entry.preview.key.isBlank()) "Open contact profile for $name" else "View stories from $name on $sources", onClick = onOpen)
         .padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box {
-            Box(Modifier.storyRing(entry.preview.key.isNotBlank(), entry.unseenTs > 0)) {
-                val presence = LocalPersonPresence.current?.people?.get(person.id)?.label.takeIf { entry.groupId == 0L }
-                Avatar(name, "", person.avatar, api, size = PinAvatar - 6, presence = presence)
-            }
-            Row(Modifier.align(Alignment.BottomEnd).clip(MaterialTheme.shapes.small)
-                .background(MaterialTheme.colorScheme.surface).padding(2.dp), horizontalArrangement = Arrangement.spacedBy(1.dp)) {
-                entry.networks.forEach { NetworkIcon(it, 11) }
-            }
-        }
-        Text(if (entry.groupId > 0) name else name.substringBefore(' '), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp))
-        if (showStoryLine) PinStoryLabel(entry.preview.takeIf { it.hasPreview }, Modifier)
+        ContactPinAvatar(api, name, person.avatar, entry.networks, tileSize, contactPresence(personId)?.label, story)
+        PinTitle(if (entry.groupId > 0) name else name.substringBefore(' '))
+        if (showDetailLine) PinDetailLabel(entry.preview.takeIf { it.hasPreview }?.label().orEmpty())
     }
 }
 
@@ -308,12 +306,13 @@ private fun StoryPin(api: Api, entry: GraphStoryPerson, showStoryLine: Boolean, 
 private fun PinItem(
     t: Thread,
     api: Api,
+    tileSize: PinTileSize,
     onOpen: (Thread) -> Unit,
     selecting: Boolean,
     selected: Boolean,
     onToggle: (Thread) -> Unit,
     story: GraphStoryPerson?,
-    showStoryLine: Boolean,
+    showDetailLine: Boolean,
     onBadgeWidth: (Int) -> Unit,
     matterCount: Int,
     menu: @Composable (thread: Thread, dismiss: () -> Unit) -> Unit,
@@ -321,7 +320,7 @@ private fun PinItem(
     var open by remember { mutableStateOf(false) }
     Box {
         Column(
-            Modifier.width(PinItemWidth).clip(MaterialTheme.shapes.medium)
+            Modifier.width(tileSize.width).clip(MaterialTheme.shapes.medium)
                 .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f) else Color.Transparent)
                 .combinedClickable(onClick = { if (selecting) onToggle(t) else onOpen(t) },
                     onLongClick = { if (selecting) onToggle(t) else open = true })
@@ -332,9 +331,10 @@ private fun PinItem(
             Box {
                 val networks = badgeNetworks(t)
                 // The ring shows the story, but the whole pin opens the chat (views.md "Pinning").
-                val ring = if (story == null) Modifier else Modifier.storyRing(story.preview.key.isNotBlank(), story.unseenTs > 0)
-                Box(ring) {
-                    ThreadPicture(t, t.title.ifBlank { pinName(t) }, api, size = PinAvatar - if (story == null) 0 else 6,
+                val ring = if (t.kind == "person") contactStoryRing(t.personId)
+                    else story?.takeIf { it.preview.key.isNotBlank() }?.let { it.unseenTs > 0 }
+                Box(Modifier.contactStoryRing(ring)) {
+                    ThreadPicture(t, t.title.ifBlank { pinName(t) }, api, size = tileSize.avatarSize(ring != null),
                         networks = networks)
                 }
                 LinkedMatterMark(matterCount, Modifier.align(Alignment.TopStart))
@@ -349,18 +349,23 @@ private fun PinItem(
                     }
                 }
             }
-            Text(pinName(t), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center, fontWeight = if (t.unreadCount > 0) FontWeight.Bold else FontWeight.Normal,
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp))
-            if (showStoryLine) PinStoryLabel(story?.preview?.takeIf { it.hasPreview }, Modifier)
+            PinTitle(pinName(t), bold = t.unreadCount > 0)
+            if (showDetailLine) PinDetailLabel(story?.preview?.takeIf { it.hasPreview }?.label().orEmpty())
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) { menu(t) { open = false } }
     }
 }
 
 @Composable
-private fun PinStoryLabel(preview: GraphStoryPreview?, modifier: Modifier) {
-    Text(preview?.label().orEmpty(), style = MaterialTheme.typography.labelSmall, maxLines = 1,
+private fun PinTitle(title: String, bold: Boolean = false) {
+    Text(title, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        textAlign = TextAlign.Center, fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
+        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp))
+}
+
+@Composable
+private fun PinDetailLabel(label: String) {
+    Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1,
         overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = modifier.padding(horizontal = 4.dp))
+        modifier = Modifier.padding(horizontal = 4.dp))
 }

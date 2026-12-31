@@ -159,9 +159,13 @@ Direct `io.most.app` APKs are signed with the `mux-direct` key, `MUX_DIRECT_CERT
 lineage rotates from the earlier development certificate
 (`313ba133c565062a4151a30a03c074a3f78d95b3ea11a4ce1148579db288badc`) for API 28 and later, so
 installs signed with it upgrade in place. The lineage grants installed-data access and no rollback.
-Public downloads and their update feed carry only the non-debuggable release variant. The
-maintainer's own phone runs the debuggable variant with the same key and lineage for release
-tooling, and it must ignore the public update feed while it is debuggable.
+Public downloads and their update feed carry only the non-debuggable release variant. A
+debuggable Direct build signed by the approved current certificate may read that feed. Installing
+a newer public GitHub package from the app requires an explicit tap and Android confirmation.
+Android retains app data on compatible replacements. The existing managed ADB preflight and
+protected snapshots read private app state through `run-as`, which Android allows only for
+debuggable builds. Those managed procedures need a debuggable installed base or a separately
+verified preflight for the public build.
 
 ## Version codes
 
@@ -177,9 +181,9 @@ Every Android build, debug and release, takes its version code and name from thi
 `muxReleaseVersionCode` and `muxReleaseVersionName` Gradle properties still override it, and the
 Play and coordinated version code checks still apply. Version codes are `yyyymmddNN`: the release
 date and a two-digit sequence number, strictly increasing. The release owner bumps the file in each
-release commit. A debuggable build, such as the one the maintainer's phone runs, therefore carries
-the last public release's code, so a public release is never a downgrade from it; reinstalling the
-same code is fine.
+release commit. A locally staged developer build can reach the handset before its public counterpart.
+Compare the verified candidate against the actual installed code immediately before an ordinary
+update. In-app GitHub updates and ordinary managed ADB upgrades require a strictly newer code.
 
 ## Update feed
 

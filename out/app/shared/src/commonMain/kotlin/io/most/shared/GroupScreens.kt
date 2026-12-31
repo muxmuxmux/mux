@@ -127,7 +127,7 @@ fun GroupScreen(
         val counts = g.conversations.associate { it.id to it.unreadCount }
         opener.onLoaded(listState, counts, { entries.mapNotNull { it.item } },
             loadAnchors = { api.loadUnreadAnchors(counts) },
-            rowOf = { m -> rowKeys.indexOf(personRowKey(m.firstUnreadId)) })
+            rowOf = { rowKeys.indexOf(UnreadDividerRowKey) })
         for (c in g.conversations) if (c.unreadCount > 0) {
             // The app may have left the screen during the read; what arrives then stays unread until it is back.
             AppForeground.await()
@@ -192,7 +192,10 @@ fun GroupScreen(
 
     val g = group
     val aiPage = muxAIGroupPage(g, MuxAIPage.GroupChat, nets, initialAccountIds)
-    ReportMuxPageSelection(aiPage)
+    ReportMuxPageSelection(aiPage) {
+        aiPage?.context?.visibleMessageIds(listState.visibleMuxMessageRows(),
+            entries.asReversed().asSequence().mapNotNull { it.item }, { personRowKey(it.id) }).orEmpty()
+    }
     val instructionTarget = aiPage?.context?.let { context ->
         if (g?.merged == true) ConversationInstructionTarget(groupId = context.groupId)
         else context.conversationIds?.singleOrNull()?.let { ConversationInstructionTarget(conversationId = it) }
@@ -272,6 +275,7 @@ fun GroupScreen(
                             val target = groupAlbums(page.mapNotNull { it.item }).visibleRowId(hit)
                             highlight = target
                             chatSearch.close()
+                            opener.keepUserPosition()
                             rowKeys.awaitIndex(personRowKey(target), since)?.let { listState.scrollToItem(it) }
                         } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
                     }
@@ -282,17 +286,20 @@ fun GroupScreen(
             if (active && loadingLatest) ChatHistoryProgress()
             Box(Modifier.weight(1f).fillMaxWidth()) {
             ChatMessageTimeline(
-                state = listState, reveal = reveal,
+                state = listState, reveal = reveal, rowKeys = rowKeys, opener = opener,
                 outgoing = immediateChatPreviews(api, g?.conversations.orEmpty()
                     .filter { (nets.isEmpty() || it.network in nets) && (initialAccountIds.isEmpty() || it.accountId in initialAccountIds) }
                     .map { ImmediateChatRoute(it.id, it.accountId, profileId ?: EverythingProfileId) },
                     entries.mapNotNull { it.item }),
                 dismissOutgoing = api.immediateChatSends::remove,
                 modifier = Modifier.fillMaxSize().loadEarlierOnScroll(listState) { loadEarlier(manual = false) },
-            ) { keyedRows(rowKeys) {
+            ) {
                 val reversed = entries.asReversed()
                 val items = entries.mapNotNull { it.item }
                 val albums = groupAlbums(items) // views.md "Albums"
+                val unread = opener.mark
+                val unreadRowId = unread?.firstUnreadId?.let(albums::visibleRowId)
+                val unreadIndex = reversed.indexOfFirst { it.item != null && it.item.id == unreadRowId }
                 val dayStarts = chatDayStarts(entries, { it.item?.id }, { e ->
                     e.ts.takeIf { e.item?.let { item -> !albums.hides(item) } == true }
                 })
@@ -309,10 +316,11 @@ fun GroupScreen(
                         pendingSends.startEdit(m)
                     }
                 }
-                items(reversed.size, key = { i -> personRowKey(reversed[i].item?.id) }) { i ->
+                itemsAroundUnreadDivider(reversed.size, { i -> personRowKey(reversed[i].item?.id) },
+                    unread, unreadIndex, dayStarts[unreadRowId]) { i ->
                     val e = reversed[i]
-                    val item = e.item ?: return@items
-                    if (albums.hides(item)) return@items
+                    val item = e.item ?: return@itemsAroundUnreadDivider
+                    if (albums.hides(item)) return@itemsAroundUnreadDivider
                     val sourceNetwork = e.network.ifBlank { item.accountId.substringBefore(':') }
                     val sourceAccount = accountLabel(accounts, item.accountId)
                     val selectSource = if (badgeChannel(item) != null) {
@@ -325,10 +333,8 @@ fun GroupScreen(
                         }
                     } else null
                     val onSender = { ident: Long -> scope.launch { try { onOpenPerson(api.personOfIdentity(ident)) } catch (ex: Exception) { ex.rethrowCancellation(); error = ex.message } }; Unit }
-                    // The unread divider sits above the first unread message (views.md).
                     Column {
-                    ChatDayDivider(dayStarts[item.id])
-                    if (opener.mark?.firstUnreadId == item.id) UnreadDivider(opener.mark?.count ?: 0)
+                    if (item.id != unreadRowId) ChatDayDivider(dayStarts[item.id])
                     Box(if (item.id == highlight) Modifier.clip(RoundedCornerShape(16.dp))
                         .background(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f)).padding(4.dp) else Modifier) {
                         val system = item.systemLine()
@@ -366,7 +372,7 @@ fun GroupScreen(
                 if (!loadingLatest && latestLoadError == null && g != null && entries.isEmpty() && pendingSends.list.isEmpty()) {
                     item(key = "empty-history") { Text("No messages yet.", Modifier.padding(16.dp)) }
                 }
-            } }
+            }
             }
             latestLoadError?.let {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 12.dp)) {
@@ -376,7 +382,7 @@ fun GroupScreen(
             }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
             val target = (reply as? ReplyTarget.Existing)?.takeIf { it.channel.canUseComposer(accounts) }
-            val toNewest = rememberScrollToNewest(listState, entries.lastOrNull()?.item?.id)
+            val toNewest = rememberScrollToNewest(listState, entries.lastOrNull()?.item?.id, opener)
             val translateSend = rememberTranslateSend(api, target?.channel?.id, draft, { draft = it }) { text ->
                 target?.let { t ->
                     timeline.send(t.channel.id, text).also { refresh.trySend(Unit); toNewest() }

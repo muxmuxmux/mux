@@ -7,6 +7,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
@@ -16,8 +17,11 @@ class MuxPageContext internal constructor(
     val profileId: String,
     internal val selection: MuxAIPageContext?,
     internal val mapCapture: MuxAIMapCapture? = null,
+    private val visibleMessages: (() -> List<Long>)? = null,
 ) {
     internal fun reference() = selection ?: MuxAIPageContext(MuxAIPage.Generic, pageId = pageId)
+
+    internal fun submittedReference() = visibleMessages?.let { reference().withVisibleMessageIds(it) } ?: reference()
 }
 
 object FloatingMuxAIPage {
@@ -54,29 +58,32 @@ object FloatingMuxAIPage {
     }
 }
 
+internal data class MuxPageSelection(val context: MuxAIPageContext, val visibleMessages: (() -> List<Long>)?)
+
 internal class MuxPageRoute {
-    val selections = mutableStateMapOf<Any, MuxAIPageContext>()
+    val selections = mutableStateMapOf<Any, MuxPageSelection>()
     val mapCaptures = mutableStateListOf<MuxAIMapCapture>()
     val nestedPages = mutableStateMapOf<Any, String>()
-    fun selection(): MuxAIPageContext? = selections.values.maxByOrNull {
-        when {
-            it.itemId != null || it.eventId != null || it.calendarOccurrence != null || it.placeId != null -> 2
-            else -> 1
-        }
+    fun selection(): MuxPageSelection? = selections.values.maxByOrNull {
+        val context = it.context
+        if (context.itemId != null || context.eventId != null || context.calendarOccurrence != null || context.placeId != null) 2 else 1
     }
 }
 
 internal val LocalMuxPageRoute = compositionLocalOf<MuxPageRoute?> { null }
 
 @Composable
-internal fun ReportMuxPageSelection(preview: MuxAIPagePreview?) {
+internal fun ReportMuxPageSelection(preview: MuxAIPagePreview?, visibleMessages: (() -> List<Long>)? = null) {
     val route = LocalMuxPageRoute.current ?: return
     val token = remember(route) { Any() }
     val active = LocalScreenActive.current && !IncognitoState.on
     val context = preview?.context?.takeIf { active }
+    val currentMessages = rememberUpdatedState(visibleMessages)
+    // Keep the active page identity stable while its timeline or viewport changes.
+    val capture = remember(route, token) { { currentMessages.value?.invoke().orEmpty() } }
     SideEffect {
         if (context == null) route.selections.remove(token)
-        else route.selections[token] = context
+        else route.selections[token] = MuxPageSelection(context, capture.takeIf { visibleMessages != null })
     }
     DisposableEffect(route, token) { onDispose { route.selections.remove(token) } }
 }

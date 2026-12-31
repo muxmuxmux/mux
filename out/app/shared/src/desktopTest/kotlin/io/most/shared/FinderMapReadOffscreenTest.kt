@@ -25,6 +25,7 @@ class FinderMapReadOffscreenTest {
             location = FinderLocation(45.4, -75.7), personId = 3, mapContact = FinderMapContact(3, "Alice"),
         )
         var reads = 0
+        var readFails = false
         var shownMarker: GraphMapPerson? = null
         val api = Api(object : CoreClient {
             override val events = events
@@ -36,6 +37,7 @@ class FinderMapReadOffscreenTest {
                     put("with_map_contact", true)
                 }, params)
                 reads++
+                if (readFails) error("Fixture local read unavailable")
                 return MostJson.encodeToJsonElement(device)
             }
         })
@@ -64,12 +66,19 @@ class FinderMapReadOffscreenTest {
             assertEquals(first.observationId, moved.observationId)
             assertEquals(45.5, moved.lat)
 
-            device = device.copy(location = null)
+            readFails = true
             assertTrue(events.tryEmit(buildJsonObject { put("type", "finder.devices.changed") }))
             frame()
             assertEquals(3, reads)
+            assertEquals(moved, shownMarker)
+
+            readFails = false
+            device = device.copy(location = null)
+            assertTrue(events.tryEmit(buildJsonObject { put("type", "finder.devices.changed") }))
+            frame()
+            assertEquals(4, reads)
             assertFalse(shows("Alice"))
-            assertTrue(shows("This device has no reported location"))
+            assertTrue(shows("This device has no saved location"))
         }
     }
 

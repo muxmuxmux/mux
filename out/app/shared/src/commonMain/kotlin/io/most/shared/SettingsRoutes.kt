@@ -29,11 +29,12 @@ enum class SettingsSection(
     Tracking("tracking", "Tracking", "Deliveries and flights found in your mail and texts, and their services"),
     Privacy("privacy", "Privacy & security", "Incognito, screen sharing, links, remote images and sender logos"),
     Battery("battery", "Battery & background", "How often mux wakes the phone, background features and system checks"),
-    Appearance("appearance", "Appearance", "Colour or one-colour network icons"),
+    Appearance("appearance", "Appearance", "Inbox layout and network icons"),
     Developer("developer", "Developer", "Experimental features and logs"),
     About("about", "About", "Version, licence, source code and open-source licences"),
 
     // Sub-pages: reached from a row of their group.
+    Pins("pin-settings", "Pins", "Layout, Inbox visibility, avatar size and shortcut order", parent = "appearance"),
     Logs("logs", "Logs", "App and network logs and the debug level", Screen.Logs, parent = "developer"),
     /** The on-device health recorder (diagnostics.md); the "diagnostics" route stays the Logs alias. */
     Performance("app-health", "Performance & battery", "Slow calls and frames, crashes, reconnects and battery drain", parent = "developer"),
@@ -298,6 +299,10 @@ val SettingsItems: List<SettingsItem> = SettingsGroups.map { s ->
         keywords = "unrestricted, doze, samsung, sleeping apps, permissions, data saver, battery optimisation"),
     // Appearance.
     si("colour-icons", "Colour network icons", SettingsSection.Appearance, keywords = "color, logos, monochrome, theme, icons"),
+    si("pin-settings", "Pins", SettingsSection.Appearance, SettingsSection.Pins.target,
+        keywords = "pin settings, avatar strip, pinned rows, shortcut order, avatar size"),
+    si("pinned-chats-in-inbox", "Show pinned chats in the Inbox", SettingsSection.Pins,
+        keywords = "pin, pinned, inbox, chat list, activity order"),
     // Developer. Experimental switches are shown only within the page.
     si("logs", "Logs", SettingsSection.Developer, SettingsSection.Logs.target, keywords = "diagnostics, debug, troubleshooting"),
     si("debug-level", "Debug level", SettingsSection.Logs, keywords = "verbose, diagnostics, troubleshoot"),

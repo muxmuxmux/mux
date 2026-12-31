@@ -24,6 +24,19 @@ class HubSnapshotTest {
     }
 
     @Test
+    fun activityOrderSnapshotKeepsTheStripSeparateFromItsRows() {
+        val rows = List(60) { index -> Thread("conv:$index") }
+        val quietPin = rows.last().copy(pinned = true)
+        val snapshot = HubSnapshot.Entry.firstScreen(rows, rows, emptyList(), emptyList(),
+            pinsInActivityOrder = true, pins = listOf(quietPin))
+        val text = MostJson.encodeToString(HubSnapshot.Entry.serializer(), snapshot)
+        val restored = MostJson.decodeFromString(HubSnapshot.Entry.serializer(), text)
+        assertEquals(true, restored.pinsInActivityOrder)
+        assertEquals(rows.take(HubSnapshot.FIRST_SCREEN_ROWS), restored.threads)
+        assertEquals(listOf(quietPin), restored.pins)
+    }
+
+    @Test
     fun saveKeepsTheLatestInMemory() {
         val entry = HubSnapshot.Entry(threads = listOf(Thread(id = "conv:1", title = "Bob")))
         HubSnapshot.save(entry)

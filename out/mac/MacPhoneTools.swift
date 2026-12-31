@@ -178,6 +178,12 @@ final class SystemMacPhoneDevice: MacPhoneDevice {
         }
     }
 
+    static func copyOneTimeCode(_ code: String?, expiresAt: Int64?, now: Int64, write: (String) -> Bool) -> Bool {
+        guard let code, let expiresAt, expiresAt > now, (4...10).contains(code.utf8.count),
+              code.utf8.allSatisfy({ (48...57).contains($0) || (65...90).contains($0) }) else { return false }
+        return write(code)
+    }
+
     static func writeConcealed(_ text: String, to board: NSPasteboard, localOnly: Bool = false) -> Bool {
         let item = NSPasteboardItem()
         item.setString(text, forType: .string)

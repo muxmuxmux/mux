@@ -14,9 +14,12 @@ class FinderDeviceChatOffscreenTest {
     @Test
     fun deviceStatusAndRealRouteActionsUseTheSharedChatPage() = runTest {
         val account = "applefindmy:fixture"
+        val now = nowMillis()
+        val receivedAt = now - 30_000
         val device = FinderDeviceSummary(account, "applefindmy", "fixture-device", "Example laptop",
-            status = "online", recordedAt = 1766160000000, conversationId = 7, source = "provider", canPlaySound = true,
-            location = FinderLocation(45.4, -75.7), history = listOf(FinderStatusObservation("offline", 1766073600000)))
+            status = "online", recordedAt = receivedAt, conversationId = 7, source = "provider", canPlaySound = true,
+            location = FinderLocation(45.4, -75.7, observedAt = now - 60_000, receivedAt = receivedAt),
+            history = listOf(FinderStatusObservation("offline", now - 86_400_000)))
         val conversation = Conversation(7, accountId = account, network = "applefindmy", title = device.name)
         val calls = mutableListOf<String>()
         val api = Api(object : CoreClient {

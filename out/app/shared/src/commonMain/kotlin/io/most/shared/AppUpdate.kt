@@ -55,8 +55,7 @@ enum class InstallerAction { ShowConfirmation, WaitForTap, Installed, Failed }
 
 /** The installer session's options (apps.md "Direct Android updates"). */
 data class InstallSession(val userAction: UserAction, val requestUpdateOwnership: Boolean) {
-    /** Default leaves Android's confirmation on; NotRequired is `USER_ACTION_NOT_REQUIRED`. */
-    enum class UserAction { Default, NotRequired }
+    enum class UserAction { Default, Required, NotRequired }
 }
 
 /**
@@ -87,6 +86,7 @@ object AppUpdatePolicy {
     const val REPO = "muxmuxmux/mux"
     const val FEED_URL = "https://github.com/$REPO/releases/latest/download/release-manifest.json"
     const val APK_ASSET = "mux-android-arm64.apk"
+    internal const val DIRECT_SIGNING_CERT_SHA256 = "2a03a6b9b0db31d7cbbc2d384ae7643d63c03f1be34635d322de0298b2176db3"
     const val CHECK_INTERVAL_MS = 6 * 60 * 60_000L
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = false }
@@ -101,8 +101,11 @@ object AppUpdatePolicy {
         json.parseToJsonElement(text).jsonObject["body"]?.jsonPrimitive?.content
     }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() }
 
-    /** Only the direct edition's non-debuggable builds update themselves. */
-    fun enabled(direct: Boolean, debuggable: Boolean): Boolean = direct && !debuggable
+    /** Developer builds read the public feed only for the official, production-signed Direct app. */
+    fun enabled(direct: Boolean, debuggable: Boolean, installed: InstalledApp? = null): Boolean =
+        direct && (!debuggable || installed?.let {
+            it.packageName == "io.most.app" && it.signingCertSha256?.let(::norm) == DIRECT_SIGNING_CERT_SHA256
+        } == true)
 
     /** An automatic check runs when switched on and at most every [CHECK_INTERVAL_MS]. */
     fun autoCheckDue(nowMs: Long, lastCheckMs: Long?, autoCheck: Boolean): Boolean =
@@ -121,11 +124,16 @@ object AppUpdatePolicy {
 
     /**
      * The installer session for an install: an automatic one on Android 12+ asks Android to skip the
-     * confirmation; a tapped one keeps Android's default, which asks. Update ownership is never
-     * requested: Android applies it only to a first install, and mux only ever updates itself.
+     * confirmation; a developer build explicitly requires confirmation to change to a public build.
+     * Update ownership applies to a first install, and mux only ever updates itself.
      */
-    fun installSession(sdkInt: Int, automatic: Boolean): InstallSession = InstallSession(
-        userAction = if (automatic && silentSupported(sdkInt)) InstallSession.UserAction.NotRequired else InstallSession.UserAction.Default,
+    fun installSession(sdkInt: Int, automatic: Boolean, developerBuild: Boolean = false): InstallSession = InstallSession(
+        userAction = when {
+            !silentSupported(sdkInt) -> InstallSession.UserAction.Default
+            developerBuild -> InstallSession.UserAction.Required
+            automatic -> InstallSession.UserAction.NotRequired
+            else -> InstallSession.UserAction.Default
+        },
         requestUpdateOwnership = false,
     )
 
@@ -195,6 +203,7 @@ object AppUpdatePolicy {
         if (apk == null) return "The download is not a readable Android app"
         if (apk.packageName != installed.packageName) return "The download is for another app"
         if (apk.versionCode != offer.versionCode) return "The download is not the version the release lists"
+        if (apk.versionCode <= installed.versionCode) return "This version or a newer version is already installed"
         if (apk.debuggable) return "The download is a development build"
         val signers = apk.signers.map(::norm)
         if (signers.size != 1) return "The download is not signed with this app's key"
@@ -207,7 +216,6 @@ object AppUpdatePolicy {
 
 /** Where the updater is: a card and Settings → About read this. */
 data class AppUpdateState(
-    /** False on a debuggable build: About says updates are off. */
     val enabled: Boolean = false,
     val autoCheck: Boolean = true,
     val lastCheckMs: Long? = null,
@@ -232,6 +240,7 @@ data class AppUpdateState(
      * first update after a browser install asks for, no update can install by itself.
      */
     val installAllowed: Boolean = true,
+    val developerBuild: Boolean = false,
 ) {
     enum class Status { Idle, Checking, UpToDate, Available, Downloading, Ready, Installing, Failed }
 
@@ -301,9 +310,11 @@ class AppUpdater(
     private val files: AppUpdateFiles,
     private val prefs: AppUpdatePrefs,
 ) {
-    private val enabled = AppUpdatePolicy.enabled(host.direct, host.debuggable)
+    private val enabled = AppUpdatePolicy.enabled(host.direct, host.debuggable,
+        if (host.direct && host.debuggable) runCatching(host::installed).getOrNull() else null)
+    private val automaticInstallsSupported = !host.debuggable && AppUpdatePolicy.silentSupported(host.sdkInt)
     private val _state = MutableStateFlow(AppUpdateState(enabled = enabled, autoCheck = prefs.autoCheck, lastCheckMs = prefs.lastCheckMs,
-        autoInstall = prefs.autoInstall, silentSupported = AppUpdatePolicy.silentSupported(host.sdkInt)))
+        autoInstall = prefs.autoInstall, silentSupported = automaticInstallsSupported, developerBuild = host.debuggable))
     val state: StateFlow<AppUpdateState> = _state.asStateFlow()
     private val mutex = Mutex()
     private var manifest: ReleaseManifest? = null
@@ -422,7 +433,7 @@ class AppUpdater(
      * safe; otherwise it waits for a later tick. A version Android asked to confirm waits for the tap.
      */
     suspend fun autoInstall(conditions: suspend () -> InstallConditions) {
-        if (!enabled || !prefs.autoInstall || !AppUpdatePolicy.silentSupported(host.sdkInt)) return
+        if (!enabled || !prefs.autoInstall || !automaticInstallsSupported) return
         mutex.withLock {
             // The first tick after a restart can come before restore(): restore here first.
             restoreLocked()
@@ -481,7 +492,10 @@ class AppUpdater(
 
     /** The installer is waiting for the user to allow mux to install apps. */
     fun needsInstallPermission() {
-        _state.update { it.copy(status = AppUpdateState.Status.Ready, error = "Allow mux to install apps, then tap Install again") }
+        _state.update {
+            val action = if (it.developerBuild) "Install GitHub release" else "Install"
+            it.copy(status = AppUpdateState.Status.Ready, error = "Allow mux to install apps, then tap $action again")
+        }
     }
 
     fun dismiss() {
@@ -576,7 +590,9 @@ class AppUpdater(
     private suspend fun verify(m: ReleaseManifest, offer: UpdateOffer): Boolean {
         val problem = try {
             withContext(Dispatchers.Default) {
-                AppUpdatePolicy.verifyApk(m, offer, host.installed(), files.sha256(), files.inspect())
+                val digest = files.sha256()
+                val archive = files.inspect()
+                AppUpdatePolicy.verifyApk(m, offer, host.installed(), digest, archive)
             }
         } catch (e: Exception) {
             e.rethrowCancellation()

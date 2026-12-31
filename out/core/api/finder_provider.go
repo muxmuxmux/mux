@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"slices"
 	"strings"
 	"sync"
@@ -20,10 +21,11 @@ import (
 )
 
 const (
-	finderRefreshInterval = 15 * time.Minute
-	finderSoundInterval   = time.Minute
-	finderSoundWindow     = time.Hour
-	finderSoundLimit      = 6
+	finderRefreshInterval    = 15 * time.Minute
+	finderRefreshMaxFailures = 3
+	finderSoundInterval      = time.Minute
+	finderSoundWindow        = time.Hour
+	finderSoundLimit         = 6
 )
 
 type finderRuntime struct {
@@ -48,11 +50,39 @@ type finderRoster struct {
 }
 
 type finderRefreshState struct {
-	Next          int64                    `json:"next_at"`
-	Failures      int                      `json:"failures,omitempty"`
-	Refreshed     bool                     `json:"refreshed,omitempty"`
-	LastFailure   *finderRefreshDiagnostic `json:"last_failure,omitempty"`
-	LastSuccessAt int64                    `json:"last_success_at,omitempty"`
+	Next              int64                    `json:"next_at"`
+	WaitReason        string                   `json:"wait_reason,omitempty"`
+	ProviderWaitUntil int64                    `json:"provider_wait_until,omitempty"`
+	Failures          int                      `json:"failures,omitempty"`
+	Refreshed         bool                     `json:"refreshed,omitempty"`
+	LastFailure       *finderRefreshDiagnostic `json:"last_failure,omitempty"`
+	LastSuccessAt     int64                    `json:"last_success_at,omitempty"`
+}
+
+// An older schedule omits the reason. Keep its deadline because it can include provider advice
+// received during a canceled refresh or Play Sound, without a corresponding failure record.
+func (s *finderRefreshState) deferCheck(at int64, reason string) bool {
+	if at < s.Next || at == s.Next && (s.WaitReason == "retry_after" || s.WaitReason == reason) {
+		return false
+	}
+	s.Next, s.WaitReason = at, reason
+	return true
+}
+
+func (s *finderRefreshState) providerWait(retry *finder.RetryAfter) bool {
+	reason := "retry_after"
+	if retry.Fallback {
+		reason = "rate_limit"
+	}
+	at := retry.At.UnixMilli()
+	changed := at > s.ProviderWaitUntil
+	s.ProviderWaitUntil = max(s.ProviderWaitUntil, at)
+	return s.deferCheck(at, reason) || changed
+}
+
+func (s *finderRefreshState) backoff(now time.Time) {
+	s.Failures = min(max(s.Failures, 0), finderRefreshMaxFailures-1) + 1
+	s.deferCheck(now.Add(finderRefreshInterval<<(s.Failures-1)).UnixMilli(), "backoff")
 }
 
 type finderRefreshDiagnostic struct {
@@ -242,7 +272,7 @@ func (c *Core) refreshFinder(ctx context.Context, id string) (finderRefreshState
 			return finder.ErrUnavailable
 		}
 		next := state
-		next.Next = c.now().Add(finderRefreshInterval).UnixMilli()
+		next.Next, next.WaitReason = c.now().Add(finderRefreshInterval).UnixMilli(), "interval"
 		if err := c.Store.SetSourceStateJSON(request, id, "provider.refresh", next); err != nil {
 			reservationFailed = true
 			return finder.ErrUnavailable
@@ -253,8 +283,7 @@ func (c *Core) refreshFinder(ctx context.Context, id string) (finderRefreshState
 	stage, err := c.readFinderDevices(ctx, connection, account, reserve)
 	if ctx.Err() != nil {
 		var retry *finder.RetryAfter
-		if reserved && errors.As(err, &retry) && retry.At.UnixMilli() > state.Next {
-			state.Next = retry.At.UnixMilli()
+		if reserved && errors.As(err, &retry) && state.providerWait(retry) {
 			if saveErr := c.Store.SetSourceStateJSON(c.ctx, id, "provider.refresh", state); saveErr != nil {
 				return state, finder.ErrUnavailable
 			}
@@ -279,11 +308,10 @@ func (c *Core) refreshFinder(ctx context.Context, id string) (finderRefreshState
 			_ = connection.session.Close()
 			connection.session = nil
 		}
-		state.Failures = min(max(state.Failures, 0)+1, 6)
-		state.Next = max(state.Next, c.now().Add(finderRefreshInterval<<(state.Failures-1)).UnixMilli())
+		state.backoff(c.now())
 		var retry *finder.RetryAfter
 		if errors.As(err, &retry) {
-			state.Next = max(state.Next, retry.At.UnixMilli())
+			state.providerWait(retry)
 		}
 	}
 	if saveErr := c.Store.SetSourceStateJSON(ctx, id, "provider.refresh", state); saveErr != nil {
@@ -421,18 +449,20 @@ func (c *Core) projectFinderDevices(ctx context.Context, account *store.Account,
 		if source.LastSeen.UnixMilli() > 0 && !source.LastSeen.After(now.Add(5*time.Minute)) {
 			seen = source.LastSeen.UnixMilli()
 		}
-		observation := store.FinderObservation{FinderStatus: store.FinderStatus{
-			Status: source.Status, RecordedAt: now.UnixMilli(), LastSeenAt: seen,
-		}}
+		model, _ := finderName(source.ModelName)
+		observation := store.FinderObservation{
+			FinderStatus: store.FinderStatus{Status: source.Status, RecordedAt: now.UnixMilli(), LastSeenAt: seen},
+			ModelName:    model, LocationDisabled: source.LocationDisabled,
+		}
 		switch {
 		case source.FamilyShared:
 			observation.Relationship = "family_shared"
 		case source.AccountOwned:
 			observation.Relationship = "owned"
 		}
-		if source.Position != nil {
+		if p := source.Position; !source.LocationDisabled && p != nil && math.Abs(p.Lat) <= 90 && math.Abs(p.Lng) <= 180 {
 			observation.Location = &store.FinderPosition{
-				Lat: source.Position.Lat, Lng: source.Position.Lng, Current: source.Position.Current && seen > 0,
+				Lat: p.Lat, Lng: p.Lng, Current: p.Current && seen > 0, ObservedAt: seen, ReceivedAt: now.UnixMilli(),
 			}
 		}
 		device, err := c.Store.ObserveFinderDevice(ctx, store.FinderDevice{
@@ -476,6 +506,13 @@ func (c *Core) handleConnectedFinder(ctx context.Context, method string, raw jso
 			var state finderRefreshState
 			if _, err = c.Store.SourceStateJSON(ctx, p.AccountID, "provider.refresh", &state); err != nil {
 				return nil, finder.ErrUnavailable
+			}
+			now := c.now().UnixMilli()
+			if state.Next <= now {
+				state.WaitReason = ""
+			}
+			if state.ProviderWaitUntil <= now {
+				state.ProviderWaitUntil = 0
 			}
 			return state, nil
 		}
@@ -559,12 +596,14 @@ func (c *Core) playFinderSound(ctx context.Context, device *finderDeviceView) (a
 	if err := connection.session.PlaySound(ctx, target.ID); err != nil {
 		var retry *finder.RetryAfter
 		if errors.As(err, &retry) {
-			state.RetryAt = retry.At.UnixMilli()
-			_ = c.Store.SetSourceStateJSON(ctx, device.AccountID, "provider.sound", state)
+			// A reply can carry a provider deadline while the foreground context is closing.
+			state.RetryAt = max(state.RetryAt, retry.At.UnixMilli())
+			_ = c.Store.SetSourceStateJSON(c.ctx, device.AccountID, "provider.sound", state)
 			var refresh finderRefreshState
-			if _, readErr := c.Store.SourceStateJSON(ctx, device.AccountID, "provider.refresh", &refresh); readErr == nil {
-				refresh.Next = max(refresh.Next, state.RetryAt)
-				_ = c.Store.SetSourceStateJSON(ctx, device.AccountID, "provider.refresh", refresh)
+			if _, readErr := c.Store.SourceStateJSON(c.ctx, device.AccountID, "provider.refresh", &refresh); readErr == nil && refresh.providerWait(retry) {
+				if err := c.Store.SetSourceStateJSON(c.ctx, device.AccountID, "provider.refresh", refresh); err == nil {
+					c.publish(map[string]any{"type": "finder.devices.changed", "account_id": device.AccountID})
+				}
 			}
 			return nil, retry
 		}

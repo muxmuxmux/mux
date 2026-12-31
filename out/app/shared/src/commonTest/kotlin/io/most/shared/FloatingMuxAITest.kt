@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -235,6 +236,61 @@ class FloatingMuxAITest {
             FloatingMuxAIPage.publish(null, null)
         }
     }
+    @Test fun mergedChatSendUsesTheCurrentVisibleRowsWithoutReplacingItsVoicePage() = runTest {
+        val payloads = mutableListOf<JsonObject>()
+        val api = Api(object : CoreClient {
+            override val events = MutableSharedFlow<JsonObject>()
+            override suspend fun call(method: String, params: JsonObject): JsonObject {
+                assertEquals("muxai.ask_from_page", method)
+                payloads += params["context"] as JsonObject
+                return buildJsonObject {
+                    put("conversation_id", 42); put("turn_id", "fixture"); put("item_id", "fixture")
+                }
+            }
+        })
+        val reference = MuxAIPageContext(MuxAIPage.PersonChat, personId = 20, conversationIds = listOf(21, 22))
+        val messages = listOf(
+            Item(34, conversationId = 21), Item(33, conversationId = 23), Item(32, conversationId = 22),
+            Item(31, conversationId = 21, redacted = true), Item(30, conversationId = 22),
+        )
+        var visibleRows = setOf<Any>("i34", "i33", "i32", "i31", "typing")
+        val page = MuxPageContext("person", "work", reference, visibleMessages = {
+            reference.visibleMessageIds(visibleRows, messages.asSequence()) { personRowKey(it.id) }
+        })
+        val state = FloatingMuxAIState().apply { open() }
+        val panel = FloatingMuxAIContent(state, "work")
+        try {
+            FloatingMuxAIPage.setMuxForeground(true)
+            FloatingMuxAIPage.publish(page, "work")
+            val request = SystemVoiceRequest.fromVisibleMuxChat()
+            assertTrue(request.stillAllowsPage("work"))
+            panel.send(api, 42, "Remind me about this")
+            assertEquals(JsonArray(listOf(JsonPrimitive(34), JsonPrimitive(32))), payloads.last()["recent_message_ids"])
+
+            visibleRows = setOf("i30")
+            assertSame(page, FloatingMuxAIPage.current.value)
+            assertTrue(request.stillAllowsPage("work"))
+            panel.send(api, 42, "What time was it?")
+            assertEquals(JsonArray(listOf(JsonPrimitive(30))), payloads.last()["recent_message_ids"])
+
+            val system = FloatingMuxAIContent(state, "work", FloatingMuxAIHost(
+                MutableStateFlow(true), MutableStateFlow("work"), MutableStateFlow(null),
+                MutableStateFlow(page), { false },
+            ))
+            system.send(api, 42, "About this chat")
+            assertEquals(JsonPrimitive(20), payloads.last()["person_id"])
+            assertNull(payloads.last()["recent_message_ids"])
+
+            FloatingMuxAIPage.publish(MuxPageContext("accounts", "work", null), "work")
+            assertFalse(request.stillAllowsPage("work"))
+            panel.send(api, 42, "Help with this setting")
+            assertNull(payloads.last()["recent_message_ids"])
+        } finally {
+            FloatingMuxAIPage.setMuxForeground(false)
+            FloatingMuxAIPage.publish(null, null)
+        }
+    }
+
     @Test fun assistantUsesItsOwnForegroundAndProfileWithoutInAppPageContext() = runTest {
         val methods = mutableListOf<String>()
         val api = Api(object : CoreClient {
