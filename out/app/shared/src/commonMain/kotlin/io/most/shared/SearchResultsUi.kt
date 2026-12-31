@@ -265,7 +265,7 @@ internal fun UnifiedSearchResults(
         }
         return
     }
-    val sections = if (type == null) searchSections(rows) else mapOf(SearchSection.Local to rows)
+    val sections = if (type == null) searchSections(rows, separateGroups = audience == null) else mapOf(SearchSection.Local to rows)
     val listState = key(railScopeRevision) { rememberLazyListState() }
     LazyColumn(modifier.fillMaxSize().moveWithSearchSwipe(dismissSwipe), state = listState, contentPadding = PaddingValues(bottom = 88.dp)) {
         items(destinations, key = { "destination-${it.key}" }) { destination ->

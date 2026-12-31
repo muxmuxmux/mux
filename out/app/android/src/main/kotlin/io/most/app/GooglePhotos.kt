@@ -460,6 +460,9 @@ object GooglePhotos {
         return false
     }
 
+    val archiveMimeTypes get() = arrayOf("application/zip", "application/gzip", "application/x-gzip",
+        "application/x-gtar", "application/x-compressed-tar", "application/octet-stream")
+
     /** The file picker's answer: one archive part, read in place. */
     fun onFilePicked(context: Context, uri: Uri?) {
         val c = context.applicationContext

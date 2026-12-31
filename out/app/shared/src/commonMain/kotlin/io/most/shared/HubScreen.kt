@@ -1550,7 +1550,7 @@ private fun ThreadRow(
                 DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Pin), text = { Text("Unpin") }, onClick = { menu = false; onUnpin() })
                 if (onOpenPinSettings != null) PinSettingsMenuItem({ menu = false }, onOpenPinSettings)
                 if (canMoveUp) DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.ArrowUp), text = { Text("Move up") }, onClick = { menu = false; onMove(-1) })
-                if (canMoveDown) DropdownMenuItem(leadingIcon = menuIcon(Glyphs.ArrowDown), text = { Text("Move down") }, onClick = { menu = false; onMove(1) })
+                if (canMoveDown) DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.ArrowDown), text = { Text("Move down") }, onClick = { menu = false; onMove(1) })
             } else {
                 DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Pin), text = { Text(if (showPinMark) "Pin to top" else "Pin") }, onClick = { menu = false; onPin() })
             }

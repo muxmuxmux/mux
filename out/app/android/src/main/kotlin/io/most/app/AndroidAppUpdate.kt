@@ -33,6 +33,7 @@ import io.most.shared.AppUpdatePolicy
 import io.most.shared.AppUpdatePrefs
 import io.most.shared.AppUpdater
 import io.most.shared.AppUpdates
+import io.most.shared.rethrowCancellation
 import io.most.shared.GPhotosStatus
 import io.most.shared.InstallConditions
 import io.most.shared.InstallSession
@@ -108,6 +109,7 @@ object AndroidAppUpdate {
         CoroutineScope(Dispatchers.IO).launch {
             val updater = publicUpdater ?: createUpdater()
             try { updater.restore() } catch (e: Exception) { Log.w(TAG, "Update state could not be restored: ${e.javaClass.simpleName}") }
+            try { AndroidManagedCutover.initialize(app) } catch (e: Exception) { e.rethrowCancellation() }
         }
     }
 
@@ -119,6 +121,7 @@ object AndroidAppUpdate {
         val context = appContext ?: return
         scope.launch(Dispatchers.IO) {
             val updater = AppUpdates.updater.filterNotNull().first()
+            try { AndroidManagedCutover.retireExpiredGrant(context) } catch (e: Exception) { e.rethrowCancellation() }
             try { updater.periodic() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
                 Log.w(TAG, "Update check failed: ${e.javaClass.simpleName}")
             }
@@ -188,17 +191,19 @@ object AndroidAppUpdate {
 
     private fun apkFile(context: Context) = File(context.cacheDir, "updates/mux-update.apk")
 
+    internal fun installedIdentity(context: Context): InstalledApp {
+        val info = context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+        val signing = info.signingInfo
+        val cert = if (signing == null || signing.hasMultipleSigners()) null else certs(signing.apkContentsSigners).singleOrNull()
+        return InstalledApp(context.packageName, info.longVersionCode, cert)
+    }
+
     private class Host(private val context: Context) : AppUpdateHost {
         override val direct = BuildConfig.DIRECT_EDITION
         override val debuggable = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
         override val sdkInt = Build.VERSION.SDK_INT
 
-        override fun installed(): InstalledApp {
-            val info = context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
-            val signing = info.signingInfo
-            val cert = if (signing == null || signing.hasMultipleSigners()) null else certs(signing.apkContentsSigners).singleOrNull()
-            return InstalledApp(context.packageName, info.longVersionCode, cert)
-        }
+        override fun installed(): InstalledApp = installedIdentity(context)
 
         override fun now() = System.currentTimeMillis()
 
@@ -224,19 +229,23 @@ object AndroidAppUpdate {
         }
 
         override suspend fun install(automatic: Boolean): Boolean = withContext(Dispatchers.IO) {
-            if (automatic && debuggable) return@withContext false
+            AndroidManagedCutover.installFromGitHub(context) { installPackage(automatic) }
+        }
+
+        private fun installPackage(automatic: Boolean): Boolean {
+            if (automatic && debuggable) return false
             val pm = context.packageManager
             if (!pm.canRequestPackageInstalls()) {
                 // An automatic install never opens a screen; the card asks for the permission on a tap.
                 if (automatic) {
                     AppUpdates.updater.value?.onConfirmationRequired()
-                    return@withContext false
+                    return false
                 }
                 // Android's "Install unknown apps" for mux; the user comes back and taps Install again.
                 AppUpdates.updater.value?.needsInstallPermission()
                 context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                return@withContext false
+                return false
             }
             val file = apkFile(context)
             val installer = pm.packageInstaller
@@ -256,7 +265,7 @@ object AndroidAppUpdate {
                 }
             }
             val id = installer.createSession(params)
-            try {
+            return try {
                 installer.openSession(id).use { session ->
                     session.openWrite("mux.apk", 0, file.length()).use { out ->
                         file.inputStream().use { it.copyTo(out) }

@@ -7,16 +7,22 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
@@ -100,6 +106,66 @@ fun AppUpdateRows(
         switchRow("Install updates automatically",
             "Without asking, when mux is idle and nothing is sending", state.autoInstall) { updater.setAutoInstall(it) }
     }
+    AppUpdates.managedEnrollment.collectAsState().value?.let { enrollment ->
+        ManagedUpdateRow(enrollment, row)
+    }
+}
+
+@Composable
+private fun ManagedUpdateRow(
+    enrollment: ManagedUpdateEnrollment,
+    row: @Composable (title: String, summary: String, onClick: (() -> Unit)?) -> Unit,
+) {
+    val computer by enrollment.computer.collectAsState()
+    val scope = rememberCoroutineScope()
+    var open by remember { mutableStateOf(false) }
+    var key by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf(false) }
+    row("Managed updates over ADB", if (computer.enrolled) "Update computer enrolled" else "Off") {
+        key = ""
+        error = false
+        open = true
+    }
+    if (!open) return
+    val enabled = computer.enrolled
+    AlertDialog(
+        onDismissRequest = { if (!busy) open = false },
+        title = { Text(if (enabled) "Update computer" else "Enroll an update computer") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (enabled) {
+                    val fingerprint = computer.fingerprint
+                    val id = computer.enrollmentId
+                    if (fingerprint != null && id != null) {
+                        Text("Compare the public key fingerprint with your update computer. Copy the device enrollment ID to its update tool.")
+                        SelectionContainer { Text("Public key fingerprint\n$fingerprint", style = MaterialTheme.typography.bodySmall) }
+                        SelectionContainer { Text("Device enrollment ID\n$id", style = MaterialTheme.typography.bodySmall) }
+                    } else {
+                        Text("This enrollment could not be read. Remove the computer, then enroll it again.")
+                    }
+                } else {
+                    Text("Paste the public key from your trusted update computer. GitHub updates continue to work.")
+                    OutlinedTextField(key, { if (it.length <= 240) key = it }, label = { Text("Computer public key") },
+                        singleLine = true, enabled = !busy)
+                }
+                if (error) Text(if (enabled) "Could not remove the computer. Try again." else "Could not enroll this key. Check the computer public key and try again.",
+                    color = MaterialTheme.colorScheme.error)
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !busy && (enabled || key.isNotBlank()), onClick = {
+                busy = true
+                scope.launch {
+                    val saved = if (enabled) enrollment.remove() else enrollment.enroll(key.trim())
+                    busy = false
+                    error = !saved
+                    if (saved) { key = ""; open = false }
+                }
+            }) { Text(if (enabled) "Remove computer" else "Enroll") }
+        },
+        dismissButton = { TextButton(enabled = !busy, onClick = { open = false }) { Text("Cancel") } },
+    )
 }
 
 /** The first update after a browser install: Android needs the user once, then mux updates itself. */

@@ -6,13 +6,17 @@ import (
 	"io"
 	"net/http"
 	"strings"
+
+	"github.com/portpowered/go-icloud/pkg/icloud"
 )
 
 type appleRosterKey struct{}
 
 type appleRosterFlags struct {
-	duplicate   bool
-	conflicting bool
+	duplicate        bool
+	conflicting      bool
+	location         *icloud.FindMyLocation
+	locationDisabled bool
 }
 
 // The SDK folds rows into a device cache. Observe ownership evidence before that fold,
@@ -43,8 +47,11 @@ func (capture *appleRosterCapture) observeResponse(request *http.Request, respon
 	response.Body = io.NopCloser(bytes.NewReader(body))
 	var roster struct {
 		Content []struct {
-			ID          string `json:"id"`
-			FamilyShare *bool  `json:"fmlyShare"`
+			ID              string                 `json:"id"`
+			FamilyShare     *bool                  `json:"fmlyShare"`
+			Location        *icloud.FindMyLocation `json:"location"`
+			LocationEnabled *bool                  `json:"locationEnabled"`
+			Features        *icloud.FindMyFeatures `json:"features"`
 		} `json:"content"`
 	}
 	if err := json.Unmarshal(body, &roster); err != nil {
@@ -54,11 +61,12 @@ func (capture *appleRosterCapture) observeResponse(request *http.Request, respon
 		capture.seen = make(map[string]appleRosterFlags)
 	}
 	firstShare := make(map[string]*bool, len(roster.Content))
+	reply := make(map[string]appleRosterFlags, len(roster.Content))
 	for _, row := range roster.Content {
 		if row.ID == "" || len(row.ID) > 1024 {
 			continue
 		}
-		flags := capture.seen[row.ID]
+		flags := reply[row.ID]
 		if first, repeated := firstShare[row.ID]; repeated {
 			flags.duplicate = true
 			differentShare := (first == nil) != (row.FamilyShare == nil) ||
@@ -67,7 +75,24 @@ func (capture *appleRosterCapture) observeResponse(request *http.Request, respon
 		} else {
 			firstShare[row.ID] = row.FamilyShare
 		}
-		capture.seen[row.ID] = flags
+		flags.locationDisabled = flags.locationDisabled || appleLocationDisabled(row.LocationEnabled, row.Features)
+		if flags.locationDisabled {
+			flags.location = nil
+		} else if validAppleLocation(row.Location) &&
+			(flags.location == nil || appleLocationTime(row.Location) > appleLocationTime(flags.location)) {
+			flags.location = row.Location
+		}
+		reply[row.ID] = flags
+	}
+	for id, latest := range reply {
+		earlier := capture.seen[id]
+		latest.duplicate = latest.duplicate || earlier.duplicate
+		latest.conflicting = latest.conflicting || earlier.conflicting
+		if !latest.locationDisabled &&
+			(latest.location == nil || !earlier.locationDisabled && appleLocationTime(earlier.location) > appleLocationTime(latest.location)) {
+			latest.location, latest.locationDisabled = earlier.location, earlier.locationDisabled
+		}
+		capture.seen[id] = latest
 	}
 	return nil
 }
@@ -83,17 +108,17 @@ func (s *appleSession) updateRosterEvidence(capture *appleRosterCapture, refresh
 			continue
 		}
 		if s.duplicates == nil {
-			s.duplicates = make(map[string]bool)
+			s.duplicates = make(map[string]appleRosterFlags)
 		}
-		s.duplicates[id] = flags.conflicting || s.duplicates[id]
+		flags.conflicting = flags.conflicting || s.duplicates[id].conflicting
+		s.duplicates[id] = flags
 	}
-	// The SDK ties the open context to its lifetime. Keep only duplicate flags in the wrapper.
+	// The SDK ties the open context to its lifetime. Keep only duplicate evidence in the wrapper.
 	capture.seen = nil
 }
 
-func (s *appleSession) duplicateEvidence(id string) (duplicate, conflicting bool) {
+func (s *appleSession) duplicateEvidence(id string) appleRosterFlags {
 	s.rosterMu.Lock()
 	defer s.rosterMu.Unlock()
-	conflicting, duplicate = s.duplicates[id]
-	return duplicate, conflicting
+	return s.duplicates[id]
 }

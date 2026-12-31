@@ -327,7 +327,7 @@ type appleSession struct {
 	credentials   appleCredentials
 	rosterHost    string
 	rosterMu      sync.Mutex
-	duplicates    map[string]bool
+	duplicates    map[string]appleRosterFlags
 }
 
 func (s *appleSession) Devices() ([]Device, error) {
@@ -397,13 +397,22 @@ func (s *appleSession) devices(snapshot *icloud.FindMySnapshot) []Device {
 		}
 		description, err := s.DescribeDevice(icloud.FindMyDeviceDescriptionRequest{DeviceID: device.Id})
 		if err == nil {
+			evidence := s.duplicateEvidence(device.Id)
+			if evidence.locationDisabled {
+				disabled := false
+				description.Device.LocationEnabled = &disabled
+			} else if evidence.location != nil {
+				folded, _ := description.Device.Location.Get()
+				if !validAppleLocation(&folded) || appleLocationTime(evidence.location) > appleLocationTime(&folded) {
+					description.Device.Location.Set(*evidence.location)
+				}
+			}
 			observation := appleDevice(description)
-			duplicate, conflicting := s.duplicateEvidence(device.Id)
-			if duplicate {
+			if evidence.duplicate {
 				observation.Duplicate = true
 				observation.CanPlaySound = false
 			}
-			if conflicting {
+			if evidence.conflicting {
 				observation.AccountOwned = false
 				observation.FamilyShared = false
 			}
@@ -414,15 +423,21 @@ func (s *appleSession) devices(snapshot *icloud.FindMySnapshot) []Device {
 }
 
 func appleDevice(device *icloud.FindMyDeviceDescription) Device {
-	out := Device{ID: device.Device.Id, Name: device.Name, ModelName: device.ModelName,
+	out := Device{ID: device.Device.Id, Name: device.Name, ModelName: device.ModelName, DeviceType: device.DeviceType,
 		Status: "unknown", CanPlaySound: device.Capabilities.Sound}
+	if out.ModelName == "" && device.Device.ModelDisplayName != nil {
+		out.ModelName = *device.Device.ModelDisplayName
+	}
+	if out.DeviceType == "" && device.Device.IsMac != nil && *device.Device.IsMac {
+		out.DeviceType = "Mac"
+	}
 	if share := device.Device.FmlyShare; share != nil {
 		out.FamilyShared = *share
 		out.AccountOwned = !*share
 		out.CanPlaySound = out.CanPlaySound && !*share
 	}
 	if out.Name == "" {
-		out.Name = device.ModelName
+		out.Name = out.ModelName
 	}
 	switch status, _ := device.Status.DeviceStatus.Get(); strings.ToLower(status) {
 	case "online":
@@ -430,23 +445,39 @@ func appleDevice(device *icloud.FindMyDeviceDescription) Device {
 	case "offline":
 		out.Status = "offline"
 	}
-	if p, err := device.Location.Get(); err == nil {
-		if p.TimeStamp != nil && *p.TimeStamp > 0 {
-			out.LastSeen = time.UnixMilli(*p.TimeStamp)
+	out.LocationDisabled = appleLocationDisabled(device.Device.LocationEnabled, device.Device.Features)
+	if out.LocationDisabled {
+		return out
+	}
+	// The SDK's description hides a returned point when features.LOC is absent. The cached
+	// device still contains Apple's report for this exact account and device.
+	if p, err := device.Device.Location.Get(); err == nil {
+		if timestamp := appleLocationTime(&p); timestamp > 0 {
+			out.LastSeen = time.UnixMilli(timestamp)
 		}
-		if p.Latitude != nil && p.Longitude != nil &&
-			math.Abs(*p.Latitude) <= 90 && math.Abs(*p.Longitude) <= 180 {
+		if validAppleLocation(&p) {
 			out.Position = &Position{Lat: *p.Latitude, Lng: *p.Longitude,
 				Current: !out.LastSeen.IsZero() && p.IsOld != nil && !*p.IsOld &&
 					(p.LocationFinished == nil || *p.LocationFinished) && out.Status != "offline"}
 		}
 	}
-	if out.Position == nil {
-		location := device.Device.LocationEnabled
-		features := device.Device.Features
-		out.LocationDisabled = location != nil && !*location || features != nil && features.LOC != nil && !*features.LOC
-	}
 	return out
+}
+
+func appleLocationDisabled(enabled *bool, features *icloud.FindMyFeatures) bool {
+	return enabled != nil && !*enabled || features != nil && features.LOC != nil && !*features.LOC
+}
+
+func validAppleLocation(p *icloud.FindMyLocation) bool {
+	return p != nil && p.Latitude != nil && p.Longitude != nil &&
+		math.Abs(*p.Latitude) <= 90 && math.Abs(*p.Longitude) <= 180
+}
+
+func appleLocationTime(p *icloud.FindMyLocation) int64 {
+	if p == nil || p.TimeStamp == nil || *p.TimeStamp < 0 {
+		return 0
+	}
+	return *p.TimeStamp
 }
 
 func (s *appleSession) Credentials() ([]byte, error) {
@@ -454,7 +485,7 @@ func (s *appleSession) Credentials() ([]byte, error) {
 }
 
 func (s *appleSession) PlaySound(ctx context.Context, deviceID string) error {
-	if duplicate, _ := s.duplicateEvidence(deviceID); duplicate {
+	if s.duplicateEvidence(deviceID).duplicate {
 		return ErrSoundUnavailable
 	}
 	device, err := s.DescribeDevice(icloud.FindMyDeviceDescriptionRequest{DeviceID: deviceID})

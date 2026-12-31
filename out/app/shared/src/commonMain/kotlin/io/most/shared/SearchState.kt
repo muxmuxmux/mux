@@ -266,6 +266,7 @@ fun blendSearchRows(results: List<RankedResult>, live: List<LiveHit>, type: Stri
 
 internal enum class SearchSection(val label: String) {
     Contacts("Your contacts"),
+    Groups("Group chats"),
     Local("On this device"),
     Network("Network results"),
 }
@@ -281,10 +282,12 @@ private val savedContactNetworks = setOf("androidcontacts", "maccontacts", "qrco
 private val savedDirectoryRelations = setOf("address_book", "contact")
 
 /** Section boundaries are presentation only. The row order inside each source stays ranked. */
-internal fun searchSections(rows: List<SearchRow>): Map<SearchSection, List<SearchRow>> = rows.groupBy { row ->
+internal fun searchSections(rows: List<SearchRow>, separateGroups: Boolean = true): Map<SearchSection, List<SearchRow>> = rows.groupBy { row ->
     when {
         row is SearchRow.Live -> SearchSection.Network
         row is SearchRow.Local && row.result.person?.isSavedSearchContact == true -> SearchSection.Contacts
+        separateGroups && row is SearchRow.Local && row.result.kind == "chat" &&
+            row.result.chat?.let { it.kind == "group" && it.conversationKind == "group" } == true -> SearchSection.Groups
         else -> SearchSection.Local
     }
 }

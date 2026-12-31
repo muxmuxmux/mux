@@ -47,6 +47,8 @@ object AndroidCore : CoreClient {
 
     fun hasStore(context: Context): Boolean = context.filesDir.resolve("most").exists()
 
+    internal fun isOpenForManagedCutover(): Boolean = started
+
     /** Starts the core once per process. Safe to call from any component. */
     fun ensureStarted(context: Context) = ensureStarted(context, allowFresh = false)
 

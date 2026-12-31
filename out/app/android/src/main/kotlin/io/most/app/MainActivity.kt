@@ -321,7 +321,7 @@ class MainActivity : ComponentActivity() {
         io.most.shared.ArrivalsHook.showInFiles = { Arrivals.showInFiles(this) }
         io.most.shared.GPhotosHook.chooseFolder = { runCatching { gphotosFolder.launch(GooglePhotos.initialUri()) } }
         io.most.shared.GPhotosHook.pickFile = {
-            runCatching { gphotosFile.launch(arrayOf("application/zip", "application/gzip", "application/x-gzip", "application/x-gtar", "application/x-compressed-tar", "application/octet-stream")) }
+            runCatching { gphotosFile.launch(GooglePhotos.archiveMimeTypes) }
         }
         io.most.shared.GPhotosHook.scanNow = { GooglePhotos.scanNow(force = true) }
         io.most.shared.GPhotosHook.stopFolder = { GooglePhotos.stopFolder(this) }

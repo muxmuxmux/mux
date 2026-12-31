@@ -125,6 +125,8 @@ own keep their words.
   Requests row menu and the settings menus. For example Pin, Mute (a struck bell) and Unmute (a bell),
   Snooze, Archive, Labels (a tag), Profile, Open in app (a box with an arrow
   leaving it), Reply, Edit (a pencil), Copy, Forward, Share, Info and Delete (a bin).
+- Chat jumps, pinned rows and shortcut reordering use the same outlined up and down arrows.
+  Drop-down and disclosure controls use a caret.
 - In a menu of choices (a language, an account, a receipt setting) the current choice has a check
   mark in the icon's place.
 - Destructive items (Delete, Delete for me, Exclude, a request's Delete or Decline) have their text
@@ -2372,10 +2374,11 @@ exactly like a normal chat app. It opens from a network divider in a person or g
   are marked read.
 - The person view and merged groups open the same way, with the divider above the oldest unread
   message of any of their conversations.
-- When the new-messages divider is above the visible timeline, a floating **Jump to new messages**
-  button brings it back to the top of the timeline. **Jump to latest message** returns to the
-  bottom when the timeline is scrolled up. These buttons are available in channel, person and
-  merged group chats and do not change read state.
+- When the new-messages divider is above the visible timeline, **Jump to new messages** floats at
+  the top center, below any chat header overlay. It brings the divider back to the top of the
+  timeline. **Jump to latest message** floats at the bottom center when the timeline is scrolled
+  up and returns to the newest message. The same controls appear in channel, person and merged
+  group chats. Jumping leaves read state unchanged.
 - Pictures and videos take their final height before they load, from the size the network sends.
 - A system line from the network, such as a WhatsApp message still waiting to be decrypted or a
   view-once message, shows as a small centred line of muted text without a bubble, sender or
@@ -2406,9 +2409,10 @@ device is linked to a contact, the profile keeps a separate entry for each devic
 other chats and sending routes stay independent. Use the profile's **Merge** or **Unlink** actions
 to manage the link.
 
-The device chat shows the provider and account, saved status, when the status was recorded, and
-last seen when supplied. Previous status changes appear as timeline entries. Each entry is a saved
-observation. **Account settings** opens the device account to update its saved details.
+The device chat shows the exact device’s picture or type icon, provider and account. It shows
+the saved status and last seen when supplied, and whether its location is live, last reported,
+unavailable, or disabled. Previous status changes appear as timeline entries. A check that leaves
+the status unchanged updates the saved observation without adding a timeline entry. **Account settings** opens the device account to update its saved details.
 **Show on map** opens the [Map](graph.md#layers) centered on the device's latest recorded
 position under its contact. If the position is unavailable, the Map explains why.
 
@@ -3085,6 +3089,10 @@ A complete email address can find a local person by the exact address observed i
 saved contact data within the search scope, even when there is no one-to-one thread. Separate
 people with the same address remain separate. This lookup uses the device's stored evidence.
 
+Group chats also match their visible participants' names. Each term must match a member, so
+`Alice Bob` can find a group with both people. Merged groups appear once and only use visible
+source conversations. Self, hidden and blocked identities do not contribute participant matches.
+
 For a typed **All** search in the Inbox or on an account or network rail, saved contacts that
 match an indexed name appear as you type, using their saved names and pictures. The search adds
 matching messages, chat titles and details as their lookups finish. Saved contacts stay first in
@@ -3103,9 +3111,9 @@ eligible recipient enters [Group or Blast selection](#new-conversation). Use the
 for actions such as **Open profile**, **Edit contact**, **Hide** and **Forget…** (see [Person actions](#person-actions)).
 When selection is unavailable, long press opens those actions. Hidden and blocked people never
 appear in the results. When a scoped chat is available, the same menu also offers that chat's inbox
-actions. **On this device** keeps other
-local people, chats, messages and content together by relevance. **Network results** shows live
-network matches and account search status.
+actions. **Group chats** comes next and shows matching group conversations. **On this device**
+keeps the remaining local people, chats, messages and content together by relevance.
+**Network results** shows live network matches and account search status.
 Content-specific searches keep their own layout.
 
 - In the unfiltered Inbox, Hub search also finds Settings pages and named accounts. A search
@@ -3823,14 +3831,12 @@ Settings → **People & contacts**, under **Contacts**, holds what concerns cont
 - **Google Photos**: a Google Photos export email's thread shows an export chip in the hub and an
   import bar pinned at the top of its conversation (see
   [google-photos.md](google-photos.md#in-the-emails-conversation)).
-- **The Takeout browser** (see [google-photos.md](google-photos.md#the-takeout-browser)): Google's
-  page under a guide panel with four steps (Sign in to Google, Confirm the account, Handing parts to
-  mux…, Safe to close), each done, active or still to come; **Confirm account** and **Pick
-  another** inline; the parts handed over as a bar; the overall line "Part 2 of 6 · 1.4 of 50 GB ·
-  1,240 photos" with expandable **Details**; **Cancel**, which asks "Stop importing?" with **Stop
-  all**, **Keep downloading** and **Back**; and, once every part is handed over, **Continue in
-  background**, with **Cancel** in the overflow. The panel shrinks to a slim bar while the keyboard
-  is up.
+- **The Takeout browser** (see [google-photos.md](google-photos.md#the-takeout-browser)) uses the
+  shared provider browser layout. The Google page sits above a compact footer with the current
+  step, any needed sign-in or account confirmation action, and import progress. **Continue to
+  Takeout** reopens the original destination after Google verification if the page stalls.
+  **Continue in background** closes the browser after hand-over. **Details** expands the part
+  progress. The footer makes room for the keyboard.
 - **Google Photos**: opens the Google Photos screen (see
   [google-photos.md](google-photos.md#settings)). Before Setup it shows only what Google Photos in
   mux does and a large **Set up**, which starts the Setup wizard (what this does, permissions, then

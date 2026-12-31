@@ -25,7 +25,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -39,7 +38,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -59,17 +57,12 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import io.most.shared.Glyphs
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.invisibleToUser
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.doOnLayout
@@ -891,7 +884,6 @@ class AccountExportBrowserActivity : ComponentActivity() {
                     val messageScope = rememberCoroutineScope()
                     val linkPlatform = rememberLinkPlatform()
                     val api = remember { Api(AndroidCore) }
-                    var more by remember { mutableStateOf(false) }
                     val pickFile = rememberLinkedProviderFileImport(api, guide, accountId, accountName,
                         canImport = { !isFinishing && !isDestroyed },
                         withArchiveRead = archiveReads::localRead,
@@ -909,56 +901,36 @@ class AccountExportBrowserActivity : ComponentActivity() {
                     val accountInstruction = if (accountName.isBlank()) "Sign in with the account you connected to Mux."
                         else "Sign in on the provider page with the same account as $accountName in Mux."
                     Column(Modifier.safeDrawingPadding().imePadding().semantics { testTagsAsResourceId = true }) {
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = { if (operating()) cancelAndClose() else finish() },
-                                modifier = Modifier.testTag("provider-export-back")) {
-                                Icon(Glyphs.Back, contentDescription = if (operating()) "Cancel" else "Close", modifier = Modifier.size(22.dp))
-                            }
-                            Text(copy.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Box {
-                                IconButton(onClick = { more = true }, modifier = Modifier.testTag("provider-export-more")) {
-                                    Icon(Glyphs.More, contentDescription = "More", modifier = Modifier.size(22.dp))
-                                }
-                                DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
-                                    val available = canUseImportOptions()
-                                    DropdownMenuItem(text = { Text("Import a file") }, enabled = available && accountId.isNotBlank(), onClick = {
-                                        more = false
-                                        if (canUseImportOptions()) runCatching { pickFile() }.onFailure {
-                                            messageScope.launch { messages.showSnackbar("Couldn’t open the Android file picker.") }
-                                        }
-                                    })
-                                    DropdownMenuItem(text = { Text("Open in external browser") }, enabled = available, onClick = {
-                                        more = false
-                                        if (canUseImportOptions()) {
-                                            // Handoff the public settings URL, which contains no WebView account or download data.
-                                            val error = runCatching { linkPlatform.open(guide.url, LinkOpenHow.BrowserApp, inAppBrowser = false) }
-                                                .getOrElse { "Couldn’t open the ${guide.provider} export page in your browser." }
-                                            error?.let { message ->
-                                                messageScope.launch { messages.showSnackbar(message) }
-                                            }
-                                        }
-                                    })
-                                }
-                            }
+                        ProviderBrowserHeader(copy.title, if (operating()) "Cancel" else "Close",
+                            close = { if (operating()) cancelAndClose() else finish() }) {
+                            val available = canUseImportOptions()
+                            ProviderBrowserMore(importFileEnabled = available && accountId.isNotBlank(), openBrowserEnabled = available,
+                                onImportFile = {
+                                    if (canUseImportOptions()) runCatching { pickFile() }.onFailure {
+                                        messageScope.launch { messages.showSnackbar("Couldn’t open the Android file picker.") }
+                                    }
+                                },
+                                onOpenBrowser = {
+                                    if (canUseImportOptions()) {
+                                        // The public settings URL contains no WebView account or download data.
+                                        val error = runCatching { linkPlatform.open(guide.url, LinkOpenHow.BrowserApp, inAppBrowser = false) }
+                                            .getOrElse { "Couldn’t open the ${guide.provider} export page in your browser." }
+                                        error?.let { message -> messageScope.launch { messages.showSnackbar(message) } }
+                                    }
+                                })
                         }
-                        Box(Modifier.weight(1f).fillMaxWidth()) {
-                            AndroidView(factory = {
-                                web.also { view ->
-                                    view.doOnLayout {
-                                        if (pickup == null) openGuide()
-                                        else {
-                                            pageLoad = PageLoad.Ready
-                                            web.evaluateJavascript(installDownloadObserver(), null)
-                                            followDownload()
-                                        }
+                        ProviderBrowserViewport(loading = pageLoad == PageLoad.Loading, web = {
+                            web.also { view ->
+                                view.doOnLayout {
+                                    if (pickup == null) openGuide()
+                                    else {
+                                        pageLoad = PageLoad.Ready
+                                        web.evaluateJavascript(installDownloadObserver(), null)
+                                        followDownload()
                                     }
                                 }
-                            }, modifier = Modifier.fillMaxSize().testTag("provider-export-web"))
-                            if (pageLoad == PageLoad.Loading) Box(Modifier.align(Alignment.TopCenter).padding(top = 12.dp)) {
-                                CircularProgressIndicator()
                             }
-                        }
+                        })
                         val issue = run.lastImportIssue ?: resumedIssue ?: rowGuideIssue
                         val status = when {
                             issue != null -> if (run.lastImportIssue != null) run.status else notice ?: providerImportProblem(issue)
@@ -1018,43 +990,33 @@ class AccountExportBrowserActivity : ComponentActivity() {
                                 ?: ProviderImportGuide.Instruction("${guide.provider} is preparing your export. Mux will check back.")
                                     .takeIf { listing?.hasPendingRequest == true }
                         }
-                        val paneModifier = if (typing) Modifier.height(0.dp).clipToBounds()
-                            .clearAndSetSemantics { invisibleToUser() }
-                        else Modifier.heightIn(min = 64.dp.coerceAtMost(paneMaxHeight), max = paneMaxHeight)
-                        Surface(Modifier.fillMaxWidth().then(paneModifier)
-                            .semantics { testTagsAsResourceId = true }.testTag("provider-export-pane"),
-                            shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
-                            color = MaterialTheme.colorScheme.tertiaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                            tonalElevation = 3.dp, shadowElevation = 6.dp) {
-                            Column {
-                                Column(Modifier.weight(1f, fill = false).verticalScroll(paneScroll)) {
-                                    if (manualFileBusy) ProviderBrowserBar(ProviderImportGuide.Instruction("Reading the selected archive…")) {}
-                                    else guidanceLine?.let { line ->
-                                        ProviderBrowserBar(line) { action ->
-                                            when (action) {
-                                                ProviderGuideAction.BackToExports -> backToExports()
-                                                ProviderGuideAction.RetryHistory -> refreshHistory()
-                                                ProviderGuideAction.RetryImport -> run.continueImport()
-                                                ProviderGuideAction.ContinueFile -> if (MetaReadyPickup.mayRecheckFile(web)) run.continueImport()
-                                                ProviderGuideAction.ContinueRequest -> run.continueRequest()
-                                                ProviderGuideAction.SaveRequest -> if (run.canRetryConfirmedRequestSave) run.acceptRequest()
-                                                else -> Unit
-                                            }
+                        ProviderBrowserPane(typing, paneMaxHeight) {
+                            Column(Modifier.weight(1f, fill = false).verticalScroll(paneScroll)) {
+                                if (manualFileBusy) ProviderBrowserBar(ProviderImportGuide.Instruction("Reading the selected archive…")) {}
+                                else guidanceLine?.let { line ->
+                                    ProviderBrowserBar(line) { action ->
+                                        when (action) {
+                                            ProviderGuideAction.BackToExports -> backToExports()
+                                            ProviderGuideAction.RetryHistory -> refreshHistory()
+                                            ProviderGuideAction.RetryImport -> run.continueImport()
+                                            ProviderGuideAction.ContinueFile -> if (MetaReadyPickup.mayRecheckFile(web)) run.continueImport()
+                                            ProviderGuideAction.ContinueRequest -> run.continueRequest()
+                                            ProviderGuideAction.SaveRequest -> if (run.canRetryConfirmedRequestSave) run.acceptRequest()
+                                            else -> Unit
                                         }
                                     }
-                                    if (settled && listing != null && account == ProviderActionAccount.Verified &&
-                                        context.prompt == ProviderActionPrompt.None) {
-                                        ProviderExportRows(guide, listing, browserReceipts, receiptBindings, completedReceiptKeys, context,
-                                            onAction = ::ingestEntry)
-                                    }
                                 }
-                                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.End) {
-                                    if (operating()) TextButton(onClick = ::cancelAndClose,
-                                        modifier = Modifier.testTag("provider-export-cancel")) { Text("Cancel") }
-                                    TextButton(enabled = exportEnabled && listing?.hasPendingRequest != true, onClick = ::requestExport,
-                                        modifier = Modifier.testTag("provider-export-request")) { Text("Export") }
+                                if (settled && listing != null && account == ProviderActionAccount.Verified &&
+                                    context.prompt == ProviderActionPrompt.None) {
+                                    ProviderExportRows(guide, listing, browserReceipts, receiptBindings, completedReceiptKeys, context,
+                                        onAction = ::ingestEntry)
                                 }
+                            }
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.End) {
+                                if (operating()) TextButton(onClick = ::cancelAndClose,
+                                    modifier = Modifier.testTag("provider-export-cancel")) { Text("Cancel") }
+                                TextButton(enabled = exportEnabled && listing?.hasPendingRequest != true, onClick = ::requestExport,
+                                    modifier = Modifier.testTag("provider-export-request")) { Text("Export") }
                             }
                         }
                     }
@@ -1253,21 +1215,8 @@ private fun ProviderBrowserBar(
     guidance: ProviderImportGuide.Instruction,
     onAction: (ProviderGuideAction) -> Unit,
 ) {
-    Row(
-        Modifier.fillMaxWidth()
-            .semantics { testTagsAsResourceId = true }.testTag("provider-export-guidance")
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Icon(Glyphs.Model, contentDescription = "mux automation guide",
-            modifier = Modifier.size(20.dp).testTag("provider-export-guide-icon"),
-            tint = MaterialTheme.colorScheme.tertiary)
-        Text(guidance.text, Modifier.weight(1f).testTag("provider-export-status"), style = MaterialTheme.typography.bodyMedium)
-        guidance.action?.let { action ->
-            TextButton(modifier = Modifier.testTag("provider-export-guide-action"), onClick = { onAction(action) }) {
-                Text(if (action == ProviderGuideAction.SaveRequest) "Retry" else action.label)
-            }
-        }
+    val action = guidance.action
+    ProviderBrowserGuide(guidance.text, if (action == ProviderGuideAction.SaveRequest) "Retry" else action?.label) {
+        if (action != null) onAction(action)
     }
 }

@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -16,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -90,7 +92,7 @@ fun avatarTextSize(size: Float, text: String): Float = if (text.length > 1) size
  */
 @Composable
 fun Avatar(title: String, network: String, avatarUri: String = "", api: Api? = null, size: Int = 44,
-    networks: List<String> = emptyList(), preview: ImageBitmap? = null, presence: String? = null) {
+    networks: List<String> = emptyList(), preview: ImageBitmap? = null, presence: String? = null, fallback: ImageVector? = null) {
     val image by key(api, avatarUri) {
         produceState<ImageBitmap?>(null) {
             value = if (api != null) avatarBitmap(api, avatarUri, size * 3) else null
@@ -105,6 +107,9 @@ fun Avatar(title: String, network: String, avatarUri: String = "", api: Api? = n
             val img = image ?: preview
             if (img != null) {
                 Image(img, contentDescription = title, contentScale = ContentScale.Crop, modifier = Modifier.size(size.dp))
+            } else if (fallback != null) {
+                Icon(fallback, contentDescription = null, modifier = Modifier.size(size.dp * .58f),
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer)
             } else {
                 val letter = avatarLetter(title)
                 Text(letter, fontSize = avatarTextSize(size.toFloat(), letter).sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)

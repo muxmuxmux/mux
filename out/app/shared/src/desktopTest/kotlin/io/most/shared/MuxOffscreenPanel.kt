@@ -39,6 +39,8 @@ internal class MuxOffscreenPanel(private val owners: Set<SemanticsOwner>, val fr
 
     fun shows(text: String) = nodes().any { it.says(text) }
 
+    fun bounds(label: String) = nodes().firstOrNull { it.says(label) }?.boundsInRoot
+
     /** Whether any text on screen contains [part]. */
     fun mentions(part: String) =
         nodes().any { node -> node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { part in it.text } }

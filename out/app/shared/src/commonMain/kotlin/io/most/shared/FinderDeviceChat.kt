@@ -111,9 +111,12 @@ internal fun rememberFinderDevices(
     return state
 }
 
-internal fun FinderDeviceSummary.statusTimeline(): List<FinderStatusObservation> =
-    (listOf(FinderStatusObservation(status, recordedAt, lastSeenAt)) + history).distinct()
+internal fun FinderDeviceSummary.statusTimeline(): List<FinderStatusObservation> {
+    val rows = (listOf(FinderStatusObservation(status, recordedAt, lastSeenAt)) + history).distinct()
         .sortedByDescending(FinderStatusObservation::recordedAt)
+    if (source != "provider") return rows
+    return rows.filterIndexed { i, row -> i == 0 || row.status != rows[i - 1].status }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -130,9 +133,11 @@ internal fun FinderDeviceChat(
 ) {
     val foreground by AppForeground.visible.collectAsState()
     val active = LocalScreenActive.current && foreground
-    var device by remember(api, conversation.id, profileId) { mutableStateOf<FinderDeviceSummary?>(null) }
-    var loading by remember(api, conversation.id, profileId) { mutableStateOf(true) }
-    var failed by remember(api, conversation.id, profileId) { mutableStateOf(false) }
+    val access = rememberMapLocationAccess(api, active)
+    val revision = access.value
+    var device by remember(api, conversation.id, profileId, revision) { mutableStateOf<FinderDeviceSummary?>(null) }
+    var loading by remember(api, conversation.id, profileId, revision) { mutableStateOf(true) }
+    var failed by remember(api, conversation.id, profileId, revision) { mutableStateOf(false) }
     var retry by remember(api, conversation.id, profileId) { mutableStateOf(0) }
     var openError by remember(api, conversation.id, profileId) { mutableStateOf<String?>(null) }
     var playingSound by remember(api, conversation.id, profileId) { mutableStateOf(false) }
@@ -142,27 +147,33 @@ internal fun FinderDeviceChat(
     val scope = rememberCoroutineScope()
     val openDashboard = rememberOpenFinderDashboard(provider)
 
-    LaunchedEffect(api, conversation.id, conversation.accountId, profileId, active, retry) {
+    LaunchedEffect(api, conversation.id, conversation.accountId, profileId, active, retry, revision) {
         if (!active) return@LaunchedEffect
-        api.client.refreshOnEvents(JsonObject::isFinderDeviceEvent) {
+        api.client.refreshOnEvents({ it.type() != "profiles.changed" && it.isFinderDeviceEvent() }) {
+            if (access.value != revision) return@refreshOnEvents
             if (device == null) loading = true
             try {
-                device = api.client.request<FinderDeviceSummary?>("finder.devices.thread", buildJsonObject {
+                val current = api.client.request<FinderDeviceSummary?>("finder.devices.thread", buildJsonObject {
                     put("conversation_id", conversation.id)
                     profileId?.let { put("profile_id", it) }
                 })?.takeIf { it.belongsTo(conversation) }
+                currentCoroutineContext().ensureActive()
+                if (access.value != revision) return@refreshOnEvents
+                device = current
                 failed = false
             } catch (e: Exception) {
                 e.rethrowCancellation()
+                if (access.value != revision) return@refreshOnEvents
                 device = null
                 failed = true
             } finally {
-                loading = false
+                if (access.value == revision) loading = false
             }
         }
     }
 
     val snapshot = device
+    val reportTime = finderMapTime(listOfNotNull(snapshot), active)
     val title = snapshot?.name.orEmpty().ifBlank { conversation.title }.ifBlank { "Find device" }
     val timeline = remember(snapshot) { snapshot?.statusTimeline().orEmpty() }
     val dayStarts = remember(timeline) { chatDayStarts(timeline.asReversed(), { it }, FinderStatusObservation::recordedAt) }
@@ -172,7 +183,8 @@ internal fun FinderDeviceChat(
         TopAppBar(
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Avatar(title, provider.network, conversation.avatar, api, size = 34)
+                    Avatar(title, provider.network, snapshot?.avatar ?: conversation.avatar, api, size = 34,
+                        fallback = snapshot?.deviceAvatar())
                     ChannelProfileTitle(snapshot?.personId?.takeIf { it > 0 }, onOpenProfile) {
                         Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(listOfNotNull(provider.label, snapshot?.relationshipLabel()).joinToString(" · "),
@@ -228,6 +240,11 @@ internal fun FinderDeviceChat(
                 }
             }
             if (snapshot != null) {
+                if (snapshot.source == "provider") {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+                        FinderLocationStatus(snapshot, snapshot.hasLiveLocation(reportTime))
+                    }
+                }
                 val soundSupportedHere = provider == FinderProvider.Apple && snapshot.source == "provider"
                 val soundUnavailable = if (soundSupportedHere && !snapshot.canPlaySound) {
                     if (snapshot.relationship == "family_shared") "Use Apple Find My to play sound on shared devices."

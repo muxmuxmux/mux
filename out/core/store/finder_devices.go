@@ -34,6 +34,7 @@ type FinderObservation struct {
 	Source           string          `json:"source,omitempty"`
 	Relationship     string          `json:"relationship,omitempty"`
 	ModelName        string          `json:"model_name,omitempty"`
+	DeviceType       string          `json:"device_type,omitempty"`
 	Location         *FinderPosition `json:"location,omitempty"`
 	LocationDisabled bool            `json:"location_disabled,omitempty"`
 	History          []FinderStatus  `json:"history,omitempty"`
@@ -145,14 +146,15 @@ func (s *Store) saveFinderDevice(ctx context.Context, device FinderDevice, creat
 		if (old.Source == "provider") != provider {
 			return nil, ErrFinderDeviceMissing
 		}
+		device.History = old.History
+		if old.Status != device.Status || !provider && old.LastSeenAt != device.LastSeenAt {
+			device.History = append([]FinderStatus{old.FinderStatus}, device.History...)
+		}
 		if provider {
 			device.FinderObservation.keepFinderPosition(old)
+			device.History = finderStatusChanges(device.Status, device.History)
 		}
-		device.History = old.History
-		if old.Status != device.Status || old.LastSeenAt != device.LastSeenAt {
-			device.History = append([]FinderStatus{old.FinderStatus}, device.History...)
-			device.History = device.History[:min(len(device.History), 20)]
-		}
+		device.History = device.History[:min(len(device.History), 20)]
 	}
 	if err = tx.QueryRowContext(ctx, `INSERT INTO most_identity (network, native_id, display_name)
 		VALUES (?, ?, ?) ON CONFLICT (network, native_id) DO UPDATE SET display_name = excluded.display_name
@@ -207,6 +209,18 @@ func (s *Store) saveFinderDevice(ctx context.Context, device FinderDevice, creat
 	return &device, nil
 }
 
+// finderStatusChanges keeps the newest saved observation in each past run of the same status.
+func finderStatusChanges(current string, rows []FinderStatus) []FinderStatus {
+	changes := rows[:0]
+	for _, row := range rows {
+		if row.Status != current {
+			changes = append(changes, row)
+			current = row.Status
+		}
+	}
+	return changes
+}
+
 // Before the position carried its own times, LastSeenAt came from the position itself.
 func (o *FinderObservation) normalizeFinderPositionTimes() {
 	if p := o.Location; o.Source == "provider" && p != nil && p.ReceivedAt == 0 {
@@ -217,6 +231,9 @@ func (o *FinderObservation) normalizeFinderPositionTimes() {
 func (o *FinderObservation) keepFinderPosition(previous FinderObservation) {
 	if o.ModelName == "" {
 		o.ModelName = previous.ModelName
+	}
+	if o.DeviceType == "" {
+		o.DeviceType = previous.DeviceType
 	}
 	if o.LocationDisabled || previous.LocationDisabled && o.Location == nil {
 		o.LocationDisabled = true

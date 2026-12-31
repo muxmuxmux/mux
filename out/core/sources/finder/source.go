@@ -18,6 +18,7 @@ var (
 type Device struct {
 	ID, Name, Status string
 	ModelName        string
+	DeviceType       string
 	LastSeen         time.Time
 	Position         *Position
 	LocationDisabled bool

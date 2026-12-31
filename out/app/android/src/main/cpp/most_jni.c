@@ -121,6 +121,21 @@ Java_io_most_app_MostNative_nativeCall(JNIEnv *env, jclass cls, jbyteArray reque
 }
 
 JNIEXPORT jbyteArray JNICALL
+Java_io_most_app_MostNative_nativeManagedCutover(JNIEnv *env, jclass cls, jbyteArray seed) {
+    (void) cls;
+    char key[32];
+    if (seed == NULL || (*env)->GetArrayLength(env, seed) != (jsize) sizeof(key)) return NULL;
+    (*env)->GetByteArrayRegion(env, seed, 0, (jsize) sizeof(key), (jbyte *) key);
+    if ((*env)->ExceptionCheck(env)) return NULL;
+    char *res = most_managed_cutover(key, (int) sizeof(key));
+    memset(key, 0, sizeof(key));
+    if (res == NULL) return NULL;
+    jbyteArray out = to_bytes(env, res);
+    free(res);
+    return out;
+}
+
+JNIEXPORT jbyteArray JNICALL
 Java_io_most_app_MostNative_nativeNanoTranslationPrompt(JNIEnv *env, jclass cls, jbyteArray request) {
     (void) cls;
     char *req = copy_bytes(env, request);

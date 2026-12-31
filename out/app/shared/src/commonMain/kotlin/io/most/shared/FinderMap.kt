@@ -8,6 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.vector.ImageVector
 import kotlinx.coroutines.delay
 
 private const val FinderLiveWindowMs = 5 * 60_000L
@@ -64,9 +65,10 @@ internal fun FinderDeviceSummary.contactMapMarker(now: Long): GraphMapPerson? {
     if (conversationId <= 0) return null
     val contact = mapContact?.takeIf { it.id == personId && it.id > 0 } ?: return null
     val point = savedMapPoint() ?: return null
-    return GraphMapPerson(id = contact.id, name = contact.name.ifBlank { name }, avatar = contact.avatar,
+    return GraphMapPerson(id = contact.id, name = contact.name.ifBlank { name }, avatar = avatar,
         lat = point.lat, lon = point.lon, markerId = "observation/$conversationId",
-        observationId = conversationId, observationLive = hasLiveLocation(now), precision = "reported")
+        observationId = conversationId, observationLive = hasLiveLocation(now), precision = "reported",
+        avatarFallback = deviceAvatar())
 }
 
 internal fun finderContactMarkers(devices: List<FinderDeviceSummary>, now: Long): Map<String, GraphMapPerson> =
@@ -85,6 +87,14 @@ internal fun FinderDeviceSummary.observationDetail(accounts: List<Account>): Map
 @Composable
 internal fun FinderLocationStatus(device: FinderDeviceSummary, live: Boolean) {
     val style = MaterialTheme.typography.bodySmall
+    if (device.locationDisabled) {
+        Text("Location disabled by the Find service", style = style)
+        return
+    }
+    if (device.savedMapPoint() == null) {
+        Text("No saved location", style = style)
+        return
+    }
     if (live) Text("Live", color = LiveGreen, style = style)
     if (device.source == "manual") {
         Text("Saved manually", style = style)
@@ -93,5 +103,47 @@ internal fun FinderLocationStatus(device: FinderDeviceSummary, live: Boolean) {
         val reportedAt = device.locationReportTime()
         if (reportedAt > 0) FriendlyTime(reportedAt, style = style, prefix = if (live) "Reported " else "Last reported ")
         else Text("Report time unavailable", style = style)
+    }
+}
+
+/** Resolve device imagery from exact provider metadata. Older saved rows can still use their model name. */
+internal fun FinderDeviceSummary.deviceAvatar(): ImageVector {
+    val type = deviceType.trim().lowercase()
+    val model = modelName.trim().lowercase()
+    return when {
+        type.startsWith("airpods") || type == "headphones" || model.startsWith("airpods") -> FinderAvatarGlyphs.Earbuds
+        type in setOf("iphone", "phone", "mobile") || model.startsWith("iphone") -> FinderAvatarGlyphs.Phone
+        type in setOf("mac", "macbook", "laptop", "computer") || model.startsWith("macbook") -> FinderAvatarGlyphs.Computer
+        type in setOf("ipad", "tablet") || model.startsWith("ipad") -> FinderAvatarGlyphs.Tablet
+        else -> MapGlyph
+    }
+}
+
+private object FinderAvatarGlyphs {
+    val Phone = glyph("find_device_phone") {
+        stroked {
+            moveTo(8f, 3f); lineTo(16f, 3f); lineTo(16f, 21f); lineTo(8f, 21f); close()
+            moveTo(11f, 17.5f); lineTo(13f, 17.5f)
+        }
+    }
+    val Tablet = glyph("find_device_tablet") {
+        stroked {
+            moveTo(4f, 5f); lineTo(20f, 5f); lineTo(20f, 19f); lineTo(4f, 19f); close()
+            moveTo(17f, 11f); lineTo(17f, 13f)
+        }
+    }
+    val Computer = glyph("find_device_computer") {
+        stroked {
+            moveTo(5f, 5f); lineTo(19f, 5f); lineTo(19f, 16f); lineTo(5f, 16f); close()
+            moveTo(3f, 18.5f); lineTo(21f, 18.5f)
+        }
+    }
+    val Earbuds = glyph("find_device_earbuds") {
+        stroked {
+            moveTo(5f, 11f); lineTo(5f, 17f); lineTo(8f, 17f); lineTo(8f, 8f)
+            curveTo(8f, 4f, 2f, 4f, 2f, 8f); curveTo(2f, 10f, 3.5f, 11f, 5f, 11f)
+            moveTo(19f, 11f); lineTo(19f, 17f); lineTo(16f, 17f); lineTo(16f, 8f)
+            curveTo(16f, 4f, 22f, 4f, 22f, 8f); curveTo(22f, 10f, 20.5f, 11f, 19f, 11f)
+        }
     }
 }

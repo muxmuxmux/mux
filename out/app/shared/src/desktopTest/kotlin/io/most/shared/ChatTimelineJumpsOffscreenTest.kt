@@ -65,8 +65,13 @@ class ChatTimelineJumpsOffscreenTest {
 
             list.scrollToItem(2)
             panel.frame()
-            assertTrue(panel.shows(toUnread))
-            assertTrue(panel.shows(toLatest))
+            val up = assertNotNull(panel.bounds(toUnread))
+            val down = assertNotNull(panel.bounds(toLatest))
+            assertTrue(up.top in 28f..36f, "The up button clears the header and top inset: $up")
+            assertTrue(down.bottom in 220f..228f, "The down button keeps its bottom inset: $down")
+            assertTrue(abs(up.center.x - 350f) <= 1 && abs(down.center.x - 350f) <= 1,
+                "Both buttons are centered at opposite ends of the timeline")
+            assertTrue(up.bottom < down.top)
             panel.click(toUnread)
             assertDividerAtTop()
         }

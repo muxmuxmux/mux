@@ -1044,7 +1044,8 @@ It also offers the actions the hub, person view and merge screens need:
   optional `relationship` of `owned` or `family_shared` when Apple supplies it for that account.
   `in_my_profile` identifies a device with verified automatic membership in My profile.
   Set `with_map_contact` on a list or thread read to include the device’s canonical contact for
-  Map display when permitted by Graph. A provider device can include `model_name`. A provider
+  Map display when permitted by Graph. A provider device can include `model_name` and `device_type`
+for its own display. A provider
   `location` can include `current` when the provider identifies that point as current. Its
   `observed_at` is the provider’s position report time when known. `received_at` is when Mux
   received the point, which does not change when a check repeats or omits the position.

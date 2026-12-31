@@ -75,6 +75,7 @@ internal data class FinderDeviceSummary(
     val inMyProfile: Boolean = false,
     val mapContact: FinderMapContact? = null,
     val modelName: String = "",
+    val deviceType: String = "",
     val locationDisabled: Boolean = false,
 )
 
@@ -349,19 +350,17 @@ internal fun FinderAccountDevices(
             Text("Automatic grouping uses the matching verified Gmail or Outlook address in the same Mux profile.",
                 style = MaterialTheme.typography.bodySmall)
         }
+        val reportTime = finderMapTime(saved.orEmpty(), active)
         for (device in saved.orEmpty()) {
-            Row(Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Avatar(device.name, device.provider, device.avatar, api, size = 34, fallback = device.deviceAvatar())
                 Column(Modifier.weight(1f)) {
                     Text(device.name, style = MaterialTheme.typography.bodyLarge)
                     Text(listOfNotNull(finderReportedStatus(device.status), device.relationshipLabel()).joinToString(" · "),
                         style = MaterialTheme.typography.bodySmall)
                     FinderObservationTimes(device.recordedAt, device.lastSeenAt)
                     if (connected) {
-                        when {
-                            device.locationDisabled -> Text("Location disabled by the Find service", style = MaterialTheme.typography.bodySmall)
-                            device.savedMapPoint() != null -> FinderLocationStatus(device, live = false)
-                            else -> Text("No saved location", style = MaterialTheme.typography.bodySmall)
-                        }
+                        FinderLocationStatus(device, device.hasLiveLocation(reportTime))
                     }
                     if (device.conversationId > 0) TextButton(onClick = {
                         AppNavigation.request(NavRequest.Conversation(device.conversationId, device.name))

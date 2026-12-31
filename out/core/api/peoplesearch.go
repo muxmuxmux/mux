@@ -325,11 +325,21 @@ func (c *Core) searchQuery(p searchQueryParams) (res *SearchResponse, err error)
 			}
 		}
 		chatMatches = matchThreadTitles(threads, folded)
-		for _, hit := range chatMatches[:min(10, len(chatMatches))] {
-			res.Chats = append(res.Chats, hit.thread)
-		}
 		if progress != nil {
 			progress(previewHubChats(chatMatches))
+		}
+		if hub {
+			titleMatchCount := len(chatMatches)
+			chatMatches, err = c.matchGroupParticipants(ctx, threads, chatMatches, folded)
+			if err != nil {
+				return nil, err
+			}
+			if progress != nil {
+				progress(previewHubChats(chatMatches[titleMatchCount:]))
+			}
+		}
+		for _, hit := range chatMatches[:min(10, len(chatMatches))] {
+			res.Chats = append(res.Chats, hit.thread)
 		}
 	}
 	var persons []*people.PersonSummary

@@ -33,6 +33,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import java.io.FileDescriptor
+import java.io.PrintWriter
 
 /**
  * The foreground service that runs the Go core and holds every network socket (apps.md).
@@ -50,6 +52,17 @@ class MostService : Service() {
     private val multiSendFailureRefresh = Channel<Unit>(Channel.CONFLATED)
     private var connections = OngoingConnectionSnapshot()
     private var postedConnectionNotice: OngoingConnectionNotice? = null
+
+    private var managedCutover: AndroidManagedCutover.Endpoint? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        if (BuildConfig.DIRECT_EDITION) managedCutover = AndroidManagedCutover.Endpoint(applicationContext, scope)
+    }
+
+    override fun dump(fd: FileDescriptor, writer: PrintWriter, args: Array<out String>) {
+        managedCutover?.dump(args, writer)
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 

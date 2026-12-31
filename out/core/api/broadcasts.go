@@ -444,13 +444,19 @@ func (c *Core) leaveRouteAttention(broadcastID, recipientID int64, recheck bool)
 // broadcastLoop sends confirmed broadcasts' queues, throttled (outbound.md "Ban safety").
 func (c *Core) broadcastLoop() {
 	defer c.peopleWG.Done()
-	if n, err := c.broadcasts.Start(c.ctx); err != nil {
+	n, err := c.broadcasts.Start(c.ctx)
+	if err != nil {
 		c.log.Warn().Err(err).Msg("Failed to recover broadcast sends")
 	} else if n > 0 {
 		c.log.Warn().Int64("recipients", n).Msg("Broadcast sends were interrupted; marked failed, not resent")
 		c.publish(map[string]any{"type": "broadcasts.changed"})
 		c.blastChanged(0, false)
 	}
+	recovery := cutoverRecoveryClean
+	if err != nil || n > 0 {
+		recovery = cutoverRecoveryInterrupted
+	}
+	c.managedCutoverRecovery.Store(recovery)
 	seen, _ := c.broadcastQueueState()
 	woken := false
 	for {

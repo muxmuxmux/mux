@@ -103,9 +103,10 @@ object AppUpdatePolicy {
 
     /** Developer builds read the public feed only for the official, production-signed Direct app. */
     fun enabled(direct: Boolean, debuggable: Boolean, installed: InstalledApp? = null): Boolean =
-        direct && (!debuggable || installed?.let {
-            it.packageName == "io.most.app" && it.signingCertSha256?.let(::norm) == DIRECT_SIGNING_CERT_SHA256
-        } == true)
+        direct && (!debuggable || installed?.let(::officialDirectPackage) == true)
+
+    fun officialDirectPackage(installed: InstalledApp): Boolean = installed.packageName == "io.most.app" &&
+        installed.signingCertSha256?.let(::norm) == DIRECT_SIGNING_CERT_SHA256
 
     /** An automatic check runs when switched on and at most every [CHECK_INTERVAL_MS]. */
     fun autoCheckDue(nowMs: Long, lastCheckMs: Long?, autoCheck: Boolean): Boolean =
@@ -639,4 +640,14 @@ internal object AppUpdateJson {
 /** The running updater, set by the direct Android edition only; null elsewhere, which shows nothing. */
 object AppUpdates {
     val updater = MutableStateFlow<AppUpdater?>(null)
+    val managedEnrollment = MutableStateFlow<ManagedUpdateEnrollment?>(null)
+}
+
+/** Local owner consent on the public Direct Android build. No private account data enters this UI. */
+data class ManagedUpdateComputer(val enrolled: Boolean = false, val fingerprint: String? = null, val enrollmentId: String? = null)
+
+interface ManagedUpdateEnrollment {
+    val computer: StateFlow<ManagedUpdateComputer>
+    suspend fun enroll(publicKey: String): Boolean
+    suspend fun remove(): Boolean
 }

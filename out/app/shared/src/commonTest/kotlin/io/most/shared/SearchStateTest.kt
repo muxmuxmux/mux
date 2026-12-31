@@ -445,14 +445,21 @@ class SearchStateTest {
             identities = listOf(IdentityInfo(id = 13, network = "slack",
                 sources = listOf(IdentitySource(origin = "directory", relation = "member")))))
         fun row(person: PeopleRow, score: Double) = RankedResult(kind = "person", score = score, person = person)
+        val mergedGroup = RankedResult(kind = "chat", score = 80.0,
+            chat = Thread("group-1", kind = "group", groupId = 1, conversationKind = "group", conversationIds = listOf(10, 11)))
+        val emailThread = RankedResult(kind = "chat", score = 50.0,
+            chat = Thread("email-1", kind = "group", conversationKind = "email_thread"))
         val rows = blendSearchRows(
-            listOf(row(savedAccountContact, 70.0), row(workspaceMember, 60.0), msg(20, 40.0), row(card, 30.0)),
+            listOf(mergedGroup, row(savedAccountContact, 70.0), row(workspaceMember, 60.0), emailThread, msg(20, 40.0), row(card, 30.0)),
             listOf(hit(40, 45.0, "whatsapp"), hit(41, 40.0, "telegram"), hit(12, 44.0, "telegram")),
             null,
         )
         val sections = searchSections(rows)
+        assertEquals(listOf(SearchSection.Contacts, SearchSection.Groups, SearchSection.Local, SearchSection.Network), SearchSection.entries)
         assertEquals(listOf("person-2", "person-1"), sections[SearchSection.Contacts]?.map { it.key })
-        assertEquals(listOf("person-3", "msg-20"), sections[SearchSection.Local]?.map { it.key })
+        assertEquals(listOf("chat-group-1"), sections[SearchSection.Groups]?.map { it.key })
+        assertEquals(listOf("person-3", "chat-email-1", "msg-20"), sections[SearchSection.Local]?.map { it.key })
+        assertNull(searchSections(rows, separateGroups = false)[SearchSection.Groups])
         assertEquals(listOf("live-whatsapp:1-40", "live-telegram:1-41"), sections[SearchSection.Network]?.map { it.key })
         assertFalse(card.copy(isSelf = true).isSavedSearchContact)
     }
