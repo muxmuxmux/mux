@@ -45,7 +45,7 @@ class FinderMapReadOffscreenTest {
             val state = rememberFinderDevices(
                 api, "fixture-profile", enabled = true, conversationId = 7, withMapContact = true,
             )
-            val markers = finderContactMarkers(state.visibleOnMap(mineOnly = false), 0)
+            val markers = finderMapLocations(state.visibleOnMap(mineOnly = false), 0).markers
             state.focusNotice(mineOnly = false)?.let { Text(it) }
             val marker = markers.values.singleOrNull()
             SideEffect { shownMarker = marker }
@@ -87,9 +87,11 @@ class FinderMapReadOffscreenTest {
         val first = FinderDeviceSummary(accountId = "fixture-one", provider = "applefindmy", deviceId = "one", name = "Tablet",
             conversationId = 7, personId = 3, mapContact = FinderMapContact(3, "Alice"),
             location = FinderLocation(45.4, -75.7))
-        val second = first.copy(accountId = "fixture-two", deviceId = "two", conversationId = 8)
+        val second = first.copy(accountId = "fixture-two", deviceId = "two", conversationId = 8,
+            location = FinderLocation(45.5, -75.7))
         val observations = listOf(first, second)
-        val marker = finderContactMarkers(observations, 0).values.single { it.observationId == second.conversationId }
+        val locations = finderMapLocations(observations, 0)
+        val marker = locations.markers.values.single { it.observationId == second.conversationId }
         val selection = MapCardSelection.Observation(marker.observationId)
         var openedPerson: Long? = null
         var openedDevice: Long? = null
@@ -102,7 +104,7 @@ class FinderMapReadOffscreenTest {
                 focus = null, fallback = null, selection = selection, bodyHeight = 168.dp, evidenceRevision = 0,
                 onProfile = { openedPerson = marker.id }, onPhotos = {}, onSelectPlace = {}, onClose = {}, onExternal = {},
                 observations = observations,
-                selectedObservation = observations.single { it.conversationId == selection.id },
+                selectedFinderCluster = locations.clusterFor(selection.id),
                 onOpenObservation = { openedDevice = it.conversationId })
         }) {
             press("Alice")
@@ -111,4 +113,38 @@ class FinderMapReadOffscreenTest {
             assertEquals(8L, openedDevice)
         }
     }
+
+    @Test
+    fun colocatedCardOpensEitherExactDeviceAndUsesPrimaryDirections() = runTest {
+        val phone = FinderDeviceSummary(accountId = "fixture-phone", provider = "applefindmy", deviceId = "one", name = "iPhone",
+            conversationId = 7, personId = 3, mapContact = FinderMapContact(3, "Alice"), deviceType = "iPhone16,2",
+            source = "provider", lastSeenAt = 1_000_000, location = FinderLocation(45.4, -75.7, current = true))
+        val laptop = phone.copy(accountId = "fixture-laptop", deviceId = "two", conversationId = 8, name = "Laptop",
+            deviceType = "MacBookPro", location = FinderLocation(45.4001, -75.7))
+        val devices = listOf(laptop, phone)
+        val locations = finderMapLocations(devices, 1_000_010)
+        val cluster = locations.clusters.single()
+        val selection = MapCardSelection.Observation(cluster.marker.observationId, colocated = true)
+        val opened = mutableListOf<Long>()
+        var directions: MapsTarget? = null
+        val api = Api(object : CoreClient {
+            override val events = MutableSharedFlow<JsonObject>()
+            override suspend fun call(method: String, params: JsonObject): JsonElement = error("Unexpected call: $method")
+        })
+        buttonScene({
+            PersonMapCard(api, MapPersonCard(cluster.marker.id, cluster.marker.name, "", "", MapsTarget()),
+                focus = null, fallback = null, selection = selection, bodyHeight = 330.dp, evidenceRevision = 0,
+                onProfile = null, onPhotos = {}, onSelectPlace = {}, onClose = {}, onExternal = { directions = it },
+                observations = devices, selectedFinderCluster = locations.selectionFor(cluster.marker.id, selection, 1_000_010),
+                reportTime = 1_000_010, onOpenObservation = { opened += it.conversationId })
+        }) {
+            assertTrue(shows("2 devices at this location"))
+            press("Open iPhone")
+            press("Open Laptop")
+            press("Open in Maps")
+            assertEquals(listOf(7L, 8L), opened)
+            assertEquals(45.4, directions?.lat)
+        }
+    }
+
 }

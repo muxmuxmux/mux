@@ -414,19 +414,22 @@ internal fun ProfileMapPreview(api: Api, focus: PersonMapFocus, devices: List<Fi
     val active = LocalScreenActive.current
     val reportTime = finderMapTime(devices, active)
     val selfMarker = self?.marker?.takeIf { active && !IncognitoState.on && it.id == focus.personId }
-    val markers = remember(devices, reportTime, live, selfMarker) {
-        val people = finderContactMarkers(devices, reportTime) + liveContactMarkers(live)
+    val finderLocations = remember(devices, reportTime) { finderMapLocations(devices, reportTime) }
+    val markers = remember(finderLocations, live, selfMarker) {
+        val people = finderLocations.markers + liveContactMarkers(live)
         if (selfMarker == null) people else people + (selfMarker.stableKey to selfMarker)
     }
     val presence = LocalPersonPresence.current?.people.orEmpty().takeIf { active && !IncognitoState.on }.orEmpty()
     val stories = LocalContactStoryRings.current?.people.orEmpty().takeIf { active && !IncognitoState.on }.orEmpty()
-    val observations = remember(devices, live, selfMarker) {
-        devices.mapNotNull(FinderDeviceSummary::savedMapPoint) + live.map { MapPoint(it.lat, it.lng) } +
-            listOfNotNull(selfMarker?.let { MapPoint(it.lat, it.lon) })
+    val observations = remember(focus.personId, finderLocations, live, selfMarker) {
+        val primary = finderLocations.strongestFor(focus.personId)?.savedMapPoint()
+        (listOfNotNull(primary) + finderLocations.markers.values.map { MapPoint(it.lat, it.lon) } +
+            live.map { MapPoint(it.lat, it.lng) } + listOfNotNull(selfMarker?.let { MapPoint(it.lat, it.lon) })).distinct()
     }
     val labelTime = MinuteClock.now
-    val observationLabels = remember(devices, live, self, selfMarker, labelTime) {
-        mapObservationLabels(devices, live, self.takeIf { selfMarker != null }, labelTime)
+    val observationLabels = remember(finderLocations, live, self, selfMarker, labelTime) {
+        mapObservationLabels(emptyList(), live, self.takeIf { selfMarker != null }, labelTime) +
+            finderLocations.observationLabels(labelTime)
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         BoxWithConstraints(Modifier.fillMaxWidth().height(205.dp).clip(RoundedCornerShape(12.dp))) {
@@ -462,8 +465,8 @@ internal fun ProfileMapPreview(api: Api, focus: PersonMapFocus, devices: List<Fi
             }
         }
         val activePlace = focus.places.firstOrNull { it.id == activePlaceId }
-        val selectedDevice = devices.firstOrNull { it.conversationId == selectedObservation }
-        val detail = activePhoto?.mapLocationDetail() ?: activePlace?.detail() ?: selectedDevice?.observationDetail(accounts)
+        val selectedFinderCluster = selectedObservation?.let(finderLocations::clusterFor)
+        val detail = activePhoto?.mapLocationDetail() ?: activePlace?.detail() ?: selectedFinderCluster?.primary?.observationDetail(accounts)
         if (detail != null) MapLocationRow(detail) { note = opens.show(detail.target) }
         for (place in focus.places.filter { it.addressSources.isNotEmpty() }) {
             Text(place.address.ifBlank { place.label }, style = MaterialTheme.typography.bodyMedium)
@@ -473,16 +476,12 @@ internal fun ProfileMapPreview(api: Api, focus: PersonMapFocus, devices: List<Fi
             Text(PersonPresence.SelfLive.label, style = MaterialTheme.typography.bodyMedium)
             FriendlyTime(self.observedAt, style = MaterialTheme.typography.bodySmall, prefix = "Location checked ")
         }
-        for (device in devices) key(device.conversationId) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(device.name, style = MaterialTheme.typography.bodyMedium)
-                    Text(networkWithAccount(accounts, device.provider, device.accountId), style = MaterialTheme.typography.bodySmall)
-                    FinderLocationStatus(device, device.hasLiveLocation(reportTime))
-                }
-                TextButton(onClick = { onOpenDeviceMap(device.conversationId) }) { Text("Show on map") }
-            }
+        val selectedDevices = selectedFinderCluster?.devices.orEmpty()
+        val displayedDevices = (selectedDevices + devices).distinctBy { it.conversationId }
+        if (selectedDevices.size > 1) Text("${selectedDevices.size} devices at this location",
+            style = MaterialTheme.typography.bodySmall)
+        for (device in displayedDevices) key(device.conversationId) {
+            FinderMapDeviceRow(api, device, accounts, reportTime, "Show on map") { onOpenDeviceMap(device.conversationId) }
         }
         note?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         TextButton(onClick = onOpenMap, modifier = Modifier.align(Alignment.End)) { Text("Open Map") }
@@ -492,7 +491,7 @@ internal fun ProfileMapPreview(api: Api, focus: PersonMapFocus, devices: List<Fi
 internal sealed interface MapCardSelection {
     data class Place(val id: String, val requireAddressSource: Boolean = false) : MapCardSelection
     data class Location(val detail: MapLocationDetail) : MapCardSelection
-    data class Observation(val id: Long) : MapCardSelection
+    data class Observation(val id: Long, val colocated: Boolean = false) : MapCardSelection
     data class Photos(val keys: Set<String>, val photos: List<GPhotosPersonPhoto>? = null) : MapCardSelection
 }
 
@@ -502,7 +501,7 @@ internal fun PersonMapCard(
     bodyHeight: Dp, evidenceRevision: Int,
     onProfile: (() -> Unit)?, onPhotos: () -> Unit, onSelectPlace: (PersonMapPlace) -> Unit,
     onClose: () -> Unit, onExternal: (MapsTarget) -> Unit, onFit: (() -> Unit)? = null, modifier: Modifier = Modifier,
-    observations: List<FinderDeviceSummary> = emptyList(), reportTime: Long = 0, selectedObservation: FinderDeviceSummary? = null,
+    observations: List<FinderDeviceSummary> = emptyList(), reportTime: Long = 0, selectedFinderCluster: FinderMapCluster? = null,
     onSelectObservation: (FinderDeviceSummary) -> Unit = {}, onOpenObservation: (FinderDeviceSummary) -> Unit = {},
 ) {
     val accounts = LocalAccounts.current
@@ -555,13 +554,22 @@ internal fun PersonMapCard(
                         LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
                     } else Unit
                     is MapCardSelection.Location -> MapLocationRow(selection.detail) { onExternal(selection.detail.target) }
-                    is MapCardSelection.Observation -> selectedObservation?.let { observation ->
-                        observation.observationDetail(accounts)?.let { detail ->
+                    is MapCardSelection.Observation -> selectedFinderCluster?.let { cluster ->
+                        cluster.primary.observationDetail(accounts)?.let { detail ->
                             Column(Modifier.verticalScroll(rememberScrollState())) {
                                 MapLocationRow(detail, expanded = true) { onExternal(detail.target) }
-                                Column(Modifier.padding(start = 28.dp)) {
-                                    FinderLocationStatus(observation, observation.hasLiveLocation(reportTime))
-                                    TextButton(onClick = { onOpenObservation(observation) }) { Text("Open device chat") }
+                                if (cluster.devices.size == 1) {
+                                    Column(Modifier.padding(start = 28.dp)) {
+                                        FinderLocationStatus(cluster.primary, cluster.primary.hasLiveLocation(reportTime))
+                                        TextButton(onClick = { onOpenObservation(cluster.primary) }) { Text("Open device chat") }
+                                    }
+                                } else {
+                                    Text("${cluster.devices.size} devices at this location", style = MaterialTheme.typography.bodySmall)
+                                    for (device in cluster.devices) key(device.conversationId) {
+                                        FinderMapDeviceRow(api, device, accounts, reportTime, "Open ${device.name}") {
+                                            onOpenObservation(device)
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -623,6 +631,23 @@ internal fun PersonMapCard(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun FinderMapDeviceRow(api: Api, device: FinderDeviceSummary, accounts: List<Account>, reportTime: Long,
+    action: String, onAction: () -> Unit,
+) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Avatar(device.name, device.provider, device.avatar, api, size = 32, fallback = device.deviceAvatar())
+        Spacer(Modifier.width(8.dp))
+        Column(Modifier.weight(1f)) {
+            Text(device.name, style = MaterialTheme.typography.bodyMedium)
+            Text(listOfNotNull(device.mapTypeLabel(), networkWithAccount(accounts, device.provider, device.accountId))
+                .joinToString(" · "), style = MaterialTheme.typography.bodySmall)
+            FinderLocationStatus(device, device.hasLiveLocation(reportTime))
+        }
+        TextButton(onClick = onAction) { Text(action) }
     }
 }
 

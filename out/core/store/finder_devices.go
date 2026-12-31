@@ -151,7 +151,7 @@ func (s *Store) saveFinderDevice(ctx context.Context, device FinderDevice, creat
 			device.History = append([]FinderStatus{old.FinderStatus}, device.History...)
 		}
 		if provider {
-			device.FinderObservation.keepFinderPosition(old)
+			device.keepFinderPosition(old)
 			device.History = finderStatusChanges(device.Status, device.History)
 		}
 		device.History = device.History[:min(len(device.History), 20)]
@@ -228,7 +228,7 @@ func (o *FinderObservation) normalizeFinderPositionTimes() {
 	}
 }
 
-func (o *FinderObservation) keepFinderPosition(previous FinderObservation) {
+func (o *FinderDevice) keepFinderPosition(previous FinderObservation) {
 	if o.ModelName == "" {
 		o.ModelName = previous.ModelName
 	}
@@ -247,14 +247,15 @@ func (o *FinderObservation) keepFinderPosition(previous FinderObservation) {
 	}
 	if point == nil || point.ObservedAt < old.ObservedAt {
 		kept := *old
-		if o.Status == "offline" {
-			kept.Current = false
-		}
 		o.Location = &kept
 		return
 	}
 	if point.ObservedAt == old.ObservedAt && point.Lat == old.Lat && point.Lng == old.Lng {
 		point.ReceivedAt = old.ReceivedAt
+		if o.Provider == AppleFindMyNetwork {
+			// A sparse reread can omit Apple's earlier old or unfinished flag.
+			point.Current = point.Current && old.Current
+		}
 	}
 }
 

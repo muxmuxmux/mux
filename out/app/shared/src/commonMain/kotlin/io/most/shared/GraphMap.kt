@@ -137,6 +137,7 @@ data class GraphMapPerson(val id: Long = 0, val name: String = "", val avatar: S
     val markerId: String = "", val placeId: String = "",
     @kotlinx.serialization.Transient val observationId: Long = 0,
     @kotlinx.serialization.Transient val observationLive: Boolean = false,
+    @kotlinx.serialization.Transient val observationCount: Int = 0,
     @kotlinx.serialization.Transient val liveShare: Boolean = false,
     @kotlinx.serialization.Transient val selfFix: Boolean = false,
     @kotlinx.serialization.Transient val avatarFallback: ImageVector? = null,
@@ -149,6 +150,7 @@ data class GraphMapPerson(val id: Long = 0, val name: String = "", val avatar: S
 internal fun GraphMapPerson.mapPresenceLabel(online: Boolean = false, presence: PersonPresence? = null): String? = when {
     selfFix -> PersonPresence.SelfLive.label
     hasLiveLocation -> PersonPresence.Live.label
+    observationId > 0 -> null
     presence != null -> presence.label
     online -> PersonPresence.Online.label
     else -> null
@@ -1069,11 +1071,13 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
     val reportTime = sharedPresence?.finderTime ?: finderMapTime(finder.devices, active)
     val finderPoints = remember(finder, mineOnly) { finder.visibleOnMap(mineOnly) }
     val observations = remember(finderPoints) { finderPoints.associateBy { it.conversationId } }
-    val contactMarkers = remember(finderPoints, reportTime) { finderContactMarkers(finderPoints, reportTime) }
-    val selectedObservation = (selection as? MapCardSelection.Observation)?.let { observations[it.id] }
-        ?.takeIf { it.personId == selectedPerson }
-    LaunchedEffect(selectedObservation, selection) {
-        if (selection is MapCardSelection.Observation && selectedObservation == null) clearPerson()
+    val finderLocations = remember(finderPoints, reportTime) { finderMapLocations(finderPoints, reportTime) }
+    val contactMarkers = finderLocations.markers
+    val selectedFinderCluster = (selection as? MapCardSelection.Observation)?.let {
+        finderLocations.selectionFor(selectedPerson, it, reportTime)
+    }
+    LaunchedEffect(selectedFinderCluster, selection) {
+        if (selection is MapCardSelection.Observation && selectedFinderCluster == null) clearPerson()
     }
     LaunchedEffect(matches, mapSize, searchHeight, data?.people, contactMarkers) {
         if (matches.isEmpty() || searchQuery == fitQuery || searchHeight <= 0) return@LaunchedEffect
@@ -1282,8 +1286,8 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
     val selfLocation = self.location.takeIf { allowSelfLocation }
     val selfMarker = selfLocation?.marker
     val labelTime = MinuteClock.now
-    val observationLabels = remember(finderPoints, live, selfLocation, labelTime) {
-        mapObservationLabels(finderPoints, live, selfLocation, labelTime)
+    val observationLabels = remember(finderLocations, live, selfLocation, labelTime) {
+        mapObservationLabels(emptyList(), live, selfLocation, labelTime) + finderLocations.observationLabels(labelTime)
     }
     val selfLocationChecked = ObserveRecentSelfLocation(api, self, photoProfile, allowSelfLocation, readRecentFix = readRecentFix)
     val profileObservationPoints = remember(selectedPerson, finderPoints, live, selfMarker) {
@@ -1394,8 +1398,11 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
                                     else if (p.stableKey in loaded?.people.orEmpty()) homeMarkerCard(p, exactShown)
                                     else MapPersonCard(p.id, p.name, observation?.mapContact?.avatar ?: p.avatar, "", MapsTarget()),
                                     ownObservation = p.selfFix || observation?.inMyProfile == true)
-                                if (observation != null && pickFor == 0L) selectDetail(MapCardSelection.Observation(observation.conversationId))
-                                else if (p.placeId.isNotEmpty()) selectDetail(MapCardSelection.Place(p.placeId, requireAddressSource = true))
+                                if (observation != null && pickFor == 0L) {
+                                    selectDetail(MapCardSelection.Observation(observation.conversationId, colocated = p.observationCount > 1))
+                                } else if (p.placeId.isNotEmpty()) {
+                                    selectDetail(MapCardSelection.Place(p.placeId, requireAddressSource = true))
+                                }
                             },
                             photos = if (!startPhotos || shareState.framing) emptyList()
                                 else if (loadedPerson == effectivePhotoPerson) mapPhotos else previewPhotos,
@@ -1526,10 +1533,13 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
                     val observationContact = if (selectedPerson > 0) d.people.values.firstOrNull {
                         it.id == selectedPerson && it.protectedPosition
                     } else null
-                    val fallback = personCard?.takeIf { it.personId == selectedPerson }?.let { current ->
-                        if (current.live) live.firstOrNull { it.personId == current.personId }?.let { livePersonCard(it, nowMillis()) }
-                        else known?.let { homeMarkerCard(it, exactShown) } ?: current.copy(target = MapsTarget())
-                    } ?: known?.let { homeMarkerCard(it, exactShown) }
+                    val current = personCard?.takeIf { it.personId == selectedPerson }
+                    val chosenLiveShare = current?.takeIf { it.live }?.let { liveByPerson[it.personId] }
+                    val primaryFinder = finderLocations.strongestFor(selectedPerson)?.takeIf { it.hasLiveLocation(reportTime) }
+                    val fallback = chosenLiveShare?.let { livePersonCard(it, nowMillis()) }
+                        ?: primaryFinder?.finderPersonCard(accounts, reportTime)
+                        ?: known?.let { homeMarkerCard(it, exactShown) }
+                        ?: current?.takeUnless { it.live }?.copy(target = MapsTarget())
                         ?: observationContact?.let { MapPersonCard(it.id, it.name, it.avatar, "", MapsTarget()) }
                     val profile = focused?.takeIf { it.name.isNotBlank() }?.let {
                         MapPersonCard(it.personId, it.name, it.avatar, "", MapsTarget())
@@ -1547,12 +1557,11 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
                         val visiblePerson = profile?.takeIf { personAllowed }
                             ?: hovered
                                 ?.let { marker ->
-                                    observations[marker.observationId]?.observationDetail(accounts)?.let {
-                                        MapPersonCard(marker.id, marker.name, marker.avatar, it.description, it.target)
-                                    } ?: homeMarkerCard(marker, exactShown && hoveredExact)
+                                    observations[marker.observationId]?.finderPersonCard(accounts, reportTime)
+                                        ?: homeMarkerCard(marker, exactShown && hoveredExact)
                                 }
                         val selectedLocation = (selection as? MapCardSelection.Location)?.detail
-                            ?: selectedObservation?.observationDetail(accounts)
+                            ?: selectedFinderCluster?.primary?.observationDetail(accounts)
                             ?: selectedPlace?.detail()
                             ?: photoSelection?.photos?.singleOrNull()?.mapLocationDetail()
                         val location = selectedLocation?.target ?: fallback?.target?.takeIf { personAllowed && it.mapPoint() != null }
@@ -1599,7 +1608,7 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
                                         onSelectPlace = { selectDetail(MapCardSelection.Place(it.id, it.addressSources.isNotEmpty())) },
                                         observations = finderPoints.filter { it.personId == selectedPerson },
                                         reportTime = reportTime,
-                                        selectedObservation = selectedObservation,
+                                        selectedFinderCluster = selectedFinderCluster,
                                         onSelectObservation = { selectDetail(MapCardSelection.Observation(it.conversationId)) },
                                         onOpenObservation = { onOpenDevice(it.conversationId, it.name) },
                                         onFit = if (focused?.points?.isNotEmpty() == true || fitFallback?.mapPoint() != null ||

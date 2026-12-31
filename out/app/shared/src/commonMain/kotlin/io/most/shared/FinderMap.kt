@@ -11,7 +11,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.vector.ImageVector
 import kotlinx.coroutines.delay
 
-private const val FinderLiveWindowMs = 5 * 60_000L
+private const val FinderLiveWindowMs = 15 * 60_000L
 
 internal fun FinderDeviceSummary.savedMapPoint(): MapPoint? =
     location?.takeIf { !locationDisabled && it.lat in -90.0..90.0 && it.lng in -180.0..180.0 }?.let { MapPoint(it.lat, it.lng) }
@@ -71,16 +71,13 @@ internal fun FinderDeviceSummary.contactMapMarker(now: Long): GraphMapPerson? {
         avatarFallback = deviceAvatar())
 }
 
-internal fun finderContactMarkers(devices: List<FinderDeviceSummary>, now: Long): Map<String, GraphMapPerson> =
-    devices.asSequence().mapNotNull { it.contactMapMarker(now) }.associateBy { it.stableKey }
-
 internal fun FinderDeviceSummary.modelLabel(): String? =
     modelName.takeIf { it.isNotBlank() && !it.equals(name, ignoreCase = true) }
 
 internal fun FinderDeviceSummary.observationDetail(accounts: List<Account>): MapLocationDetail? {
     val point = savedMapPoint() ?: return null
     val account = networkWithAccount(accounts, provider, accountId)
-    return MapLocationDetail(name, listOfNotNull(modelLabel(), account).joinToString(" · "),
+    return MapLocationDetail(name, listOfNotNull(mapTypeLabel(), account).joinToString(" · "),
         MapsTarget(lat = point.lat, lng = point.lon, label = name))
 }
 
@@ -106,17 +103,50 @@ internal fun FinderLocationStatus(device: FinderDeviceSummary, live: Boolean) {
     }
 }
 
-/** Resolve device imagery from exact provider metadata. Older saved rows can still use their model name. */
-internal fun FinderDeviceSummary.deviceAvatar(): ImageVector {
-    val type = deviceType.trim().lowercase()
-    val model = modelName.trim().lowercase()
-    return when {
-        type.startsWith("airpods") || type == "headphones" || model.startsWith("airpods") -> FinderAvatarGlyphs.Earbuds
-        type in setOf("iphone", "phone", "mobile") || model.startsWith("iphone") -> FinderAvatarGlyphs.Phone
-        type in setOf("mac", "macbook", "laptop", "computer") || model.startsWith("macbook") -> FinderAvatarGlyphs.Computer
-        type in setOf("ipad", "tablet") || model.startsWith("ipad") -> FinderAvatarGlyphs.Tablet
-        else -> MapGlyph
+internal enum class FinderMapDeviceKind(val label: String? = null) {
+    IPhone("iPhone"), Phone("Phone"), Tablet("Tablet"), Laptop("Computer"), Desktop("Desktop"),
+    Watch("Watch"), Earbuds("Earbuds"), Tag("Tracker"), Unknown,
+}
+
+private fun appleDeviceKind(value: String): FinderMapDeviceKind? = when {
+    value.startsWith("iphone") -> FinderMapDeviceKind.IPhone
+    value.startsWith("ipad") -> FinderMapDeviceKind.Tablet
+    value.startsWith("macbook") -> FinderMapDeviceKind.Laptop
+    value.startsWith("imac") || value.startsWith("macmini") || value.startsWith("macstudio") ||
+        value.startsWith("macpro") || value.startsWith("macdesktop") -> FinderMapDeviceKind.Desktop
+    value.startsWith("airpods") -> FinderMapDeviceKind.Earbuds
+    value.startsWith("applewatch") || value.startsWith("watch") -> FinderMapDeviceKind.Watch
+    value.startsWith("airtag") -> FinderMapDeviceKind.Tag
+    else -> null
+}
+
+internal fun FinderDeviceSummary.mapDeviceKind(): FinderMapDeviceKind {
+    val type = deviceType.trim().lowercase().filter(Char::isLetterOrDigit)
+    val model = modelName.trim().lowercase().filter(Char::isLetterOrDigit)
+    return appleDeviceKind(type) ?: appleDeviceKind(model) ?: when (type) {
+        "phone", "mobile", "smartphone" -> FinderMapDeviceKind.Phone
+        "tablet" -> FinderMapDeviceKind.Tablet
+        "mac", "laptop", "computer", "notebook" -> FinderMapDeviceKind.Laptop
+        "desktop" -> FinderMapDeviceKind.Desktop
+        "headphones", "earbuds" -> FinderMapDeviceKind.Earbuds
+        "tracker", "tag" -> FinderMapDeviceKind.Tag
+        else -> FinderMapDeviceKind.Unknown
     }
+}
+
+internal fun FinderDeviceSummary.mapTypeLabel(): String? = modelLabel()
+    ?: mapDeviceKind().label?.takeUnless { it.equals(name, ignoreCase = true) }
+
+/** Use recognizable imagery from device metadata, including legacy rows with only a model name. */
+internal fun FinderDeviceSummary.deviceAvatar(): ImageVector = when (mapDeviceKind()) {
+    FinderMapDeviceKind.IPhone, FinderMapDeviceKind.Phone -> FinderAvatarGlyphs.Phone
+    FinderMapDeviceKind.Tablet -> FinderAvatarGlyphs.Tablet
+    FinderMapDeviceKind.Laptop -> FinderAvatarGlyphs.Computer
+    FinderMapDeviceKind.Desktop -> FinderAvatarGlyphs.Desktop
+    FinderMapDeviceKind.Watch -> FinderAvatarGlyphs.Watch
+    FinderMapDeviceKind.Earbuds -> FinderAvatarGlyphs.Earbuds
+    FinderMapDeviceKind.Tag -> FinderAvatarGlyphs.Tag
+    FinderMapDeviceKind.Unknown -> MapGlyph
 }
 
 private object FinderAvatarGlyphs {
@@ -136,6 +166,29 @@ private object FinderAvatarGlyphs {
         stroked {
             moveTo(5f, 5f); lineTo(19f, 5f); lineTo(19f, 16f); lineTo(5f, 16f); close()
             moveTo(3f, 18.5f); lineTo(21f, 18.5f)
+        }
+    }
+    val Desktop = glyph("find_device_desktop") {
+        stroked {
+            moveTo(3f, 4f); lineTo(21f, 4f); lineTo(21f, 16f); lineTo(3f, 16f); close()
+            moveTo(12f, 16f); lineTo(12f, 20f)
+            moveTo(8f, 20f); lineTo(16f, 20f)
+        }
+    }
+    val Watch = glyph("find_device_watch") {
+        stroked {
+            moveTo(9f, 3f); lineTo(8f, 7f); lineTo(16f, 7f); lineTo(15f, 3f)
+            moveTo(8f, 17f); lineTo(9f, 21f); lineTo(15f, 21f); lineTo(16f, 17f)
+            moveTo(6f, 7f); lineTo(18f, 7f); lineTo(18f, 17f); lineTo(6f, 17f); close()
+            moveTo(12f, 9.5f); lineTo(12f, 12.5f); lineTo(14f, 12.5f)
+        }
+    }
+    val Tag = glyph("find_device_tag") {
+        stroked {
+            moveTo(20f, 12f); curveTo(20f, 16.4f, 16.4f, 20f, 12f, 20f)
+            curveTo(7.6f, 20f, 4f, 16.4f, 4f, 12f)
+            curveTo(4f, 7.6f, 7.6f, 4f, 12f, 4f)
+            curveTo(16.4f, 4f, 20f, 7.6f, 20f, 12f); close()
         }
     }
     val Earbuds = glyph("find_device_earbuds") {
