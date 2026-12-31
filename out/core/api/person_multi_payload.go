@@ -19,6 +19,7 @@ import (
 	"github.com/google/uuid"
 	"maunium.net/go/mautrix/id"
 
+	"most/core/devicesync"
 	"most/core/localmx"
 	"most/core/outbound"
 	"most/core/people"
@@ -60,6 +61,9 @@ func personMultiChatMedia(media *MediaFeatures) *MediaFeatures {
 }
 
 func personMultiRouteMedia(conv *store.Conversation, media *MediaFeatures) *MediaFeatures {
+	if bitchatConversation(conv) || conv.Network == steamNetwork {
+		return nil
+	}
 	out := personMultiChatMedia(media)
 	if out != nil && (kdeconnectConversation(conv) || localsendConversation(conv)) {
 		for _, kind := range out.Kinds {
@@ -78,6 +82,10 @@ func (c *Core) personMultiAccountMedia(network, accountID string) *MediaFeatures
 }
 
 func personMultiAddressAllowed(a DirectAddressRoute) bool {
+	transport := personMultiTextRoutes[a.Network].transport
+	if transport != personMultiBridge && transport != personMultiAddress {
+		return false
+	}
 	return blastAddressAllowed(a) || a.Network == "googlechat" && a.Kind == directEmail &&
 		a.Address != "" && composeAddress(a.Address) == a.Address ||
 		a.Kind == directIdentity && a.Address != "" && isChatNetwork(a.Network) && !isEmailNetwork(a.Network)
@@ -119,6 +127,13 @@ func (c *Core) personMultiPayloadRoutes(p personMultiSendParams) (map[string]*st
 		}
 		if lane == nil {
 			continue
+		}
+		if conv.Network == steamNetwork {
+			if err := c.readyPersonMultiSteam(c.ctx, conv); errors.Is(err, outbound.ErrOffline) {
+				continue
+			} else if err != nil {
+				return nil, nil, err
+			}
 		}
 		lane.ProfileID = p.ProfileID
 		route.RouteID = store.PersonMultiSendRouteID(lane)
@@ -239,8 +254,14 @@ func (c *Core) sendPersonMultiPayload(p personMultiSendParams) (*store.PersonMul
 		if lane == nil || seen[network] {
 			return nil, errors.New("choose one exact destination per network")
 		}
-		if !route.Email && strings.HasPrefix(p.Text, "!"+lane.Network) {
-			return nil, errors.New("a multi-send cannot send a bridge command")
+		if err := validatePersonMultiText(lane.Network, p.Text); err != nil {
+			return nil, err
+		}
+		if lane.Network == steamNetwork && strings.TrimSpace(p.Text) == "" {
+			return nil, errors.New("Steam requires text in Select multiple")
+		}
+		if lane.Network == muxChatNetwork && len(p.Text) > devicesync.MaxChatBody {
+			return nil, errors.New("the shared text exceeds the Mux message size limit")
 		}
 		if payload.Attachment != nil {
 			media, _ := route.Media.(*MediaFeatures)
@@ -433,6 +454,15 @@ func (s *broadcastSender) sendPersonMultiContent(ctx context.Context, conv *stor
 	payload, err := c.Store.PersonMultiSendPayload(ctx, lane.BroadcastID, true)
 	if err != nil {
 		return err
+	}
+	if lane.Network == steamNetwork {
+		return c.sendPersonMultiSteam(ctx, conv, lane, payload)
+	}
+	if muxChatConversation(conv) {
+		return c.sendPersonMultiMux(ctx, conv, lane, payload)
+	}
+	if bitchatConversation(conv) {
+		return c.sendPersonMultiBitchat(ctx, conv, lane, payload)
 	}
 	if kdeconnectConversation(conv) || localsendConversation(conv) {
 		return c.sendPersonMultiDevice(ctx, conv, lane, payload)

@@ -91,6 +91,7 @@ the step is forgotten.
 |---|---|---|
 | Docs: the network's own section or doc, linked from [README.md](README.md) and listed here | `chat-networks.md` or `<network>.md` | review |
 | Core registration, login flows, recommended flow | `out/core/networks/<network>.go` (`register`) | `api_test.go` `networks.list` |
+| Person multi-send: declare the supported direct or configured-address transport, or explain the boundary. For a supported route, verify exact scope, attempt persistence and delivery with synthetic recipients. | `api/person_multi_routes.go` | `TestEveryNetworkDeclaresPersonMultiText` |
 | Core capabilities: broadcasts, requests, wake, directory, live location, start by email | `networks/capabilities.go` `declared` | `TestEveryNetworkDeclaresEveryCapability` |
 | Chat customizations: what the network's chats carry and what mux shows | `networks/capabilities.go` `ChatCustomization`; `NetworkSpecs.kt` `chatCustomization`; [chat customizations](chat-networks.md#chat-customizations) | `TestEveryNetworkDeclaresEveryCapability`, `TestAppChatCustomizationFollowsTheCore` |
 | Declare presence: what is received passively, what requires broadcasting our own, and the Incognito behavior. Any send of presence, typing or receipts goes through `presence.MayBroadcast` | `networks/capabilities.go` `PresenceReceive`, `PresenceBroadcast`; `NetworkSpecs.kt` `presence`; [contact presence](chat-networks.md#contact-presence) | `TestEveryNetworkDeclaresEveryCapability`, `TestAppPresenceFollowsTheCore`, `NetworkSpecsTest`, `TestPresenceGate` |

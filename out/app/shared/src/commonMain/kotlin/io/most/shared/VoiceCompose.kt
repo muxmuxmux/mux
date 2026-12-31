@@ -220,7 +220,7 @@ class DraftSplice(base: String, cursor: Int) {
 interface LiveTranscriber {
     /** Whether a speech model is installed. */
     val ready: Boolean
-    /** Whether the model is being loaded into memory (talk-mode.md "Loading speech"). */
+    /** Whether the model choice or the model itself is loading (talk-mode.md "Loading speech"). */
     val loading: Boolean get() = false
     /** Starts loading the model in the background, if it isn't loaded; returns at once. */
     fun warmUp() {}
@@ -273,6 +273,8 @@ class VoiceSession(
     var waitingForModel by mutableStateOf(false)
         private set
     val hasSpeechModel: Boolean get() = transcriber.ready
+    internal val preparingSpeechModel: Boolean
+        get() = waitingForModel || (!hasSpeechModel && transcriber.loading)
 
     private val window = SpeechWindow()
     private var pass: SpeechPass? = null
@@ -311,8 +313,8 @@ class VoiceSession(
         if (phase != VoicePhase.Recording) return
         elapsedMs = recorder.elapsedMs
         levels = levels.drop(1) + recorder.level()
-        // Without a speech model nothing reads the speech audio, so none is kept.
-        if (!talk && !transcriber.ready) recorder.dropSpeechBefore(recorder.speechSampleCount)
+        // Keep the start of dictation while the saved speech-model choice is loading.
+        if (!talk && !transcriber.ready && !transcriber.loading) recorder.dropSpeechBefore(recorder.speechSampleCount)
         if (talk && recorder.recordingError != null) {
             stopRecording()
             error = recorder.recordingError
@@ -392,6 +394,12 @@ class VoiceSession(
                     if (!talk) recorder.dropSpeechBefore(window.tailStart)
                     transcribedUpTo = range.last + 1
                     transcript = if (talk) window.preview else window.text
+                    if (!talk && phase == VoicePhase.Recording && transcript.isNotBlank()) {
+                        captureStartedAt?.let {
+                            voiceLog("voice composer first_partial_ms=${it.elapsedNow().inWholeMilliseconds}")
+                            captureStartedAt = null
+                        }
+                    }
                 }
             } catch (e: Exception) {
                 e.rethrowCancellation()
@@ -435,7 +443,10 @@ class VoiceSession(
     /** Finishes the remaining audio, spending the wait budget only during recognition. */
     private suspend fun finishTranscript(timeoutMs: Long? = null, keepTranscribing: Boolean = false) {
         var remaining = timeoutMs
-        while (phase != VoicePhase.Closed && transcriber.ready && (remaining == null || remaining > 0)) {
+        while (phase != VoicePhase.Closed && (remaining == null || remaining > 0)) {
+            // Stop can arrive before the composer reads a saved model choice. Let the pass wait
+            // for preparation under the usual deadline even though the model is not yet ready.
+            if (!transcriber.ready && (talk || !transcriber.loading)) break
             val before = transcribedUpTo
             val current = nextPass() ?: break
             if (current.provisional) {

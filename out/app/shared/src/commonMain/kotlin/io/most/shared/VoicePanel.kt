@@ -183,14 +183,14 @@ internal fun VoicePanel(
                 color = colors.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp))
         }
         val status = when {
+            session.preparingSpeechModel -> "Preparing speech model…"
             !session.hasSpeechModel -> null
-            session.waitingForModel -> "Preparing speech model…"
             session.phase == VoicePhase.Sending -> "Finishing transcript…"
             session.transcribing && session.phase != VoicePhase.Recording -> "Finishing transcript…"
             session.phase == VoicePhase.Recording -> if (session.transcript.isBlank()) "Listening…" else "Transcribing into the message…"
             else -> null
         }
-        if (!session.hasSpeechModel) Row(verticalAlignment = Alignment.CenterVertically) {
+        if (!session.hasSpeechModel && !session.preparingSpeechModel) Row(verticalAlignment = Alignment.CenterVertically) {
             Text("A transcript needs a speech model.", Modifier.weight(1f).padding(start = 4.dp),
                 style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
             TextButton(onClick = onGetModel) { Text("Get a speech model") }

@@ -86,13 +86,20 @@ internal val LocalPersonPresence = compositionLocalOf<ScopedPersonPresence?> { n
 internal class ForegroundSelfPresence {
     var location by mutableStateOf<SelfMapLocation?>(null)
         private set
+    var locationExpiry by mutableStateOf(0)
+        private set
 
     private val request = Mutex()
     private var accessRevision = 0L
 
     fun clear(observation: SelfMapLocation? = null) {
-        if (observation == null) accessRevision++
-        if (observation == null || location === observation) location = null
+        if (observation == null) {
+            accessRevision++
+            location = null
+        } else if (location === observation) {
+            location = null
+            locationExpiry++
+        }
     }
 
     suspend fun readRecent(
@@ -112,7 +119,9 @@ internal class ForegroundSelfPresence {
     private suspend fun accept(
         api: Api, profile: String, expectedPersonId: Long?, fix: RecentMapFix, allowed: () -> Boolean,
     ) {
-        if (!allowed() || fix.observedAt <= 0L || fix.observedAt > nowMillis() ||
+        val now = nowMillis()
+        if (!allowed() || fix.observedAt <= 0L || fix.observedAt > now ||
+            now - fix.observedAt >= SelfMapLocationLifetimeMs ||
             fix.observedAt <= (location?.observedAt ?: 0L)) return
         val next = try { api.selfMapLocation(profile, fix.point, fix.observedAt) }
             catch (e: Exception) { e.rethrowCancellation(); null }
@@ -142,7 +151,7 @@ internal fun ObserveRecentSelfLocation(
     val readFix = readRecentFix ?: platformFix
     val allowed by rememberUpdatedState(enabled && self != null)
     var checked by remember(api, self, profile, enabled, expectedPersonId, readFix) { mutableStateOf(false) }
-    LaunchedEffect(api, self, profile, enabled, expectedPersonId, readFix) {
+    LaunchedEffect(api, self, profile, enabled, expectedPersonId, readFix, self?.locationExpiry) {
         if (!enabled || self == null) return@LaunchedEffect
         self.readRecent(api, profile, expectedPersonId, readFix) {
             allowed && AppForeground.visible.value && !IncognitoState.on

@@ -69,7 +69,7 @@ func LiveOf(payload []byte, ts int64) *LiveLocation {
 	l := &LiveLocation{Lat: lat, Lng: lng, UpdatedTS: ts}
 	switch {
 	case c.Most != nil:
-		l.UntilTS, l.Follows = c.Most.UntilTS, true
+		l.UntilTS, l.Stopped, l.Follows = c.Most.UntilTS, c.Most.Stopped, true
 	case c.MSC3488 != nil && strings.HasPrefix(c.MSC3488.Description, telegramLiveNote):
 		l.Follows = true
 	case WhatsAppLiveLocationContent(c.MsgType, c.Body), strings.HasPrefix(c.Body, metaLiveNote):
@@ -170,9 +170,11 @@ func (s *Store) SetLiveLocation(ctx context.Context, target string, u LiveLocati
 			summary, payload, relates_to, relation_type)
 		SELECT ?, ?, 'message', ?, 'm.room.message', ?, ?, '', ?, ?, ?
 		WHERE NOT EXISTS (SELECT 1 FROM most_item d WHERE d.relates_to = ? AND d.conversation_id = ? AND `+confirmedRedaction+`)
-		ON CONFLICT (native_id) DO UPDATE SET ts = excluded.ts,
-			payload = json_patch(CAST(most_item.payload AS TEXT), excluded.payload)
-		WHERE excluded.ts >= most_item.ts`,
+		ON CONFLICT (native_id) DO UPDATE SET ts = MAX(most_item.ts, excluded.ts),
+			payload = CASE WHEN excluded.ts >= most_item.ts
+				THEN json_patch(CAST(most_item.payload AS TEXT), excluded.payload)
+				ELSE json_set(CAST(most_item.payload AS TEXT), '$.stopped', json('true')) END
+		WHERE excluded.ts >= most_item.ts OR json_extract(excluded.payload, '$.stopped') = 1`,
 		it.AccountID, it.ConversationID, liveNativePrefix+target, it.FromMe, u.UpdatedTS, string(payload), target, RelationLive, target, it.ConversationID)
 	if err != nil {
 		return nil, err

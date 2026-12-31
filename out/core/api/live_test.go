@@ -40,7 +40,7 @@ func TestGeoDistance(t *testing.T) {
 // A share longer than 8 hours never starts, and a share that is not running takes no updates.
 func TestLiveShareRefusals(t *testing.T) {
 	c := &Core{}
-	if _, err := c.startLiveShare(1, 48.144, 17.1078, 9*time.Hour); err == nil {
+	if _, err := c.startLiveShare(1, "", "", 48.144, 17.1078, 9*time.Hour); err == nil {
 		t.Fatal("a share longer than 8 hours started")
 	}
 	if _, err := c.updateLiveShare("live-1", 48.144, 17.1078); err == nil {

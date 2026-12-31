@@ -2,10 +2,12 @@ package io.most.shared
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.ImageBitmap
+import kotlinx.serialization.Serializable
 
 // The platform side of sending and playing media (views.md "Attachments and emoji").
 
 /** A file the user picked or recorded, copied to a temporary path the app owns. */
+@Serializable
 data class PickedFile(
     val path: String,
     val mime: String,
@@ -85,6 +87,9 @@ interface VoiceRecorder {
 /** A content-free diagnostic line for the voice panel and Talk mode (counts and timings only). */
 expect fun voiceLog(message: String)
 
+/** Records only whether the composer accepted a camera result. */
+internal expect fun reportCameraDraft(accepted: Boolean)
+
 /** Pauses things that must not run in the background: runs [onBackground] when the app leaves the screen. */
 @Composable
 expect fun OnAppBackground(onBackground: () -> Unit)
@@ -105,6 +110,16 @@ expect fun rememberLocationRequest(
     onError: (String) -> Unit,
     permissionError: String = "mux needs the location permission to send where you are",
 ): () -> Unit
+
+/** Ask the available providers in order. A slow or empty provider cannot consume the later ones' time. */
+internal suspend fun <Provider, Fix : Any> firstCurrentLocation(
+    providers: List<Provider>, timeoutPerProviderMs: Long, request: suspend (Provider) -> Fix?,
+): Fix? {
+    for (provider in providers) {
+        kotlinx.coroutines.withTimeoutOrNull(timeoutPerProviderMs) { request(provider) }?.let { return it }
+    }
+    return null
+}
 
 /** Opens a stored file in the system's viewer (videos, documents, contact cards, events). */
 @Composable

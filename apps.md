@@ -797,11 +797,19 @@ taps.
   60 MB) or `ggml-small-q5_1` (about 190 MB), downloaded on the user's tap from the whisper.cpp model
   repository on Hugging Face, checked against its pinned SHA-256 and stored in the app's private
   files.
+- On Android, **Settings → Messaging → Voice and translation** offers **Fast English (FUTO)** for
+  the voice composer and Talk. Mux downloads FUTO Keyboard's English-39 weights only when requested,
+  verifies the pinned byte count and SHA-256, and keeps the model in private app files. The model is
+  English-only. After downloading it, the user can select it or keep using their multilingual model.
+  Switching or deleting the dictation model leaves the voice-note model and transcription languages
+  alone. The FUTO weights are the same [Apache-2.0 ACFT tiny.en model](https://huggingface.co/futo-org/acft-whisper-tiny.en)
+  that FUTO [publishes for whisper.cpp](https://github.com/futo-org/whisper-acft).
 - The voice note's stored media (Opus in Ogg, AAC or AMR, depending on the network) is decoded with
   the platform's media decoders to 16 kHz mono PCM, then transcribed in one pass on a background
   thread.
 - The composer's voice panel (see [views.md](views.md#composer)) transcribes while it records, with
-  the same engine and model. The recorder captures 48 kHz mono PCM once and feeds two consumers: the
+  the same engine. It uses the chosen voice-note model unless Fast English dictation is enabled. The
+  recorder captures 48 kHz mono PCM once and feeds two consumers: the
   voice-note encoder, and a 16 kHz copy for Whisper. The first live pass can start after one second
   of audio. Later passes update the not-yet-settled tail as more audio arrives, at most 25 seconds; once
   the tail is 25 seconds long its text is settled and a new tail starts. The live transcript is the
@@ -828,7 +836,7 @@ taps.
   - ML Kit's on-device speech recognition (GenAI, alpha) takes files, but covers about 15 locales
     in its basic mode and about 20 in its advanced mode.
   - Neither covers Slovak or Mongolian. Whisper's multilingual models cover English, Slovak and
-    Mongolian, take a file directly, and behave the same on every phone and on macOS.
+    Mongolian and take an audio file directly on Android.
 - Language coverage:
 
 | Engine | English | Slovak | Mongolian |
@@ -959,8 +967,8 @@ receivers that send data.
 
 ### macOS
 
-- The macOS app uses the same whisper.cpp build and models. Translation on macOS uses Apple's
-  on-device Translation framework, because ML Kit is Android only.
+- The macOS app has no microphone capture or Whisper transcription. Translation on macOS uses
+  Apple's on-device Translation framework, because ML Kit is Android only.
 
 ## Push fallback
 

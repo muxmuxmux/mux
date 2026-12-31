@@ -167,6 +167,7 @@ func TestBitchatThroughTheCore(t *testing.T) {
 	})
 	call(t, c, "channel.mark_read", map[string]any{"conversation_id": dmID})
 	waitUntil(t, func() bool { return phone.has(func() bool { return phone.status["PHONE-1"] == "read" }) })
+	checkPersonMultiBitchatAttempt(t, c, phone, conv)
 
 	// The public mesh chat broadcasts the user's message.
 	call(t, c, "channel.send", map[string]any{"conversation_id": meshID, "text": "hello from most"})

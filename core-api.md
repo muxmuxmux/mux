@@ -1360,13 +1360,14 @@ Message actions (see [chat-networks.md](chat-networks.md#message-features)):
   [chat-networks.md](chat-networks.md#chat-actions)); the features also say which of these reach
   the network;
 - send a file the app has written to a temporary path, as a photo, video, GIF, voice note, audio,
-  file or sticker, with an optional caption and reply target; send a location; and list the
+  file or sticker, with an optional caption and reply target; send a location to an exact
+  conversation, with its `profile_id` and optional expected `account_id`; and list the
   stickers and GIFs the user has received (see
   [chat-networks.md](chat-networks.md#sending-media)). The features list the kinds the network
   takes, with their file types and limits. A person's "new chat" options carry the same list for
   the network's 1:1s, so the composer can offer them before the chat exists.
 - share a live location where the features say `live_location`: `live.start` (conversation,
-  first point, duration), `live.update` (a new point; the core sends it only when due),
+  profile, optional expected account, first point, duration), `live.update` (a new point; the core sends it only when due),
   `live.stop` and `live.list` (the running shares). A live location's start carries `live` (its
   newest point, update time, end and whether mux follows it), and each new point arrives as
   `item.changed` (see [location-sharing.md](location-sharing.md)).

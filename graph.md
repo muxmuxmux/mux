@@ -980,8 +980,11 @@ context, so the layers merge instead of piling up.
   - **my live location**: when permission is already granted, the foreground Map can show a recent
     phone fix on the verified My profile avatar, with the same green dot and no camera jump.
     My profile’s Map uses that same private point alongside its visible devices.
-    **My location** requests a fix explicitly and centers the Map. The point expires in the
-    foreground or clears when access changes. It is never saved as an address or shared;
+    **My location** requests a fix explicitly and centers the Map. When the point expires while
+    the Map or My profile’s Map stays visible, Mux checks once for a newer fix already cached by
+    Android, using the fix’s original time. If no new fix is available, the marker disappears
+    and **My location** can request a fix again. This check uses existing permissions and does
+    not start GPS. The point clears when access changes and is never saved as an address or shared;
   - **a story**: the contact’s usual colorful story ring while a direct personal story is active and
     visible in the current profile. The ring can appear with the green dot.
 - A shared picture of the Map shows people only, each at their city. It omits photos, live

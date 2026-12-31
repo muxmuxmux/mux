@@ -96,11 +96,18 @@ func TestSetLiveLocation(t *testing.T) {
 	if l == nil || l.Lat != 48.146 || l.Lng != 17.110 || l.UpdatedTS != 3000 || l.UntilTS != 901_000 || l.Stopped || !l.Follows {
 		t.Fatalf("after updates: %+v", l)
 	}
+	// A terminal event can be behind the last point's provider timestamp.
+	if _, err := s.SetLiveLocation(ctx, "$live", LiveLocation{UpdatedTS: 2800, Stopped: true}); err != nil {
+		t.Fatal(err)
+	}
+	if l = live(); !l.Stopped || l.Lat != 48.146 || l.UpdatedTS != 3000 {
+		t.Fatalf("after late stop: %+v", l)
+	}
 	if _, err := s.SetLiveLocation(ctx, "$live", LiveLocation{UpdatedTS: 4000, Stopped: true}); err != nil {
 		t.Fatal(err)
 	}
 	if l = live(); !l.Stopped || l.Lat != 48.146 || l.UpdatedTS != 4000 {
-		t.Fatalf("after stop: %+v", l)
+		t.Fatalf("after newer stop: %+v", l)
 	}
 	var n int
 	if err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM most_item WHERE relation_type = 'live'`).Scan(&n); err != nil || n != 1 {

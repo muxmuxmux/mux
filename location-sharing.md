@@ -93,8 +93,9 @@ unstable ones Element sends.
 - The first `beacon` that references it becomes the live location message in the chat, at the
   share's start time, with the first point; every beacon after it is a new position. A beacon of a
   share that started before this session reads its `beacon_info` from the homeserver once.
-- A `beacon_info` from the same sharer with `live` false stops it. A share that started before this
-  session is found by the event the homeserver says this one replaces.
+- A `beacon_info` from the same sharer in the same room with `live` false stops the share whose
+  original event it replaces. If a prior point arrives after the stop, its first card can show the
+  last known point as ended. A later point cannot reopen that share or affect a newer share.
 - Beacons are message events, so in encrypted rooms they arrive encrypted and are decrypted like
   messages; `beacon_info` is room state and stays in the clear, as in Element.
 - Sending: Share sends `org.matrix.msc3672.beacon_info` with the user as state key, `live` true,
@@ -164,8 +165,13 @@ a risk to the account ([safety.md](safety.md)).
   offers **Send current location** and **Share a location** where the network takes locations,
   and **Share live location** where it keeps one moving, with **15 min**, **1 h**, **8 h** and,
   where the network keeps a live location with no end (Telegram), **Until I stop**, and the
-  primary button **Share for 1 h** (**Share until I stop** for that choice). A chat whose network
-  takes neither has no Location entry. Nothing is sent before the primary button.
+  primary button **Share for 1 h** (**Share until I stop** for that choice). On Android, a current
+  fix comes from an allowed location source. If a source is slow or has no fix, Mux tries another
+  enabled source within a single bounded request. Failure appears next to **Retry location** in
+  the sheet. On Mac, **Share a location** lets the user place and send a pin. A chat whose network
+  takes neither has no Location entry. A location is sent only from the primary button to the chat
+  and profile that opened the sheet. Changing the chat or profile closes the sheet and cancels
+  its location request.
 - While Incognito is on ([chat-networks.md](chat-networks.md#incognito)) the live choice carries a
   warning line: "Incognito is on. Sharing sends your location to this chat until it ends." It
   does not block the share, which the user starts explicitly.

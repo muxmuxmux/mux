@@ -4,6 +4,7 @@ package io.most.shared
 // Dates come from the recorded package version codes at the cited revisions.
 // Archived entries have versioned build notes but no retained delivery evidence used by this catalog.
 internal val muxReleaseHistory = ReleaseHistory(listOf(
+    release("1.0.157", "2026-12-31", "On Android, try Fast English (FUTO) dictation and keep camera photos in the original chat draft.", "Open Find My device history and actions in merged chats, and share your current or live location where supported.", "Send text to eligible Mux, LocalSend, KDE Connect, private BitChat, and Android Steam chats with Select multiple."),
     release("1.0.156", "2026-12-31", "Resume Google Takeout downloads after verification, including direct download links and Manage pages.", "Copy redacted Google Takeout browser diagnostics when a download stalls."),
     release("1.0.155", "2026-12-31", "See fresh Find My reports from linked family devices on their contacts, with the last saved location kept after expiry.", "Group nearby devices by contact on the map, with a fresh iPhone preferred for the pin.", "Recognize device icons and open each exact device’s details or saved point."),
     release("1.0.154", "2026-12-31", "Resume Google Photos Takeout after verification and see saved Apple Find My locations with device avatars.", "Find group chats by participant and use clearer arrows to jump to unread or latest messages.", "Add optional update-computer enrollment to public Android builds."),

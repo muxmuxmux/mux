@@ -88,6 +88,7 @@ fun PersonScreen(
     preferredSteamIdentity: Long = 0,
     preferredEmail: String = "",
     typedEmail: String = "",
+    onOpenFinderMap: ((Long) -> Unit)? = null,
 ) {
     val typed = typedEmail.isNotBlank()
     // The networks shown: a filtered hub passes the networks of the row it opened (views.md).
@@ -427,11 +428,12 @@ fun PersonScreen(
             multiOffered = visiblePersonMultiRoutes(offered)
         } catch (e: Exception) { e.rethrowCancellation() }
         // Open at the unread divider before marking read (views.md "Message bubbles").
-        val counts = p.channels.associate { it.id to it.unreadCount }
+        val readable = p.channels.filterNot { it.network.isFinderNetwork() }
+        val counts = readable.associate { it.id to it.unreadCount }
         opener.onLoaded(listState, counts, { entries.mapNotNull { it.item } },
             loadAnchors = { api.loadUnreadAnchors(counts) },
             rowOf = { rowKeys.indexOf(UnreadDividerRowKey) })
-        for (c in p.channels) if (c.unreadCount > 0 && activeNow && scopeIsCurrent() && readingAccess == accessRevision) {
+        for (c in readable) if (c.unreadCount > 0 && activeNow && scopeIsCurrent() && readingAccess == accessRevision) {
             reading.read(api, c.id) { activeNow && scopeIsCurrent() && readingAccess == accessRevision }
         }
     }
@@ -536,6 +538,11 @@ fun PersonScreen(
     val openInApp = rememberOpenInApp(api, p?.channels.orEmpty())
     // Pending scheduled messages of the shown channels (views.md "Pending scheduled messages").
     val shownChannels = p?.channels?.filter { nets.isEmpty() || it.network in nets }.orEmpty()
+    val mergedFinder = rememberMergedFinderDevices(api, p?.id?.takeUnless { typed }, profileId, shownChannels, initialAccountIds)
+    val finderAccess = mergedFinder.access.value
+    val historyRows = remember(entries, mergedFinder.devices, hasOlder) {
+        mergedPersonHistoryRows(entries, mergedFinder.devices, hasOlder)
+    }
     val privateChat = rememberMuxAIPagePrivate(api, (reply as? ReplyTarget.Existing)?.channel?.id)
     val aiPage = muxAIPersonChatPage(p?.takeUnless { typed }, privateChat, shownChannels.filter {
         initialAccountIds.isEmpty() || it.accountId in initialAccountIds
@@ -670,6 +677,10 @@ fun PersonScreen(
                 shownChannels.filter { initialAccountIds.isEmpty() || it.accountId in initialAccountIds }.map { it.id },
                 pendingSends.snackbar,
             )
+            if (!typed && p != null) {
+                MergedFinderDeviceActions(api, mergedFinder.devices, p.id, profileId, mergedFinder.access,
+                    onOpenConversation = onOpenConversation, onOpenMap = onOpenFinderMap)
+            }
             if (active && composerReady && !typed) {
                 for (channel in shownChannels) {
                     if (channel.network != "localsend" || channel.kind != "dm" || channel.archiveReadOnly ||
@@ -700,22 +711,32 @@ fun PersonScreen(
                 dismissOutgoing = api.immediateChatSends::remove,
                 modifier = Modifier.fillMaxSize().loadEarlierOnScroll(listState) { loadEarlier(manual = false) },
             ) {
-                val reversed = entries.asReversed()
+                val reversed = historyRows.asReversed()
                 val items = entries.mapNotNull { it.item }
                 val albums = groupAlbums(items) // views.md "Albums"
                 val unread = opener.mark
                 val unreadRowId = unread?.firstUnreadId?.let(albums::visibleRowId)
-                val unreadIndex = reversed.indexOfFirst { it.item != null && it.item.id == unreadRowId }
-                val dayStarts = chatDayStarts(entries, ::personTimelineKey, { e ->
-                    e.ts.takeIf { e.multiSend != null || e.item?.let { item -> !albums.hides(item) } == true }
+                val unreadIndex = unreadRowId?.let { id ->
+                    reversed.indexOfFirst { (it as? MergedPersonHistoryRow.Entry)?.entry?.item?.id == id }
+                } ?: -1
+                val dayStarts = chatDayStarts(historyRows, MergedPersonHistoryRow::key, { row ->
+                    when (row) {
+                        is MergedPersonHistoryRow.Finder -> row.ts
+                        is MergedPersonHistoryRow.Entry -> row.ts.takeIf {
+                            row.entry.multiSend != null || row.entry.item?.let { item -> !albums.hides(item) } == true
+                        }
+                    }
                 })
+                val finderTimes = historyRows.filterIsInstance<MergedPersonHistoryRow.Finder>().map { it.ts }
                 val runs = timelineMessageRuns(entries, albums, opener.mark?.firstUnreadId,
-                    hasSeparator = { older, newer -> moments.any { it.ts > older && it.ts <= newer } })
+                    hasSeparator = { older, newer ->
+                        moments.any { it.ts > older && it.ts <= newer } || finderTimes.any { it > older && it <= newer }
+                    })
                 val deliveryTail = chatMessageTail(entries)
                 val readers = visibleChatReadPositions(seenPositions, items, albums)
                 val showSources = showTimelineSources(shownChannels.map { it.id }, entries)
                 // Graph's moments newer than the last message sit just above the composer (graph.md "Moments in threads").
-                val newestTs = reversed.firstOrNull()?.ts ?: 0L
+                val newestTs = entries.lastOrNull()?.ts ?: 0L
                 // The person typing in any of their shown 1:1 chats (views.md "Person view").
                 item(key = "typing") {
                     val typing by rememberTypingLabel(api.typingStore, shownChannels.map { it.id }, isGroup = false)
@@ -731,10 +752,23 @@ fun PersonScreen(
                     }
                 }
                 if (moments.any { it.ts > newestTs }) item(key = "moments-now") { MomentLines(api, momentsBetween(moments, newestTs, null)) }
-                itemsAroundUnreadDivider(reversed.size, { i -> personTimelineKey(reversed[i]) },
+                itemsAroundUnreadDivider(reversed.size, { i -> reversed[i].key },
                     unread, unreadIndex, dayStarts[personRowKey(unreadRowId)]) { i ->
-                    val e = reversed[i]
-                    val rowKey = personTimelineKey(e)
+                    val row = reversed[i]
+                    val rowKey = row.key
+                    if (row is MergedPersonHistoryRow.Finder) {
+                        Column {
+                            ChatDayDivider(dayStarts[rowKey])
+                            MergedFinderObservationRow(row) {
+                                if (scopeIsCurrent() && activeNow && mergedFinder.access.value == finderAccess) {
+                                    onOpenConversation(row.device.conversationId, row.device.name)
+                                }
+                            }
+                        }
+                        return@itemsAroundUnreadDivider
+                    }
+                    row as MergedPersonHistoryRow.Entry
+                    val e = row.entry
                     val highlightModifier = if (rowKey == highlight) Modifier.clip(RoundedCornerShape(16.dp))
                         .background(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f)).padding(4.dp) else Modifier
                     e.multiSend?.let { dispatch ->
@@ -762,7 +796,7 @@ fun PersonScreen(
                                         }
                                     })
                             }
-                            if (i > 0) MomentLines(api, momentsBetween(moments, e.ts, reversed[i - 1].ts))
+                            row.newerMessageTs?.let { MomentLines(api, momentsBetween(moments, e.ts, it)) }
                         }
                         return@itemsAroundUnreadDivider
                     }
@@ -812,10 +846,10 @@ fun PersonScreen(
                             PersonBubble(api, item, sourceNetwork.takeIf { showSources }.orEmpty(), sourceAccount, selectSource)
                         }
                     }
-                    if (i > 0) MomentLines(api, momentsBetween(moments, item.ts, reversed[i - 1].ts))
+                    row.newerMessageTs?.let { MomentLines(api, momentsBetween(moments, item.ts, it)) }
                     }
                 }
-                if (historyReady && !openingHistory && !loadFailed && entries.isEmpty() && p != null) {
+                if (historyReady && !openingHistory && !loadFailed && historyRows.isEmpty() && p != null) {
                     if (typed || canMessage(p.forPersonComposer(accounts), emails)) {
                         item { Text("No messages with ${p.displayName.ifBlank { "this person" }} yet.", modifier = Modifier.padding(16.dp)) }
                     } else item(key = "no-chats") {

@@ -248,7 +248,7 @@ func bindBlastAttempt(ctx context.Context, tx *sql.Tx, recipientID int64, item *
 			LEFT JOIN most_person_multi_send pm ON pm.blast_id = most_blast_recipient.blast_id
 			WHERE r.recipient_id = ? AND r.account_id = ?
 			AND (most_blast_recipient.conversation_id = c.id OR scope.address_route <> '')
-			AND (pm.blast_id IS NULL OR most_blast_recipient.network NOT IN ('kdeconnect', 'localsend') OR (
+			AND (pm.blast_id IS NULL OR most_blast_recipient.network NOT IN ('kdeconnect', 'localsend', 'muxchat', 'bitchat', 'steam') OR (
 				c.thread_kind = 'person' AND c.thread_person_id = pm.person_id
 				AND c.native_id = r.conversation_native_id
 				AND EXISTS (

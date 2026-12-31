@@ -701,7 +701,8 @@ fun App(
                         preferredSteamAccount = s.steamAccount, preferredSteamIdentity = s.steamIdentity,
                         preferredEmail = s.preferredEmail, typedEmail = s.typedEmail,
                         onOpenConversation = { id, title -> push(Screen.Channel(id, title)) },
-                        onOpenProfile = { push(Screen.Profile(it)) })
+                        onOpenProfile = { push(Screen.Profile(it)) },
+                        onOpenFinderMap = { push(Screen.GraphMap(finderConversation = it)) })
                 }
                 is Screen.DialContactProfile -> DialContactProfileScreen(api, s.number, onBack = { pop() },
                     onResolved = { replace(Screen.Profile(it)) })

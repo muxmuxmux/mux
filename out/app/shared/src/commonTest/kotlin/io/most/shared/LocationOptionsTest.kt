@@ -18,6 +18,13 @@ class LocationOptionsTest {
     }
 
     @Test
+    fun noDeviceLocationStillOffersAManualPin() {
+        assertEquals(listOf(LocationOption.Pick),
+            locationOptions(MediaFeatures(location = true, liveLocation = true), deviceLocation = false))
+        assertTrue(locationOptions(MediaFeatures(liveLocation = true), deviceLocation = false).isEmpty())
+    }
+
+    @Test
     fun liveAloneOffersOnlyLive() {
         assertEquals(listOf(LocationOption.Live), locationOptions(MediaFeatures(liveLocation = true)))
     }

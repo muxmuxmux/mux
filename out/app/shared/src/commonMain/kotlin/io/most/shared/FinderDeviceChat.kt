@@ -28,6 +28,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -133,18 +134,16 @@ internal fun FinderDeviceChat(
 ) {
     val foreground by AppForeground.visible.collectAsState()
     val active = LocalScreenActive.current && foreground
+    val activeNow by rememberUpdatedState(active)
     val access = rememberMapLocationAccess(api, active)
     val revision = access.value
     var device by remember(api, conversation.id, profileId, revision) { mutableStateOf<FinderDeviceSummary?>(null) }
     var loading by remember(api, conversation.id, profileId, revision) { mutableStateOf(true) }
     var failed by remember(api, conversation.id, profileId, revision) { mutableStateOf(false) }
     var retry by remember(api, conversation.id, profileId) { mutableStateOf(0) }
-    var openError by remember(api, conversation.id, profileId) { mutableStateOf<String?>(null) }
-    var playingSound by remember(api, conversation.id, profileId) { mutableStateOf(false) }
-    var soundMessage by remember(api, conversation.id, profileId) { mutableStateOf<String?>(null) }
+    var actionNotice by remember(api, conversation.id, profileId, revision) { mutableStateOf<String?>(null) }
     var menu by remember(api, conversation.id, profileId) { mutableStateOf(false) }
     var showShortcut by remember(api, conversation.id, profileId) { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
     val openDashboard = rememberOpenFinderDashboard(provider)
 
     LaunchedEffect(api, conversation.id, conversation.accountId, profileId, active, retry, revision) {
@@ -201,7 +200,7 @@ internal fun FinderDeviceChat(
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         DropdownMenuItem(text = { Text("Open in ${provider.label}") }, onClick = {
                             menu = false
-                            openError = openDashboard()
+                            actionNotice = openDashboard()
                         })
                         DropdownMenuItem(text = { Text("Paired device shortcut") }, onClick = {
                             menu = false
@@ -245,32 +244,12 @@ internal fun FinderDeviceChat(
                         FinderLocationStatus(snapshot, snapshot.hasLiveLocation(reportTime))
                     }
                 }
-                val soundSupportedHere = provider == FinderProvider.Apple && snapshot.source == "provider"
-                val soundUnavailable = if (soundSupportedHere && !snapshot.canPlaySound) {
-                    if (snapshot.relationship == "family_shared") "Use Apple Find My to play sound on shared devices."
-                    else "Play Sound is unavailable for this device in Mux."
-                } else null
                 FinderDeviceActionBar(api, snapshot.conversationId, profileId, showShortcut,
                     onCloseShortcut = { showShortcut = false }, onOpenConversation = onOpenConversation,
-                    deviceNotice = openError ?: soundMessage ?: soundUnavailable) {
-                    if (soundSupportedHere) TextButton(enabled = active && snapshot.canPlaySound && !playingSound, onClick = {
-                        playingSound = true
-                        soundMessage = null
-                        openError = null
-                        scope.launch {
-                            try {
-                                val result = api.client.request<Map<String, Boolean>>("finder.devices.play_sound", buildJsonObject {
-                                    put("conversation_id", snapshot.conversationId)
-                                    profileId?.let { put("profile_id", it) }
-                                })
-                                if (result["accepted"] == true) soundMessage = "${provider.label} accepted the request."
-                                else openError = "${provider.label} could not confirm the request."
-                            } catch (failure: Exception) {
-                                failure.rethrowCancellation()
-                                openError = failure.message ?: "Couldn’t confirm Play Sound."
-                            } finally { playingSound = false }
-                        }
-                    }) { Text(if (playingSound) "Requesting sound…" else "Play Sound") }
+                    deviceNotice = actionNotice ?: snapshot.soundUnavailable()) {
+                    FinderPlaySoundButton(api, snapshot, profileId, enabled = active,
+                        stillAllowed = { activeNow && access.value == revision },
+                        onNotice = { actionNotice = it })
                     if (onOpenMap != null && snapshot.savedMapPoint() != null) {
                         TextButton(onClick = { onOpenMap(snapshot.conversationId) }) { Text("Show on map") }
                     }
@@ -278,6 +257,59 @@ internal fun FinderDeviceChat(
             }
         }
     }
+}
+
+internal fun FinderDeviceSummary.hasAppleSoundControl(): Boolean =
+    provider == FinderProvider.Apple.network && source == "provider"
+
+internal fun FinderDeviceSummary.soundUnavailable(): String? = when {
+    !hasAppleSoundControl() -> null
+    relationship == "family_shared" -> "Use Apple Find My to play sound on shared devices."
+    !canPlaySound -> "Play Sound is unavailable for this device in Mux."
+    else -> null
+}
+
+@Composable
+internal fun FinderPlaySoundButton(
+    api: Api,
+    device: FinderDeviceSummary,
+    profileId: String?,
+    enabled: Boolean,
+    stillAllowed: () -> Boolean,
+    onNotice: (String?) -> Unit,
+) {
+    if (!device.hasAppleSoundControl()) return
+    val scope = rememberCoroutineScope()
+    var requesting by remember(api, device.conversationId, device.accountId, device.deviceId, profileId) {
+        mutableStateOf(false)
+    }
+    val allowed by rememberUpdatedState(stillAllowed)
+    val notice by rememberUpdatedState(onNotice)
+    val canRequest = enabled && device.canPlaySound && device.relationship != "family_shared"
+    val canRequestNow by rememberUpdatedState(canRequest)
+    TextButton(enabled = canRequest && !requesting, onClick = {
+        if (requesting || !canRequestNow || !allowed()) return@TextButton
+        requesting = true
+        notice(null)
+        scope.launch {
+            try {
+                if (!canRequestNow || !allowed()) return@launch
+                val result = api.client.request<Map<String, Boolean>>("finder.devices.play_sound", buildJsonObject {
+                    put("conversation_id", device.conversationId)
+                    profileId?.let { put("profile_id", it) }
+                })
+                if (allowed()) {
+                    notice(if (result["accepted"] == true) "Apple Find My accepted the request."
+                        else "Apple Find My could not confirm the request.")
+                }
+            } catch (failure: Exception) {
+                failure.rethrowCancellation()
+                if (allowed()) notice(failure.message ?: "Couldn’t confirm Play Sound.")
+            } finally {
+                requesting = false
+            }
+        }
+    }) { Text(if (requesting) "Requesting sound…" else "Play Sound") }
 }
 
 @Composable
