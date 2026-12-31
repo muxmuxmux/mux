@@ -346,6 +346,18 @@ func TestAppleFindMyPositionCarriesExplicitCurrentEvidence(t *testing.T) {
 	}
 }
 
+func TestAppleFindMyDisabledLocationIsDistinctFromAMissingPoint(t *testing.T) {
+	description := &icloud.FindMyDeviceDescription{ModelName: "Example laptop"}
+	if device := appleDevice(description); device.LocationDisabled || device.ModelName != "Example laptop" {
+		t.Fatalf("a missing point is not explicit withdrawal: %+v", device)
+	}
+	disabled := false
+	description.Device.LocationEnabled = &disabled
+	if device := appleDevice(description); !device.LocationDisabled || device.Position != nil {
+		t.Fatalf("the provider disabled location: %+v", device)
+	}
+}
+
 func TestAppleFindMyOwnershipNeedsExplicitNonFamilyFlag(t *testing.T) {
 	own, shared := false, true
 	for _, flag := range []*bool{nil, &own, &shared} {

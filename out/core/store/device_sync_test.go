@@ -417,3 +417,89 @@ func TestDeviceSyncInvalidBatchDoesNotAdvanceCursor(t *testing.T) {
 		t.Fatalf("invalid batch created accounts: %+v, %v", accounts, err)
 	}
 }
+
+func TestInboxPrefersExactLocalChatOverPairedHistory(t *testing.T) {
+	ctx := t.Context()
+	sender, receiver := openTest(t), openTest(t)
+	peer := strings.Repeat("a", 64)
+	const account, room, otherRoom = "whatsapp:101", "!exact-room:example.com", "!different-room:example.com"
+	copied := deviceSyncChat(t, sender, account, "whatsapp", room, "Alice")
+	other := deviceSyncChat(t, sender, account, "whatsapp", otherRoom, "Alice")
+	deviceSyncMessage(t, sender, account, copied, "$latest:example.com", "Same preview", 20, "", "")
+	deviceSyncMessage(t, sender, account, other, "$unrelated:example.com", "Same preview", 20, "", "")
+	batch := deviceSyncPull(t, sender, receiver, peer, 50)
+	historyAccount := deviceSyncProjectedAccountID(peer, batch.Generation, deviceSyncAccountKey(batch.Generation, account))
+	archivedNative := deviceSyncProjectedChatID(peer, batch.Generation, deviceSyncAccountKey(batch.Generation, account), deviceSyncChatKey(batch.Generation, account, room))
+	archivedID, _, err := receiver.ConversationIDByNativeID(ctx, archivedNative)
+	if err != nil || archivedID == 0 {
+		t.Fatalf("copied conversation wasn't saved: %d, %v", archivedID, err)
+	}
+	if err := receiver.UpsertAccount(ctx, &Account{ID: account, Kind: "chat", Network: "whatsapp", BridgeID: "whatsapp", LoginID: "101"}); err != nil {
+		t.Fatal(err)
+	}
+	live, _, err := receiver.EnsureConversation(ctx, room, account, "dm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	person, err := receiver.DB.ExecContext(ctx, `INSERT INTO most_person(display_name) VALUES ('Alice')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := person.LastInsertId()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := receiver.SetConversationThread(ctx, live, "person", &pid); err != nil {
+		t.Fatal(err)
+	}
+	deviceSyncMessage(t, receiver, account, live, "$tie:example.com", "Same preview", 20, "", "")
+
+	read := func(filter HubFilter) []*Thread {
+		t.Helper()
+		rows, err := receiver.ListThreads(ctx, filter)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rows
+	}
+	if rows := read(HubFilter{ProfileID: GlobalProfile}); len(rows) != 3 {
+		t.Fatalf("matching titles, previews and timestamps must not hide history still missing locally: %+v", rows)
+	}
+	deviceSyncMessage(t, receiver, account, live, "$latest:example.com", "Same preview", 20, "", "")
+	deviceSyncMessage(t, receiver, account, live, "$next-local:example.com", "Local activity", 30, "", "")
+
+	page := read(HubFilter{ProfileID: GlobalProfile, Limit: 1})
+	if len(page) != 1 || page[0].ID != PersonThreadID(pid) || !sameIDs(page[0].ConversationIDs, live) {
+		t.Fatalf("expected canonical person first, got %+v", page)
+	}
+	cursor := page[0].HubCursor(true)
+	tail := read(HubFilter{ProfileID: GlobalProfile, Limit: 1, PageAfter: &cursor})
+	if len(tail) != 1 || !tail[0].ArchiveReadOnly || tail[0].ConversationID == archivedID {
+		t.Fatalf("different chat with the same name and text must stay visible, got %+v", tail)
+	}
+	afterTail := tail[0].HubCursor(true)
+	if rows := read(HubFilter{ProfileID: GlobalProfile, PageAfter: &afterTail}); len(rows) != 0 {
+		t.Fatalf("unexpected duplicate on a later page: %+v", rows)
+	}
+	if rows := read(HubFilter{ProfileID: GlobalProfile, AccountIDs: []string{historyAccount}}); len(rows) != 2 {
+		t.Fatalf("paired account should retain its conversations: %+v", rows)
+	}
+	if rows := read(HubFilter{ProfileID: GlobalProfile, SearchTitles: true}); len(rows) != 3 {
+		t.Fatalf("search should retain exact source results: %+v", rows)
+	}
+	items, err := receiver.ChannelTimeline(ctx, archivedID, TimelineQuery{ArchiveProfile: GlobalProfile})
+	if err != nil || len(items) != 1 || !items[0].ArchiveReadOnly || items[0].Summary != "Same preview" {
+		t.Fatalf("paired source history changed: %+v, %v", items, err)
+	}
+
+	private, err := receiver.CreateProfile(ctx, "Only local account", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := receiver.SetAccountMember(ctx, private.ID, account, true); err != nil {
+		t.Fatal(err)
+	}
+	if rows := read(HubFilter{ProfileID: GlobalProfile}); len(rows) != 2 || !rows[0].ArchiveReadOnly || !rows[1].ArchiveReadOnly {
+		t.Fatalf("a live match in another profile should not hide the visible history: %+v", rows)
+	}
+}

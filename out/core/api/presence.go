@@ -155,10 +155,11 @@ func (c *Core) dropLapsedPresenceLocked(nowMS int64) bool {
 
 // onlineContact is one person in the online tier.
 type onlineContact struct {
-	PersonID int64    `json:"person_id"`
-	Name     string   `json:"name"`
-	Avatar   string   `json:"avatar"`
-	Networks []string `json:"networks"`
+	PersonID   int64    `json:"person_id"`
+	Name       string   `json:"name"`
+	Avatar     string   `json:"avatar"`
+	Networks   []string `json:"networks"`
+	NearbyOnly bool     `json:"nearby_only,omitempty"`
 }
 
 func (c *Core) handlePresence(raw json.RawMessage) (any, error) {
@@ -240,6 +241,27 @@ func (c *Core) onlinePeople(profileID string) ([]onlineContact, error) {
 				if !slices.Contains(row.Networks, network) {
 					row.Networks = append(row.Networks, network)
 				}
+			}
+		}
+	}
+	if c.deviceSync != nil {
+		// Read only known Mux routes. This uses the same verified peer, person and profile checks
+		// as the Hub tile, without refreshing discovery or materializing a conversation.
+		result, err := c.resolveNearbyEndpoints(c.ctx, profileID, nil, c.nearbyMuxChatRoutes(c.deviceSync, profileID))
+		if err != nil {
+			return nil, err
+		}
+		for _, endpoint := range result.([]nearbyEndpoint) {
+			if endpoint.PersonID <= 0 || !endpoint.Online {
+				continue
+			}
+			row := byPerson[endpoint.PersonID]
+			if row == nil {
+				row = &onlineContact{PersonID: endpoint.PersonID, Name: endpoint.PersonName, Avatar: endpoint.PersonAvatar, NearbyOnly: true}
+				byPerson[endpoint.PersonID] = row
+			}
+			if !slices.Contains(row.Networks, endpoint.Network) {
+				row.Networks = append(row.Networks, endpoint.Network)
 			}
 		}
 	}

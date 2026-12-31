@@ -131,6 +131,7 @@ class SettingsRoutesTest {
         assertTrue(searchSettings("send later").any { it.key == "scheduled" })
         assertTrue(searchSettings("parcel").any { it.key == "track-deliveries" })
         assertTrue(searchSettings("birthday").any { it.key == "birthdays" })
+        assertTrue(searchSettings("pinned chats").any { it.key == "pinned-chats-in-inbox" })
         assertTrue(searchSettings("Notifications").any { it.key == "notifications" })
         assertTrue(searchSettings("  ").isEmpty())
         assertTrue(searchSettings("zzzz").isEmpty())
@@ -142,6 +143,9 @@ class SettingsRoutesTest {
         assertEquals(SettingsTarget.Page(SettingsSection.Privacy), settingItemTarget("links"))
         assertEquals(SettingsTarget.Open(Screen.GraphSettings), settingItemTarget("your-city"))
         assertEquals(SettingsTarget.Page(SettingsSection.Codes), settingItemTarget("codes-privacy"))
+        assertEquals(SettingsTarget.Page(SettingsSection.Pins), settingItemTarget("pinned-chats-in-inbox"))
+        assertEquals(SettingsTarget.Page(SettingsSection.Pins), settingItemTarget("pin-settings"))
+        assertEquals(SettingsSection.Appearance, SettingsSection.Pins.parentSection)
     }
 
     @Test

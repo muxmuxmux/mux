@@ -21,6 +21,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -38,6 +39,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
@@ -296,6 +301,60 @@ internal fun SettingsLinkRow(key: String, nav: SettingsNav, summary: String = ""
     )
 }
 
+@Composable
+private fun PinSettingsPage(inbox: HubChrome) {
+    val prefs = inbox.pinPreferences
+    val enabled = inbox.loaded && !inbox.savingPinSettings
+    SettingsHeader("Pin layout")
+    for (layout in PinLayout.entries) {
+        val chosen = prefs.layout == layout
+        SettingsRow(layout.label, enabled = enabled,
+            onClick = { inbox.changePinPreferences(prefs.copy(layout = layout)) },
+            trailing = {
+                RadioButton(chosen, onClick = null, enabled = enabled,
+                    modifier = Modifier.semantics { role = Role.RadioButton; selected = chosen })
+            })
+    }
+    SettingsSwitchRow(settingsItem("pinned-chats-in-inbox").label,
+        if (prefs.layout == PinLayout.AvatarStrip) "Also show each pinned chat by its latest activity"
+        else "Available in Avatar strip layout",
+        inbox.pinnedChatsInInbox, enabled = enabled && prefs.layout == PinLayout.AvatarStrip,
+        onChange = inbox::showPinnedChatsInInbox)
+    SettingsHeader("Strip avatar size")
+    for (size in PinAvatarSize.entries) {
+        val chosen = prefs.avatarSize == size
+        SettingsRow(size.label, enabled = enabled,
+            onClick = { inbox.changePinPreferences(prefs.copy(avatarSize = size)) },
+            trailing = {
+                RadioButton(chosen, onClick = null, enabled = enabled,
+                    modifier = Modifier.semantics { role = Role.RadioButton; selected = chosen })
+            })
+    }
+    SettingsHeader("Shortcut categories")
+    for ((i, category) in prefs.categories.withIndex()) {
+        val shown = category !in prefs.hiddenCategories
+        fun toggle() {
+            val hidden = if (shown) prefs.hiddenCategories + category else prefs.hiddenCategories - category
+            inbox.changePinPreferences(prefs.copy(hiddenCategories = hidden))
+        }
+        SettingsRow(category.label, if (category == PinShortcutCategory.Activity) "Steam game activity" else "",
+            enabled = enabled, onClick = ::toggle, trailing = {
+                IconButton(onClick = { inbox.changePinPreferences(prefs.moved(category, -1)) }, enabled = enabled && i > 0) {
+                    Icon(MenuGlyphs.ArrowUp, contentDescription = "Move ${category.label} up")
+                }
+                IconButton(onClick = { inbox.changePinPreferences(prefs.moved(category, 1)) },
+                    enabled = enabled && i < prefs.categories.lastIndex) {
+                    Icon(Glyphs.ArrowDown, contentDescription = "Move ${category.label} down")
+                }
+                Switch(shown, onCheckedChange = { toggle() }, enabled = enabled)
+            })
+    }
+    if (inbox.pinSettingsError) {
+        Text("Couldn’t save pin settings. Try again.", color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.padding(horizontal = 16.dp))
+    }
+}
+
 /** A page of Settings that is not a single existing screen (views.md "Settings"). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -372,7 +431,9 @@ fun SettingsPage(api: Api, section: SettingsSection, nav: SettingsNav, onBack: (
                     SettingsSwitchRow(settingsItem("colour-icons").label,
                         if (NetworkLogos.colour) "Each network's mark in white on its brand colour" else "Each network's mark in the text colour",
                         NetworkLogos.colour) { want -> scope.launch { NetworkLogos.set(api, want) } }
+                    SettingsLinkRow("pin-settings", nav, SettingsSection.Pins.summary)
                 }
+                SettingsSection.Pins -> PinSettingsPage(LocalInboxChrome.current ?: rememberHubChrome(api, restoreSelection = false))
                 SettingsSection.Developer -> DeveloperSettingsRows(api, nav)
                 SettingsSection.Performance -> DiagnosticsPage(api)
                 SettingsSection.About -> {

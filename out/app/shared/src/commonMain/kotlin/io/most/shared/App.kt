@@ -157,11 +157,13 @@ sealed interface Screen {
     data class GraphMap(val query: String? = null, val photos: Boolean = false, val photoPerson: Long = 0, val photoPersonName: String = "",
         /** Picking a place for this person's location (graph.md "Where people live"). */
         val pickFor: Long = 0, val focusPerson: Long = 0, val focusPlace: String = "", val finderConversation: Long = 0,
-        val fromProfileMap: Boolean = false) : Screen {
+        val fromProfileMap: Boolean = false, val profilePlacesAllowed: Boolean = true, val originProfile: String? = null) : Screen {
         @kotlinx.serialization.Transient
         internal var preview: PersonMapFocus? = null
         @kotlinx.serialization.Transient
         internal var previewProfile: String? = null
+        @kotlinx.serialization.Transient
+        internal var profileContact: MapPersonCard? = null
     }
     @Serializable
     data class GraphNetwork(val focusPerson: Long = 0) : Screen
@@ -205,6 +207,7 @@ fun App(
     startScreen: Screen? = null,
     floatingMuxAIPreviouslyEnabled: Boolean = false,
     releaseHistoryProgress: ReleaseHistoryProgress? = null,
+    copyOneTimeCode: (suspend (OneTimeCode) -> Boolean)? = null,
 ) {
     val api = remember(client) { Api(client) }
     val floatingMuxAI = rememberFloatingMuxAIPreference(api, floatingMuxAIPreviouslyEnabled)
@@ -422,7 +425,7 @@ fun App(
     val pageSelection = pageRoute.selection().takeUnless { IncognitoState.on || browserVisible() }
     val mapCapture = if (stack.top.screen is Screen.GraphMap && !IncognitoState.on) pageRoute.mapCaptures.lastOrNull() else null
     val publishedPage = remember(pageId, profiles.active, pageSelection, mapCapture) {
-        MuxPageContext(pageId, profiles.active, pageSelection, mapCapture)
+        MuxPageContext(pageId, profiles.active, pageSelection?.context, mapCapture, pageSelection?.visibleMessages)
     }
     androidx.compose.runtime.SideEffect {
         FloatingMuxAIPage.publish(
@@ -450,17 +453,21 @@ fun App(
         locations = graph.state == "on", finderAccounts = accounts.any { it.network.isFinderNetwork() },
         pollLive = stack.top.screen is Screen.GraphMap || stack.top.screen == Screen.Hub && home.selected == RailView.Map.layoutKey,
         access = presenceAccess, finderRetry = finderPresenceRetry, retryFinder = retryFinderPresence)
+    val storyRings = rememberMapStoryRings(presenceEnabled && !IncognitoState.on, graph, profiles)
+    val contactStoryRings = remember(profiles.scopeId, storyRings) { ContactStoryRings(profiles.scopeId, storyRings) }
     MostTheme { androidx.compose.runtime.CompositionLocalProvider(
         LocalMessageSpeech provides messageSpeech,
         LocalMuxPageRoute provides pageRoute,
         LocalFloatingMuxAIPreference provides floatingMuxAI,
         LocalHubMuxAIDock provides remember(api) { HubMuxAIDock() }.takeIf { showFloatingMuxAI },
+        LocalInboxChrome provides hubChrome,
         LocalMuxAIChat provides muxChat,
         LocalConversationMatters provides conversationMatters,
         LocalOpenConversationMatter provides { id -> push(Screen.FollowUpDetail(id)) },
         LocalFloatingMuxAIFootprint provides floatingFootprint,
         LocalAccounts provides accounts, LocalProfiles provides profiles, LocalGraph provides graph,
         LocalPersonPresence provides presence,
+        LocalContactStoryRings provides contactStoryRings,
         LocalDiagnosticsSnapshot provides remember(api) { coreDiagnosticsSnapshot(api) },
         LocalCalendarEventEditor provides { form -> push(form) },
         LocalOpenTalkSettings provides { push(Screen.TalkSettings) },
@@ -544,6 +551,7 @@ fun App(
                     onOpenChannel = { id, title -> openHubConversation(Screen.Channel(id, title)) },
                     onEditGroup = { push(Screen.EditGroup(it)) },
                     onSettings = { push(Screen.Settings) },
+                    onOpenPinSettings = { push(settingsRouteScreen("pin-settings")) },
                     onOpenSearchDestination = settingsNav::go,
                     onChangelog = { push(Screen.Changelog(changelogProgress.readThrough)) },
                     onSuggestions = { push(Screen.Suggestions) },
@@ -720,10 +728,12 @@ fun App(
                     onOpenEmail = { id, address -> push(Screen.Person(id, preferredEmail = address)) },
                     onOpenDate = { push(Screen.CalendarDate(it)) },
                     onPickLocation = { push(Screen.GraphMap(pickFor = it)) },
-                    onOpenPersonMap = { preview ->
-                        push(Screen.GraphMap(focusPerson = preview.personId, fromProfileMap = true).also {
-                            it.preview = preview
+                    onOpenPersonMap = { opening ->
+                        push(Screen.GraphMap(focusPerson = opening.person.personId, fromProfileMap = true,
+                            profilePlacesAllowed = opening.combinedAllowed, originProfile = profiles.active).also {
+                            it.preview = opening.preview
                             it.previewProfile = profiles.active
+                            it.profileContact = opening.person
                         })
                     },
                     onOpenPersonGraph = { push(Screen.GraphNetwork(focusPerson = it)) },
@@ -843,15 +853,18 @@ fun App(
                 is Screen.GPhotosTimeline -> GPhotosTimelineScreen(api, s.personId, s.name, onBack = { pop() },
                     onOpenProfile = { push(Screen.Profile(it)) })
                 is Screen.GraphMap -> androidx.compose.runtime.key(api, profiles.active) {
+                    val scopeMatches = s.originProfile == null || s.originProfile == profiles.active
                     val preview = remember(s) { s.preview.takeIf { s.previewProfile == profiles.active } }
-                    androidx.compose.runtime.SideEffect { s.preview = null }
+                    val profileContact = remember(s) { s.profileContact.takeIf { s.previewProfile == profiles.active } }
+                    androidx.compose.runtime.SideEffect { s.preview = null; s.profileContact = null }
                     WorldMapScreen(api, onBack = { pop() }, onOpenProfile = { push(Screen.Profile(it)) }, query = s.query,
                         photosOn = s.photos, photoPerson = s.photoPerson, photoPersonName = s.photoPersonName, pickFor = s.pickFor,
-                        focusPerson = s.focusPerson, focusPlace = s.focusPlace, preview = preview,
+                        focusPerson = if (scopeMatches) s.focusPerson else 0L, focusPlace = s.focusPlace, preview = preview,
                         onOpenPhotos = { id, name -> push(Screen.GPhotosTimeline(id, name)) },
                         onOpenActivitySource = { push(Screen.Channel(it.conversationId, "")) },
                         finderConversation = s.finderConversation,
-                        fromProfileMap = s.fromProfileMap,
+                        fromProfileMap = s.fromProfileMap && scopeMatches, profilePlacesAllowed = s.profilePlacesAllowed,
+                        profileContact = profileContact,
                         onOpenDevice = { id, title -> push(Screen.Channel(id, title)) })
                 }
                 Screen.GraphSettings -> GraphSettingsScreen(api, onBack = { pop() },
@@ -881,7 +894,7 @@ fun App(
                 }
                 MessageSpeechPlayback(api, messageSpeech, profiles.scopeId)
                 if (!platformCapabilities.nativeCodeNotifications) {
-                    OneTimeCodeBanner(api, onOpen = { id, title -> push(Screen.Channel(id, title)) })
+                    OneTimeCodeBanner(api, copyOneTimeCode, onOpen = { id, title -> push(Screen.Channel(id, title)) })
                 }
                 correctionItemId?.let { OneTimeCodeCorrectionDialog(api, it, onDismiss = { correctionItemId = null }) }
                 // LocalSend's explicit share-sheet entry point (localsend.md).
@@ -919,7 +932,7 @@ fun threadScreen(
         // An MCP client's activity chat (mcp-server.md "Client activity chats").
         t.kind == McpClientThreadKind -> Screen.McpClient(t.id.removePrefix("mcp:"))
         t.archiveReadOnly -> Screen.Channel(t.conversationId, t.title)
-        finderConversation != null -> Screen.Channel(finderConversation, t.title)
+        finderConversation != null && !t.finderUsesPersonChat -> Screen.Channel(finderConversation, t.title)
         t.kind == "person" && person != null -> Screen.Person(person)
         t.groupId != 0L -> Screen.Group(t.groupId, networks, accountIds)
         t.conversationKind == "event" && t.conversationId > 0 -> {

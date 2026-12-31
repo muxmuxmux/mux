@@ -339,7 +339,10 @@ above the composer, and the request submits only when the user sends.
   the current group and profile. The selected group supplies context. The prompt still controls any
   request to pick a sending route.
 - Person chat uses the open contact with its exact visible conversation routes. Person profile uses
-  the open contact. Calendar uses the displayed date and any open event.
+  the open contact. An explicit Send from the in-app floating panel over a chat, including a
+  merged chat, adds up to eight text messages in the visible timeline, newest first. The attachment includes short excerpts and
+  message times from only the checked conversation routes. Calendar uses the displayed date and
+  any open event.
 - Map uses the selected person and the place in focus. The map does not supply an unselected
   device location.
 - Other Mux pages supply only their fixed page identifier, without titles, input or private data.
@@ -351,9 +354,13 @@ can use that exact conversation for its session. Changing the chat, profile or p
 that context. An invocation from another app starts without Mux page context. Core checks the active
 profile, read permission, exact referenced records, and Incognito at submission and before each model call.
 Page context is a bounded [quoted-data attachment](prompts/muxai/interactive/includes/page-context.mustache) for that
-turn. Chat and email bodies, other people on the map, unseen addresses and unrelated events stay
-out of the attachment. The model can read the referenced conversation or event through the normal
-scoped tools if needed. Only the user's typed request instructs the assistant. Tool calls use the authenticated turn's
+turn. Email bodies, attachments, deleted messages, one-time codes, other people on the map,
+unseen addresses and unrelated events stay out of the attachment. The assistant uses relevant
+chat excerpts to understand requests such as creating a reminder. If details are missing, it can
+read the referenced conversation or event through the normal scoped tools before asking the user.
+The chat excerpts are never written to the Mux AI transcript as user messages, and they are
+unavailable to background turns. Only the user's typed request instructs the assistant.
+Tool calls use the authenticated turn's
 grants and existing approval settings, with exact action review where required.
 
 

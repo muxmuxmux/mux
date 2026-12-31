@@ -114,6 +114,9 @@ internal fun aboutLoadError(@Suppress("UNUSED_PARAMETER") serverMessage: String?
 private suspend fun Api.contactFields(personId: Long, profileId: String): ContactDetailsData =
     client.request("person.details", buildJsonObject { put("person_id", personId); put("profile_id", profileId) })
 
+internal suspend fun Api.profileMapAllowsCombinedSources(personId: Long, profileId: String): Boolean =
+    contactFields(personId, profileId).combinedSourcesVisible
+
 private suspend fun Api.changeContactField(
     personId: Long, profileId: String, draft: ContactFieldDraft, remove: Boolean = false,
 ): ContactDetailsData = client.request(if (remove) "person.detail_remove" else "person.detail_save", buildJsonObject {

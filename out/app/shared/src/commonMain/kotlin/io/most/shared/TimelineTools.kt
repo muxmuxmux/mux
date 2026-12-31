@@ -36,12 +36,19 @@ fun chipLabel(network: String): String = when (network) {
  * few seconds, so the sent message, which arrives a moment later, is shown too.
  */
 @Composable
-fun rememberScrollToNewest(listState: androidx.compose.foundation.lazy.LazyListState, newestId: Long?): () -> Unit {
+fun rememberScrollToNewest(
+    listState: androidx.compose.foundation.lazy.LazyListState,
+    newestId: Long?,
+    opener: UnreadOpener? = null,
+): () -> Unit {
     var armedUntil by androidx.compose.runtime.remember { androidx.compose.runtime.mutableLongStateOf(0L) }
     androidx.compose.runtime.LaunchedEffect(newestId, armedUntil) {
         if (nowMillis() < armedUntil) listState.scrollToItem(0)
     }
-    return { armedUntil = nowMillis() + 8_000 }
+    return {
+        opener?.keepUserPosition()
+        armedUntil = nowMillis() + 8_000
+    }
 }
 
 /**

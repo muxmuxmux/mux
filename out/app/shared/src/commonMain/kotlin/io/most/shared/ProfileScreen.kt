@@ -135,7 +135,7 @@ internal fun ProfileScreen(
     onOpenAddressMap: (PersonMapFocus, PersonMapPlace) -> Unit = { _, _ -> },
     onOpenEmail: (Long, String) -> Unit = { _, _ -> },
     onOpenDate: (Long) -> Unit = {},
-    onOpenPersonMap: (PersonMapFocus) -> Unit = {},
+    onOpenPersonMap: (ProfileMapOpening) -> Unit = {},
     onOpenPersonGraph: (Long) -> Unit = {},
     /** Custom → Pick on the map in the location picker (graph.md "Where people live"). */
     onPickLocation: (Long) -> Unit = {},
@@ -460,7 +460,7 @@ internal fun ProfileScreen(
         ContactDetailsPresentation(api, p.id, profileId, onProfileChanged = { scope.launch { load() } }) { details ->
             val mapEnabled = graphOn && !IncognitoState.on
             val showCombinedMap = mapEnabled && details.combinedSourcesVisible
-            val showMap = mapEnabled && (!p.isSelf || showCombinedMap)
+            val showMap = mapEnabled
             val profileMap = rememberProfileMap(api, p.id, showCombinedMap && !p.isSelf)
             val mapPreview = profileMap.focus
             val fieldActions = ProfileFieldActions(
@@ -511,7 +511,11 @@ internal fun ProfileScreen(
             val liveRead = rememberLivePositions(api, enabled = showMap && !p.isSelf && LocalScreenActive.current)
             val mapLive = liveRead.positions.filter { it.personId == p.id }
             val mapFocus = mapPreview ?: PersonMapFocus(p.id, p.displayName, p.avatar)
-            val hasMapPoints = mapFocus.points.isNotEmpty() || mapDevices.isNotEmpty() || mapLive.isNotEmpty()
+            val scopedPresence = LocalPersonPresence.current?.takeIf { it.profile == profileId }
+            val selfLocation = scopedPresence?.foregroundSelf?.takeIf { p.isSelf && showMap && LocalScreenActive.current }
+            ObserveRecentSelfLocation(api, selfLocation, profileId, enabled = selfLocation != null, expectedPersonId = p.id)
+            val selfFix = selfLocation?.location?.takeIf { it.marker.id == p.id }
+            val hasMapPoints = mapFocus.points.isNotEmpty() || mapDevices.isNotEmpty() || mapLive.isNotEmpty() || selfFix != null
             val content = ProfileContent(
                 isSelf = p.isSelf, identityRows = rows.size,
                 reachable = p.newChats.count { it.available || it.network == "steam" }, graphOn = graphOn,
@@ -657,8 +661,11 @@ internal fun ProfileScreen(
                                 }
                                 ProfileSection.Map -> ProfileCard(section) {
                                     if (hasMapPoints) {
-                                        ProfileMapPreview(api, mapFocus, mapDevices, mapLive, onOpenFinderMap) {
-                                            if (showCombinedMap) onOpenPersonMap(mapFocus) else onOpenMap("")
+                                        ProfileMapPreview(api, mapFocus, mapDevices, mapLive, selfFix, onOpenFinderMap) {
+                                            onOpenPersonMap(ProfileMapOpening(
+                                                MapPersonCard(p.id, p.displayName, p.avatar, "", MapsTarget()),
+                                                showCombinedMap, mapPreview.takeIf { showCombinedMap },
+                                            ))
                                         }
                                     } else {
                                         Text(when {
@@ -746,16 +753,16 @@ private fun ProfileHeader(
     starEnabled: Boolean,
     onStar: (Boolean) -> Unit,
 ) {
+    val story = contactStoryRing(p.id)
+    val storyAction = if (stories.isEmpty()) Modifier
+        else Modifier.clickable(onClickLabel = "View stories") { onStory(firstNewStory(stories)) }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.then(if (stories.isNotEmpty())
-            Modifier.clickable(onClickLabel = "View stories") { onStory(firstNewStory(stories)) }
-                .storyRing(true, stories.any { !it.viewed })
-            else Modifier)) {
+        Box(storyAction.contactStoryRing(story ?: stories.takeIf { it.isNotEmpty() }?.any { !it.viewed })) {
             val photoAction = if (p.avatar.isBlank()) "Choose photo" else "View profile photo"
-            Box(Modifier.clip(CircleShape).clickable(onClickLabel = photoAction, onClick = onPhoto),
+            Box(Modifier.clickable(onClickLabel = photoAction, onClick = onPhoto),
                 contentAlignment = Alignment.BottomEnd) {
                 if (p.avatar.isBlank()) PrioritizeAvatar(api, p.id)
-                Avatar(p.displayName, "", p.avatar, api, size = 88)
+                Avatar(p.displayName, "", p.avatar, api, size = 88, presence = contactPresence(p.id)?.label)
                 if (p.logoVerified) VerifiedBadge(24)
             }
         }

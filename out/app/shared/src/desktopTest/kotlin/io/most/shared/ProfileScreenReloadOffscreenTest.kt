@@ -75,10 +75,13 @@ class ProfileScreenReloadOffscreenTest {
         val account = "fixture-apple-account"
         var aggregateReads = 0
         var deviceVisible = false
-        val openedMaps = mutableListOf<String>()
+        val openedMaps = mutableListOf<ProfileMapOpening>()
         val openedDevices = mutableListOf<Long>()
+        val reportTime = nowMillis() - 60_000
         val device = FinderDeviceSummary(account, "applefindmy", "fixture-tablet", "Family tablet",
-            location = FinderLocation(40.0, -70.0), conversationId = 7, personId = 1,
+            lastSeenAt = reportTime, recordedAt = reportTime,
+            location = FinderLocation(40.0, -70.0, receivedAt = reportTime, observedAt = reportTime),
+            conversationId = 7, personId = 1,
             source = "provider", relationship = "family_shared", mapContact = FinderMapContact(1, "Alice", ""))
         val api = Api(object : CoreClient {
             override val events = events
@@ -114,8 +117,8 @@ class ProfileScreenReloadOffscreenTest {
                 CompositionLocalProvider(LocalGraph provides graph, LocalProfiles provides scoped,
                     LocalAccounts provides listOf(Account(account, network = "applefindmy"))) {
                     ProfileScreen(api, 1, onBack = {}, onMessage = {}, onMessageSteam = { _, _ -> }, onAllActivity = {},
-                        onEdit = {}, onOpenConversation = { _, _ -> }, onOpenMap = { openedMaps += it },
-                        onOpenFinderMap = { openedDevices += it }, onOpenPersonMap = { fail("Opened a combined map") })
+                        onEdit = {}, onOpenConversation = { _, _ -> }, onOpenMap = { fail("Opened the unfocused map") },
+                        onOpenFinderMap = { openedDevices += it }, onOpenPersonMap = { openedMaps += it })
                 }
             }
         }) { panel ->
@@ -134,7 +137,7 @@ class ProfileScreenReloadOffscreenTest {
             assertTrue(panel.shows("Open Map"))
             assertFalse(panel.shows("No locations available"))
             panel.click("Open Map")
-            assertEquals(listOf(""), openedMaps)
+            assertEquals(listOf(ProfileMapOpening(MapPersonCard(1, "Alice", "", "", MapsTarget()), false, null)), openedMaps)
             panel.click("Show on map")
             assertEquals(listOf(7L), openedDevices)
             assertEquals(0, aggregateReads)
@@ -146,6 +149,48 @@ class ProfileScreenReloadOffscreenTest {
             assertFalse(panel.shows("Family tablet"))
             assertTrue(panel.shows("No locations available"))
             assertEquals(0, aggregateReads)
+        }
+    }
+
+    @Test
+    fun myProfileShowsTheSamePrivatePhoneFixBesideItsVisibleDevice() = runTest {
+        val account = "fixture-device-account"
+        val reportTime = nowMillis() - 60_000
+        val device = FinderDeviceSummary(account, "applefindmy", "fixture-watch", "My watch",
+            location = FinderLocation(45.41, -75.71, receivedAt = reportTime, observedAt = reportTime),
+            conversationId = 27, personId = 7, source = "provider", inMyProfile = true,
+            mapContact = FinderMapContact(7, "My profile"))
+        val api = Api(object : CoreClient {
+            override val events = MutableSharedFlow<JsonObject>()
+            override suspend fun call(method: String, params: JsonObject): JsonElement = when (method) {
+                "people.me" -> buildJsonObject { put("person_id", 7L) }
+                "person.get" -> MostJson.encodeToJsonElement(PersonDetail(7L, "My profile", isSelf = true))
+                "person.details" -> buildJsonObject { put("combined_sources_visible", false) }
+                "finder.devices.list" -> MostJson.encodeToJsonElement(listOf(device))
+                "graph.map.person" -> fail("Restricted profile asked for combined locations")
+                else -> buildJsonArray {}
+            }
+        })
+        val self = ForegroundSelfPresence()
+        self.update(api, EverythingProfileId, RecentMapFix(MapPoint(45.4, -75.7), reportTime)) { true }
+        val presence = ScopedPersonPresence(EverythingProfileId, emptyList(), LiveMapRead(), FinderDevicesState(),
+            reportTime, emptyMap(), retryFinder = {}, foregroundSelf = self)
+        val graph = GraphUiState(api).apply { state = "on" }
+        MuxOffscreenPanel.test(content = {
+            CompositionLocalProvider(LocalGraph provides graph, LocalPersonPresence provides presence,
+                LocalAccounts provides listOf(Account(account, network = "applefindmy"))) {
+                ProfileScreen(api, 7, onBack = {}, onMessage = {}, onMessageSteam = { _, _ -> }, onAllActivity = {},
+                    onEdit = {}, onOpenConversation = { _, _ -> })
+            }
+        }) { panel ->
+            panel.frame()
+            assertTrue(panel.shows("Map"))
+            assertTrue(panel.shows("My live location"))
+            assertTrue(panel.shows("My watch"))
+            self.clear()
+            panel.frame()
+            assertFalse(panel.shows("My live location"))
+            assertTrue(panel.shows("My watch"))
         }
     }
 

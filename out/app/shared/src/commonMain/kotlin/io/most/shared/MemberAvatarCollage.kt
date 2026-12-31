@@ -178,11 +178,10 @@ internal fun ThreadPicture(thread: Thread, title: String, api: Api, size: Int = 
             CalendarEventPicture(thread.avatarMembers, api, size, networks, title = title, allDay = thread.previewEvent?.allDay == true)
         thread.kind != "person" && thread.conversationKind == "thread" && "github" in thread.networks ->
             GitHubThreadPicture(title, thread.avatar, thread.avatarMembers, api, size, networks)
-        else -> {
-            val presence = thread.personId?.takeIf { thread.kind == "person" }
-                ?.let { LocalPersonPresence.current?.people?.get(it)?.label }
-            GroupPicture(title, thread.avatar, thread.avatarMembers, api, size, networks, presence)
-        }
+        thread.kind == "person" && thread.personId != null ->
+            Avatar(title, networks.firstOrNull().orEmpty(), thread.avatar, api, size, networks,
+                presence = contactPresence(thread.personId)?.label)
+        else -> GroupPicture(title, thread.avatar, thread.avatarMembers, api, size, networks)
     }
 }
 

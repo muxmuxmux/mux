@@ -169,6 +169,8 @@ private class MacSayOutput : SpeechOutput {
     override fun positionMs(path: String): Int = 0
 }
 
+@Composable internal actual fun rememberRecentMapFix(): suspend () -> RecentMapFix? = { null }
+
 @Composable actual fun rememberLocationRequest(
     onLocation: (lat: Double, lng: Double) -> Unit, onError: (String) -> Unit, permissionError: String,
 ): () -> Unit = { onError(Unavailable) }

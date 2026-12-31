@@ -23,8 +23,12 @@ data class NearbyEndpoint(
     val label: String,
     val conversationId: Long = 0,
     val online: Boolean = false,
+    val personId: Long = 0,
+    val personName: String = "",
+    val personAvatar: String = "",
 ) {
     val key: String get() = "nearby:$network:${accountId.length}:$accountId:$id"
+    internal val tileKey: String get() = if (personId > 0) "nearby:person:$personId" else key
 }
 
 internal val nearbyEndpointNetworks = setOf("bitchat", "bonjour", "localsend", "kdeconnect")
@@ -33,7 +37,10 @@ private const val MuxChatEndpointNetwork = "muxchat"
 private val nearbyLocalEvents = setOf(
     "bitchat.state", "localsend.state", "localsend.devices", "kdeconnect.state", "nearby.visible", "nearby.endpoints_changed",
 )
-private val nearbyScopeEvents = setOf("profiles.changed", "devicesync.changed", "settings.changed", "core.ready", "desktop.connected")
+private val nearbyScopeEvents = setOf(
+    "profiles.changed", "devicesync.changed", "settings.changed", "core.ready", "desktop.connected",
+    "people.changed", "person.avatars_changed", "account.removed",
+)
 
 internal suspend fun Api.openNearbyEndpoint(profileId: String?, endpoint: NearbyEndpoint): Conversation =
     client.request("nearby.endpoint.open", buildJsonObject {
@@ -85,7 +92,17 @@ internal fun rememberNearbyEndpoints(api: Api, profileId: String?, visible: Bool
 }
 
 internal fun nearbyEndpointTiles(endpoints: List<NearbyEndpoint>, pins: List<Thread>): List<NearbyEndpoint> {
-    val pinConversations = pins.flatMap { it.conversationIds + it.conversationId }.toSet()
-    return endpoints.filter { it.conversationId == 0L || it.conversationId !in pinConversations }
-        .distinctBy { it.key }
+    val pinConversations = pins.flatMap { it.conversationIds + it.conversationId }.filter { it > 0 }.toSet()
+    val pinnedPeople = pins.mapNotNull { it.personId }.toSet()
+    val tiles = linkedMapOf<String, NearbyEndpoint>()
+    for (endpoint in endpoints) {
+        if (endpoint.personId in pinnedPeople || endpoint.conversationId in pinConversations) continue
+        val old = tiles[endpoint.tileKey]
+        if (old == null || !old.online && endpoint.online) tiles[endpoint.tileKey] = endpoint
+    }
+    return tiles.values.toList()
+}
+
+internal fun Conversation.nearbyContactChat(): Long? = threadPersonId?.takeIf {
+    it > 0 && kind == "dm" && threadKind == "person" && !archiveReadOnly
 }

@@ -27,7 +27,7 @@ class UnreadAnchorTest {
     @Test
     fun dividerRowEndsAtTheTop() {
         val heights = listOf(40, 120, 80, 200, 60, 30, 300, 90) // row 5 is the divider
-        val a = planDividerAtTop(5, 500, heights::get)
+        val a = planDividerAtTop(5, 500, height = heights::get)
         assertEquals(0, topOf(5, a, 500, heights))
     }
 
@@ -35,6 +35,11 @@ class UnreadAnchorTest {
     fun restsAtTheNewestWhenEverythingFits() {
         assertEquals(ListAnchor(0, 0), planDividerAtTop(3, 2_000) { 100 })
         assertEquals(ListAnchor(0, 0), planDividerAtTop(0, 800) { 100 })
+    }
+
+    @Test
+    fun dividerPlacementCountsOnlyTheSpacesBetweenRows() {
+        assertEquals(ListAnchor(1, 3), planDividerAtTop(row = 4, viewport = 209, spacing = 4) { 50 })
     }
 
     /** Pictures and emails below the divider grow after load; planning again keeps the divider on top. */

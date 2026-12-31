@@ -28,6 +28,27 @@ class PersonPresenceTest {
     }
 
     @Test
+    fun shortcutsReuseOnlyCurrentContactObservationsAndPreferRealOnlineAccounts() {
+        val now = 500_000L
+        val live = listOf(
+            LivePosition(personId = 2, name = "Alice", lat = 45.0, lng = -75.0, updatedTs = now - 1),
+            LivePosition(personId = 3, name = "Ren", lat = 45.0, lng = -75.0, updatedTs = now - 1),
+        )
+        val watch = FinderDeviceSummary(accountId = "fixture", provider = "applefindmy", deviceId = "watch",
+            name = "Watch", personId = 4, conversationId = 10, mapContact = FinderMapContact(4, "Jo"),
+            source = "provider", lastSeenAt = now - 1, location = FinderLocation(45.1, -75.0, current = true))
+        val online = listOf(OnlineContact(1, nearbyOnly = true), OnlineContact(2, nearbyOnly = true),
+            OnlineContact(3, name = "Ren", networks = listOf("discord")))
+        val finder = listOf(watch, watch.copy(personId = 5, deviceId = "other"), watch.copy(
+            personId = 6, conversationId = 12, mapContact = FinderMapContact(6, "Jamie"), lastSeenAt = 1,
+        ))
+        val scoped = ScopedPersonPresence("fixture", online, LiveMapRead(live), FinderDevicesState(devices = finder), now,
+            mapOf(7L to PersonPresence.SelfLive), {}, ForegroundSelfPresence())
+        assertEquals(listOf(online.last(), OnlineContact(2, "Alice", locationOnly = true),
+            OnlineContact(4, "Jo", locationOnly = true)), scoped.shortcutPeople())
+    }
+
+    @Test
     fun separateReportedPointsSurviveWithoutAHomeAndSelfReplacesOnlyItsOwnColocatedAlias() {
         val self = GraphMapPerson(1, "My profile", lat = 45.0, lon = -75.0, markerId = "self", selfFix = true)
         val ordinary = self.copy(markerId = "home", selfFix = false)

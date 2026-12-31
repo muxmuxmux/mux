@@ -31,7 +31,13 @@ fun AppUpdateCard() {
     val scope = rememberCoroutineScope()
     Card(Modifier.fillMaxWidth().padding(12.dp)) {
         Column(Modifier.padding(12.dp)) {
-            Text("Update available: ${offer.version}", style = MaterialTheme.typography.titleSmall)
+            val title = if (state.developerBuild) "Public GitHub release available" else "Update available"
+            Text("$title: ${offer.version}", style = MaterialTheme.typography.titleSmall)
+            if (state.developerBuild) {
+                Text("Installing the public build keeps your Mux data. ADB inspection of private app files requires a developer build.",
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(top = 4.dp))
+            }
             val notes = state.notes
             if (notes != null) {
                 Text(notes, style = MaterialTheme.typography.bodySmall,
@@ -49,7 +55,9 @@ fun AppUpdateCard() {
             }
             Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 when (state.status) {
-                    AppUpdateState.Status.Ready -> Button(onClick = { scope.launch { updater.install() } }) { Text("Install") }
+                    AppUpdateState.Status.Ready -> Button(onClick = { scope.launch { updater.install() } }) {
+                        Text(if (state.developerBuild) "Install GitHub release" else "Install")
+                    }
                     AppUpdateState.Status.Available -> Button(onClick = { scope.launch { updater.download() } }) {
                         Text(if (state.metered) "Download (uses mobile data)" else "Download")
                     }
@@ -74,7 +82,7 @@ fun AppUpdateRows(
     val updater = AppUpdates.updater.collectAsState().value ?: return
     val state by updater.state.collectAsState()
     if (!state.enabled) {
-        row("Updates", "Updates are off for development builds", null)
+        row("Updates", "GitHub updates require the official Mux signing certificate", null)
         return
     }
     AppUpdateCard()

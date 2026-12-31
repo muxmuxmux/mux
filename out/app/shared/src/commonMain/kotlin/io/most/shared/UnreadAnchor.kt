@@ -16,6 +16,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
+internal const val UnreadDividerRowKey = "unread"
+
 // Opening a timeline at its unread divider (views.md "Message bubbles"): the channel view, the
 // person view and merged groups.
 
@@ -46,6 +48,7 @@ class UnreadOpener internal constructor(private val scope: CoroutineScope) {
         private set
     private var opened = false
     private var manuallyMoved = false
+    private var keepPosition = false
     private var placement: kotlinx.coroutines.Job? = null
 
     /**
@@ -70,14 +73,36 @@ class UnreadOpener internal constructor(private val scope: CoroutineScope) {
         if (manuallyMoved) return
         val m = unreadMarkOf(items(), unreadBy, anchors) ?: return
         mark = m
-        placement = scope.launch { awaitListRow { rowOf(m) }?.let { listState.openAtRow(it) } }
+        if (!keepPosition) positionAtDivider(listState) { rowOf(m) }
+    }
+
+    /** Preserve a scroll or explicit message jump even while the unread anchor is loading. */
+    fun keepUserPosition() {
+        keepPosition = true
+        placement?.cancel()
+    }
+
+    internal fun jumpToDivider(listState: LazyListState, rowKeys: RowKeys) {
+        keepUserPosition()
+        positionAtDivider(listState) { rowKeys.indexOf(UnreadDividerRowKey) }
+    }
+
+    internal fun jumpToLatest(listState: LazyListState) {
+        keepUserPosition()
+        placement = scope.launch { listState.scrollToItem(0) }
+    }
+
+    private fun positionAtDivider(listState: LazyListState, rowOf: () -> Int) {
+        placement = scope.launch {
+            if (awaitListRow(row = rowOf) != null) listState.openAtRow(rowOf)
+        }
     }
 
     /** Moves the divider to a message the user just marked the chat unread from. */
     fun moveTo(itemId: Long, count: Int) {
         opened = true
         manuallyMoved = true
-        placement?.cancel()
+        keepUserPosition()
         mark = UnreadMark(itemId, count)
     }
 
@@ -109,11 +134,12 @@ data class ListAnchor(val index: Int, val offset: Int)
  * Pure, so the result never depends on a layout that is a frame behind; openAtRow applies it in one
  * scrollToItem call and plans again once the rows below the divider have their real heights.
  */
-fun planDividerAtTop(row: Int, viewport: Int, height: (Int) -> Int): ListAnchor {
+fun planDividerAtTop(row: Int, viewport: Int, spacing: Int = 0, height: (Int) -> Int): ListAnchor {
     if (row <= 0 || viewport <= 0) return ListAnchor(0, 0)
     var covered = 0
     for (j in row downTo 0) {
         covered += height(j).coerceAtLeast(0)
+        if (j < row) covered += spacing
         if (covered >= viewport) return ListAnchor(j, covered - viewport)
     }
     return ListAnchor(0, 0)
@@ -126,9 +152,12 @@ fun planDividerAtTop(row: Int, viewport: Int, height: (Int) -> Int): ListAnchor 
  * again until the plan holds. It keeps doing so while rows take their final size (pictures, emails),
  * until nothing has changed for [settleMs] or the user drags the list.
  */
-suspend fun LazyListState.openAtRow(row: Int, settleMs: Long = 2_500, maxMs: Long = 15_000) {
-    withTimeoutOrNull(5_000) { snapshotFlow { layoutInfo.totalItemsCount }.first { it > row } } ?: return
+internal suspend fun LazyListState.openAtRow(rowOf: () -> Int, settleMs: Long = 2_500, maxMs: Long = 15_000) {
+    withTimeoutOrNull(5_000) {
+        snapshotFlow { rowOf() in 0 until layoutInfo.totalItemsCount }.first { it }
+    } ?: return
     val known = HashMap<Int, Int>()
+    var measuredRow = -1
     fun learn() {
         for (it in layoutInfo.visibleItemsInfo) known[it.index] = it.size
     }
@@ -136,12 +165,18 @@ suspend fun LazyListState.openAtRow(row: Int, settleMs: Long = 2_500, maxMs: Lon
 
     /** Plans with what is measured and applies it; true when the list already rests there. */
     suspend fun place(): Boolean {
-        learn()
         val info = layoutInfo
-        val viewport = info.viewportEndOffset - info.viewportStartOffset
+        val row = rowOf()
+        if (row !in 0 until info.totalItemsCount) return true
+        if (measuredRow != row) {
+            known.clear()
+            measuredRow = row
+        }
+        learn()
+        val viewport = info.viewportEndOffset - info.afterContentPadding
         if (viewport <= 0) return false
         val avg = estimate()
-        val plan = planDividerAtTop(row, viewport) { known[it] ?: avg }
+        val plan = planDividerAtTop(row, viewport, info.mainAxisItemSpacing) { known[it] ?: avg }
         if (firstVisibleItemIndex == plan.index && firstVisibleItemScrollOffset == plan.offset) return true
         scrollToItem(plan.index, plan.offset)
         // Wait for the layout of that position before reading heights again.
@@ -160,12 +195,16 @@ suspend fun LazyListState.openAtRow(row: Int, settleMs: Long = 2_500, maxMs: Lon
             var passes = 0
             while (passes++ < 6 && !userMoved && !place()) Unit
             while (!userMoved) {
-                val changed = withTimeoutOrNull(settleMs) {
-                    snapshotFlow { layoutInfo.visibleItemsInfo.map { it.key to it.size } }.drop(1).first()
+                withTimeoutOrNull(settleMs) {
+                    snapshotFlow {
+                        val info = layoutInfo
+                        Triple(rowOf(), info.viewportEndOffset - info.afterContentPadding,
+                            info.visibleItemsInfo.map { it.key to it.size })
+                    }.drop(1).first()
                 } ?: break
                 if (userMoved) break
                 var again = 0
-                if (changed.isNotEmpty()) while (again++ < 3 && !userMoved && !place()) Unit
+                while (again++ < 3 && !userMoved && !place()) Unit
             }
         }
         watcher.cancel()

@@ -303,11 +303,15 @@ internal fun activeMapStoryRings(stories: List<GraphStoryPerson>, now: Long): Ma
     }
 }
 
-/** Draw from the app's existing profile-scoped story reads and hide a ring as soon as it expires. */
+internal class ContactStoryRings(val profile: String?, val people: Map<Long, Boolean>)
+
+internal val LocalContactStoryRings = androidx.compose.runtime.compositionLocalOf<ContactStoryRings?> { null }
+
+/** Draw from the current profile's existing story reads and hide a ring as soon as it expires. */
 @Composable
-internal fun rememberMapStoryRings(enabled: Boolean): Map<Long, Boolean> {
-    val profiles = LocalProfiles.current
-    val graph = LocalGraph.current
+internal fun rememberMapStoryRings(
+    enabled: Boolean, graph: GraphUiState? = LocalGraph.current, profiles: ProfileState? = LocalProfiles.current,
+): Map<Long, Boolean> {
     val stories = graph?.takeIf {
         enabled && profiles?.loaded != false && it.state == "on" && it.storiesLive && it.profileId == profiles?.scopeId
     }?.storyPeople.orEmpty()
@@ -323,12 +327,11 @@ internal fun rememberMapStoryRings(enabled: Boolean): Map<Long, Boolean> {
     return remember(stories, now) { activeMapStoryRings(stories, now) }
 }
 
-/** Whether a person has a status or story now, for the rings on hub rows and headers. */
 @Composable
-fun hasStory(personId: Long?): Boolean {
-    val g = LocalGraph.current ?: return false
-    return g.state == "on" && g.storyPeople.any { it.person.id == personId && it.unseenTs > 0 }
-}
+internal fun contactStoryRing(personId: Long?, profileId: String? = LocalProfiles.current?.scopeId): Boolean? =
+    personId?.let { LocalContactStoryRings.current?.takeIf { scoped -> scoped.profile == profileId }?.people?.get(it) }
+
+internal fun Modifier.contactStoryRing(unseen: Boolean?): Modifier = storyRing(unseen != null, unseen == true)
 
 /** The profile's stories strip: one thumbnail per status or story, oldest first. */
 @Composable
@@ -457,15 +460,15 @@ internal fun ChatStoryLine(api: Api, personId: Long?, name: String, onOpenProfil
 /** The ring marks an active story; tapping the picture opens the profile, where the stories are. */
 @Composable
 fun ChatStoryAvatar(api: Api, personId: Long, name: String, uri: String, network: String = "", onOpenProfile: (Long) -> Unit,
-    networks: List<String> = emptyList()) {
-    val graph = LocalGraph.current
-    val story = if (graph?.state == "on") graph.storyPeople.firstOrNull { it.person.id == personId && it.preview.key.isNotBlank() } else null
-    Box(Modifier.storyRing(story != null, story?.unseenTs?.let { it > 0 } == true)
-        .clickable(onClickLabel = "View profile") {
-            if (chatHeaderTap(hasStory = story != null) == ChatHeaderTap.Profile) onOpenProfile(personId)
-        }) {
+    networks: List<String> = emptyList(), profileId: String? = LocalProfiles.current?.scopeId,
+) {
+    val story = contactStoryRing(personId, profileId)
+    Box(Modifier.contactStoryRing(story).clickable(onClickLabel = "View profile") {
+        if (chatHeaderTap(hasStory = story != null) == ChatHeaderTap.Profile) onOpenProfile(personId)
+    }) {
         if (uri.isBlank()) PrioritizeAvatar(api, personId)
-        Avatar(name, network.ifBlank { networks.firstOrNull().orEmpty() }, uri, api, size = 34, networks = networks)
+        Avatar(name, network.ifBlank { networks.firstOrNull().orEmpty() }, uri, api, size = 34, networks = networks,
+            presence = contactPresence(personId, profileId)?.label)
     }
 }
 

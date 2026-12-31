@@ -27,7 +27,11 @@ type nearbyEndpoint struct {
 	nearbyEndpointKey
 	Label          string `json:"label"`
 	ConversationID int64  `json:"conversation_id,omitempty"`
+	PersonID       int64  `json:"person_id,omitempty"`
+	PersonName     string `json:"person_name,omitempty"`
+	PersonAvatar   string `json:"person_avatar,omitempty"`
 	Online         bool   `json:"online,omitempty"`
+	ownMux         bool
 }
 
 type nearbyRoute struct {
@@ -195,6 +199,8 @@ func (c *Core) resolveNearbyEndpoints(ctx context.Context, profileID string, tar
 			(route.Network != muxChatNetwork || muxChatConversation(conv)) &&
 			(archived[store.ThreadIDOf(conv)] == 0 || conv.LastActivityTS > archived[store.ThreadIDOf(conv)])
 	}
+	var personIDs []int64
+	seenPeople := map[int64]bool{}
 	for _, route := range routes {
 		if target != nil && route.nearbyEndpointKey != *target {
 			continue
@@ -214,6 +220,14 @@ func (c *Core) resolveNearbyEndpoints(ctx context.Context, profileID string, tar
 			if target != nil && route.Network != muxChatNetwork {
 				return conv, nil
 			}
+			if conv.ThreadKind == "person" && conv.ThreadPersonID != nil && !conv.ArchiveReadOnly {
+				personID := *conv.ThreadPersonID
+				if !seenPeople[personID] {
+					personIDs = append(personIDs, personID)
+					seenPeople[personID] = true
+				}
+				route.PersonID = personID
+			}
 		} else if route.Network == muxChatNetwork {
 			proposed := &store.Conversation{AccountID: route.AccountID, Network: route.Network, NativeID: route.nativeID, Kind: "dm"}
 			if !membership.In(proposed, profileID) {
@@ -222,6 +236,14 @@ func (c *Core) resolveNearbyEndpoints(ctx context.Context, profileID string, tar
 		}
 		if target != nil {
 			id, err := route.open(ctx)
+			if err != nil {
+				return nil, err
+			}
+			membership, err = c.Store.LoadMembership(ctx)
+			if err != nil {
+				return nil, err
+			}
+			archived, err = c.Store.ArchivedThreads(ctx)
 			if err != nil {
 				return nil, err
 			}
@@ -240,6 +262,32 @@ func (c *Core) resolveNearbyEndpoints(ctx context.Context, profileID string, tar
 	}
 	if target != nil {
 		return nil, errNearbyEndpointUnavailable
+	}
+	people, err := c.peopleReads.Summaries(ctx, personIDs)
+	if err != nil {
+		return nil, err
+	}
+	for i := range out {
+		endpoint := &out[i]
+		person := people[endpoint.PersonID]
+		if person == nil {
+			endpoint.PersonID = 0
+			continue
+		}
+		if endpoint.Network == muxChatNetwork {
+			own, err := c.peopleReads.OwnMuxChat(ctx, endpoint.ID)
+			if err != nil {
+				return nil, err
+			}
+			if person.IsSelf != (own && endpoint.ownMux) {
+				endpoint.PersonID = 0
+				continue
+			}
+		}
+		endpoint.PersonName, endpoint.PersonAvatar = person.DisplayName, person.Avatar
+		if person.IsSelf {
+			endpoint.PersonName = "Me"
+		}
 	}
 	sort.Slice(out, func(i, j int) bool {
 		a, b := out[i], out[j]

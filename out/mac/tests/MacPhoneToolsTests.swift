@@ -54,6 +54,17 @@ enum MacPhoneToolsTests {
         precondition(r["outcome"] as? String == "ok" && device.copied == ["Hello Alice"])
         precondition(tools.run("phone.clipboard.copy_text", args: ["text": String(repeating: "a", count: 1025)])["outcome"] as? String == "unavailable")
 
+        let now: Int64 = 10_000
+        precondition(SystemMacPhoneDevice.copyOneTimeCode("284160", expiresAt: now + 1000, now: now, write: device.copyConcealed))
+        precondition(device.copied == ["Hello Alice", "284160"])
+        precondition(!SystemMacPhoneDevice.copyOneTimeCode("284160", expiresAt: now, now: now) { _ in
+            preconditionFailure("An expired code was sent to the clipboard")
+        })
+        precondition(!SystemMacPhoneDevice.copyOneTimeCode("bad clip", expiresAt: now + 1000, now: now) { _ in
+            preconditionFailure("An invalid code was sent to the clipboard")
+        })
+        precondition(!SystemMacPhoneDevice.copyOneTimeCode("284160", expiresAt: now + 1000, now: now) { _ in false })
+
         precondition(tools.run("phone.tts.speak", args: ["text": "Hi Bob"])["outcome"] as? String == "ok")
         tools.stop()
         precondition(device.stops == 1)

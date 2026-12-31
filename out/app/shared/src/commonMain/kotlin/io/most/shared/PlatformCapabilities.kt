@@ -14,6 +14,7 @@ internal data class PlatformCapabilities(
     val refreshButton: Boolean = false,
     val inPaneEmailReader: Boolean = false,
     val nativeCodeNotifications: Boolean = false,
+    val separateMediaViewerWindow: Boolean = false,
 )
 
 internal expect val platformCapabilities: PlatformCapabilities

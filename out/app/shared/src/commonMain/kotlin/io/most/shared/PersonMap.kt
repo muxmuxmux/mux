@@ -3,6 +3,7 @@ package io.most.shared
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -38,7 +39,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -46,6 +51,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -131,6 +138,8 @@ internal suspend fun Api.mapPersonMatches(query: String, profileId: String = Glo
 
 internal data class ProfileMapRead(val focus: PersonMapFocus? = null, val loading: Boolean = false, val failed: Boolean = false)
 
+internal data class ProfileMapOpening(val person: MapPersonCard, val combinedAllowed: Boolean, val preview: PersonMapFocus?)
+
 @Composable
 internal fun rememberProfileMap(api: Api, personId: Long, enabled: Boolean): ProfileMapRead {
     val profileId = LocalProfiles.current?.active ?: GlobalProfileId
@@ -180,7 +189,7 @@ internal fun MapsTarget.mapPoint(): MapPoint? {
 internal fun fitPersonMap(
     points: List<MapPoint>, width: Double, height: Double, tilePx: Double,
     margin: Double, topInset: Double = 0.0, bottomInset: Double = 0.0, singleZoom: Double = 12.0,
-    photoBounds: PersonMapBounds? = null,
+    photoBounds: PersonMapBounds? = null, leftInset: Double = 0.0, rightInset: Double = 0.0,
 ): GeoCamera? {
     if (width <= 0 || height <= 0 || tilePx <= 0) return null
     val known = points.filter { it.lat.isFinite() && it.lon.isFinite() }
@@ -216,14 +225,16 @@ internal fun fitPersonMap(
     val yMin = ys.min()
     val yMax = ys.max()
     val dy = yMax - yMin
-    val freeWidth = (width - 2 * margin).coerceAtLeast(width * .25)
+    val unobscuredWidth = width - leftInset - rightInset
+    if (unobscuredWidth <= 0) return null
+    val freeWidth = (unobscuredWidth - 2 * margin).coerceAtLeast(unobscuredWidth * .25)
     val freeHeight = (height - topInset - bottomInset - 2 * margin).coerceAtLeast(height * .25)
     val scale = minOf(freeWidth / (dx.coerceAtLeast(1e-10) * tilePx), freeHeight / (dy.coerceAtLeast(1e-10) * tilePx))
     val zoom = (ln(scale) / ln(2.0)).coerceAtMost(singleZoom)
     val lon = MapProjection.lngOf((left + dx / 2).mod(1.0))
     val lat = MapProjection.latOf((yMax + yMin) / 2)
     val base = GeoCamera(lat, lon, zoom).capped()
-    return MapProjection(base, tilePx, width, height).moved(0.0, (topInset - bottomInset) / 2)
+    return MapProjection(base, tilePx, width, height).moved((leftInset - rightInset) / 2, (topInset - bottomInset) / 2)
 }
 
 internal data class ProfileMapFrame(val camera: GeoCamera, val places: List<PersonMapPlace>, val photos: List<GPhotosPersonPhoto>)
@@ -321,6 +332,10 @@ internal fun MapLocationRow(detail: MapLocationDetail, expanded: Boolean = false
 }
 
 internal const val PlacePinTargetDp = 48f
+internal fun mapPlaceSymbolDp(zoom: Double): Float = (mapPersonDp(zoom) * .55f).coerceIn(16f, 24f)
+
+internal fun hitMapPlace(pins: List<Pair<PersonMapPlace, Offset>>, tap: Offset, radius: Float): PersonMapPlace? =
+    pins.lastOrNull { (_, point) -> (tap - point).getDistanceSquared() < radius * radius }?.first
 
 internal fun positionedPlacePins(places: List<PersonMapPlace>, projection: MapProjection, density: Float,
     compact: Boolean = false,
@@ -345,7 +360,7 @@ internal fun positionedPlacePins(places: List<PersonMapPlace>, projection: MapPr
 internal fun PersonMapPins(
     places: List<PersonMapPlace>, camera: GeoCamera, selectedId: String?, onSelect: (PersonMapPlace) -> Unit,
     modifier: Modifier = Modifier, onVisiblePinDrawn: (() -> Unit)? = null, compact: Boolean = false,
-    onHover: ((PersonMapPlace) -> Unit)? = null,
+    canvasHandlesTap: Boolean = false,
 ) {
     val density = LocalDensity.current
     BoxWithConstraints(modifier.clipToBounds()) {
@@ -356,14 +371,19 @@ internal fun PersonMapPins(
         val tile = with(density) { 256.dp.toPx() }
         val projection = MapProjection(camera, tile.toDouble(), w.toDouble(), h.toDouble())
         val pins = remember(places, camera, w, h, density, compact) { positionedPlacePins(places, projection, density.density, compact) }
-        val symbol = (mapPersonDp(camera.zoom) * .55f).coerceIn(16f, 24f).dp
+        val symbol = mapPlaceSymbolDp(camera.zoom).dp
         val colors = MaterialTheme.colorScheme
         for ((place, point) in pins) {
             if (point.x !in -radius..(w + radius) || point.y !in -radius..(h + radius)) continue
             val selected = selectedId == place.id
-            val hover = if (onHover == null) Modifier else Modifier.mapMouseHover(PointerEventType.Enter) { onHover(place) }
+            val action = if (canvasHandlesTap) Modifier.semantics {
+                onClick(place.label) { onSelect(place); true }
+            }.onKeyEvent { event ->
+                if (event.type != KeyEventType.KeyUp || (event.key != Key.Enter && event.key != Key.Spacebar)) false
+                else { onSelect(place); true }
+            }.focusable() else Modifier.clickable(onClickLabel = place.label) { onSelect(place) }
             Box(Modifier.absoluteOffset { IntOffset((point.x - radius).roundToInt(), (point.y - radius).roundToInt()) }
-                .size(target).then(hover).clickable(onClickLabel = place.label) { onSelect(place) }, contentAlignment = Alignment.Center) {
+                .size(target).then(action), contentAlignment = Alignment.Center) {
                 val visiblePin = if (onVisiblePinDrawn != null && point.x in 0f..w && point.y in 0f..h) {
                     Modifier.drawWithContent {
                         drawContent()
@@ -382,7 +402,7 @@ internal fun PersonMapPins(
 
 @Composable
 internal fun ProfileMapPreview(api: Api, focus: PersonMapFocus, devices: List<FinderDeviceSummary>,
-    live: List<LivePosition>, onOpenDeviceMap: (Long) -> Unit, onOpenMap: () -> Unit,
+    live: List<LivePosition>, self: SelfMapLocation?, onOpenDeviceMap: (Long) -> Unit, onOpenMap: () -> Unit,
 ) {
     val density = LocalDensity.current
     val opens = rememberMapsOpener()
@@ -393,10 +413,21 @@ internal fun ProfileMapPreview(api: Api, focus: PersonMapFocus, devices: List<Fi
     val accounts = LocalAccounts.current
     val active = LocalScreenActive.current
     val reportTime = finderMapTime(devices, active)
-    val markers = remember(devices, reportTime, live) { finderContactMarkers(devices, reportTime) + liveContactMarkers(live) }
+    val selfMarker = self?.marker?.takeIf { active && !IncognitoState.on && it.id == focus.personId }
+    val markers = remember(devices, reportTime, live, selfMarker) {
+        val people = finderContactMarkers(devices, reportTime) + liveContactMarkers(live)
+        if (selfMarker == null) people else people + (selfMarker.stableKey to selfMarker)
+    }
     val presence = LocalPersonPresence.current?.people.orEmpty().takeIf { active && !IncognitoState.on }.orEmpty()
-    val stories = rememberMapStoryRings(active && !IncognitoState.on)
-    val observations = remember(devices, live) { devices.mapNotNull { it.savedMapPoint() } + live.map { MapPoint(it.lat, it.lng) } }
+    val stories = LocalContactStoryRings.current?.people.orEmpty().takeIf { active && !IncognitoState.on }.orEmpty()
+    val observations = remember(devices, live, selfMarker) {
+        devices.mapNotNull(FinderDeviceSummary::savedMapPoint) + live.map { MapPoint(it.lat, it.lng) } +
+            listOfNotNull(selfMarker?.let { MapPoint(it.lat, it.lon) })
+    }
+    val labelTime = MinuteClock.now
+    val observationLabels = remember(devices, live, self, selfMarker, labelTime) {
+        mapObservationLabels(devices, live, self.takeIf { selfMarker != null }, labelTime)
+    }
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         BoxWithConstraints(Modifier.fillMaxWidth().height(205.dp).clip(RoundedCornerShape(12.dp))) {
             val frame = remember(focus, observations, maxWidth, maxHeight, density) {
@@ -411,14 +442,14 @@ internal fun ProfileMapPreview(api: Api, focus: PersonMapFocus, devices: List<Fi
                 } }
                 WorldPeopleMap(api, GraphMapData(people = markers), frame.camera, onCamera = {}, modifier = Modifier.matchParentSize(),
                     onPerson = {
-                        if (it.liveShare) onOpenMap() else {
+                        if (it.liveShare || it.selfFix) onOpenMap() else {
                             selectedObservation = it.observationId
                             activePhoto = null
                             activePlaceId = null
                         }
                     },
                     photos = previewCells, interactive = false, cachedTilesOnly = true, placePins = frame.places,
-                    presence = presence, stories = stories, onPhotos = { cells ->
+                    presence = presence, stories = stories, observationLabels = observationLabels, onPhotos = { cells ->
                         activePhoto = cells.firstOrNull()?.key?.toIntOrNull()?.let { frame.photos.getOrNull(it) }
                         activePlaceId = null
                         selectedObservation = null
@@ -437,6 +468,10 @@ internal fun ProfileMapPreview(api: Api, focus: PersonMapFocus, devices: List<Fi
         for (place in focus.places.filter { it.addressSources.isNotEmpty() }) {
             Text(place.address.ifBlank { place.label }, style = MaterialTheme.typography.bodyMedium)
             for (source in place.addressSources) Text(source.description(), style = MaterialTheme.typography.bodySmall)
+        }
+        if (selfMarker != null && self != null) {
+            Text(PersonPresence.SelfLive.label, style = MaterialTheme.typography.bodyMedium)
+            FriendlyTime(self.observedAt, style = MaterialTheme.typography.bodySmall, prefix = "Location checked ")
         }
         for (device in devices) key(device.conversationId) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
@@ -477,7 +512,9 @@ internal fun PersonMapCard(
                 if (person != null) {
                     Row(Modifier.weight(1f).then(if (onProfile != null) Modifier.clickable(onClickLabel = "Open profile", onClick = onProfile) else Modifier).padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically) {
-                        Avatar(person.name, "", person.avatar, api, size = 36)
+                        Box(Modifier.contactStoryRing(contactStoryRing(person.personId))) {
+                            Avatar(person.name, "", person.avatar, api, size = 36, presence = contactPresence(person.personId)?.label)
+                        }
                         Spacer(Modifier.width(8.dp))
                         Text(person.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }

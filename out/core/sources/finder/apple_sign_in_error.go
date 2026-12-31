@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 
 	"github.com/portpowered/go-icloud/pkg/icloud"
 )
@@ -82,6 +83,9 @@ func appleRefreshFailure(stage, operation string, err error) *AppleRefreshFailur
 	switch {
 	case errors.Is(err, ErrSignIn):
 		failure.Kind, failure.cause = "authentication-required", ErrSignIn
+	case stage == "renew" && failure.Status == http.StatusMisdirectedRequest && failure.Kind != "rate-limited":
+		// The saved-session request was refused. This status does not establish revoked credentials.
+		failure.Kind = "renewal-refused"
 	case failure.Kind == "unknown":
 		failure.Kind = "unavailable"
 	}

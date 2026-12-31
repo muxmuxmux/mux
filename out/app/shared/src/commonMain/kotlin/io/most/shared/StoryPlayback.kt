@@ -34,22 +34,17 @@ internal fun storyBackward(index: Int, hasPreviousPerson: Boolean): StoryStep = 
     else -> StoryStep.Item(0)
 }
 
-/**
- * The people the strip's story viewer plays through, left to right (views.md "Pinning"): the new
- * story tiles, statuses, then the viewed story tiles. Pinned people open their chat, so they are
- * not part of it. Friend statuses open a profile rather than the viewer, so they are skipped.
- */
-internal fun storyViewOrder(pins: List<Thread>, stories: List<GraphStoryPerson>): List<GraphStoryPerson> {
-    val tiles = stripTiles(pins, stories, emptyList(), emptyList(), emptyList()).mapNotNull {
-        when (it) {
-            is StripTile.Story -> it.entry
-            is StripTile.Status -> it.entry
-            else -> null
-        }
+/** The story viewer follows the shortcuts the user actually sees, in their strip order. */
+internal fun storyViewOrder(tiles: List<StripTile>): List<GraphStoryPerson> = tiles.mapNotNull {
+    when (it) {
+        is StripTile.Story -> it.entry
+        is StripTile.Status -> it.entry
+        else -> null
     }
-    val seen = HashSet<Long>()
-    return tiles.filter { it.preview.key.isNotBlank() && !it.preview.isFriendStatus && seen.add(it.stripId) }
-}
+}.filter { it.preview.key.isNotBlank() && !it.preview.isFriendStatus }
+
+internal fun storyViewOrder(pins: List<Thread>, stories: List<GraphStoryPerson>): List<GraphStoryPerson> =
+    storyViewOrder(stripTiles(pins, stories, emptyList(), emptyList(), emptyList()))
 
 /** A story viewer opened from the strip keeps its original order during playback. */
 internal data class StripStoryOpen(

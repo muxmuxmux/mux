@@ -3,6 +3,7 @@ package store
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"slices"
 	"sort"
 	"strings"
@@ -86,6 +87,9 @@ type Thread struct {
 	// TrackingType is a tracking chat's type ("deliveries", "flights", …, "trips"), for the rail's
 	// Deliveries and Travel groups (views.md "Channel rail").
 	TrackingType string `json:"tracking_type,omitempty"`
+	// FinderUsesPersonChat keeps a linked contact on the person thread even when the current
+	// filter shows only one of its device channels.
+	FinderUsesPersonChat bool `json:"finder_uses_person_chat,omitempty"`
 }
 
 type ThreadUnread struct {
@@ -129,6 +133,8 @@ type HubFilter struct {
 	// rail's Deliveries and Travel groups (views.md "Channel rail").
 	TrackingTypes []string `json:"tracking_types,omitempty"`
 	Limit         int      `json:"limit,omitempty"`
+	// PinsInActivityOrder keeps pinned chats in the same paged order as other chats.
+	PinsInActivityOrder bool `json:"pins_in_activity_order,omitempty"`
 
 	// SearchTitles includes visible member chat titles for search.
 	SearchTitles bool `json:"-"`
@@ -138,8 +144,9 @@ type HubFilter struct {
 	PersonIDs []int64 `json:"-"`
 
 	// PageAfter and Supplemental are supplied only by the app-local paged view.
-	PageAfter    *HubThreadCursor `json:"-"`
-	Supplemental []*Thread        `json:"-"`
+	PageAfter       *HubThreadCursor `json:"-"`
+	Supplemental    []*Thread        `json:"-"`
+	PinsInStripOnly bool             `json:"-"`
 
 	// Mute beyond the chats' own flag (views.md "Hub list"), filled by the API: muted accounts
 	// (account settings) and the conversations and persons of muted profiles.
@@ -222,6 +229,8 @@ func (t *Thread) HubCursor(showPins bool) HubThreadCursor {
 	return cursor
 }
 
+func (f HubFilter) PinsFirst() bool { return len(f.Networks) == 0 && !f.PinsInActivityOrder }
+
 func compareHubCursor(a, b HubThreadCursor) int {
 	return cmp.Or(
 		cmp.Compare(a.Section, b.Section),
@@ -235,6 +244,16 @@ func compareHubCursor(a, b HubThreadCursor) int {
 
 // ListThreads returns the hub in activity order, with pins first outside network filters.
 func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error) {
+	return s.listThreads(ctx, f, nil)
+}
+
+// ListThreadsWithPinStrip returns the page and its full eligible pin strip from the same read.
+func (s *Store) ListThreadsWithPinStrip(ctx context.Context, f HubFilter) (rows, pins []*Thread, err error) {
+	rows, err = s.listThreads(ctx, f, &pins)
+	return rows, pins, err
+}
+
+func (s *Store) listThreads(ctx context.Context, f HubFilter, pinStrip *[]*Thread) ([]*Thread, error) {
 	phases := newListPhases()
 	// A pending message request lives in Requests, not in the hub (requests.md).
 	where := []string{`c.last_activity_ts > 0`, `c.kind <> 'story_feed'`, `NOT EXISTS (SELECT 1 FROM most_request_chat rc WHERE rc.conversation_id = c.id)`,
@@ -328,6 +347,12 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 	convs, err = s.preferLiveArchiveChats(ctx, convs)
 	if err != nil {
 		return nil, err
+	}
+	if f.IsHubList() && !f.SearchTitles {
+		convs, err = s.preferLiveDeviceSyncChats(ctx, convs)
+		if err != nil {
+			return nil, err
+		}
 	}
 	phases.mark("membership")
 	mentions, err := s.UnreadMentions(ctx)
@@ -519,7 +544,20 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 	}
 	phases.mark("decorate")
 	out = append(out, f.Supplemental...)
-	showPins := len(f.Networks) == 0
+	if pinStrip != nil {
+		for _, row := range out {
+			if row.Pinned {
+				*pinStrip = append(*pinStrip, row)
+			}
+		}
+		slices.SortFunc(*pinStrip, func(a, b *Thread) int {
+			return compareHubCursor(a.HubCursor(true), b.HubCursor(true))
+		})
+	}
+	if f.PinsInStripOnly {
+		out = slices.DeleteFunc(out, func(row *Thread) bool { return row.Pinned })
+	}
+	showPins := f.PinsFirst()
 	slices.SortFunc(out, func(a, b *Thread) int {
 		return compareHubCursor(a.HubCursor(showPins), b.HubCursor(showPins))
 	})
@@ -531,15 +569,31 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 	if f.Limit > 0 && len(out) > f.Limit {
 		out = out[:f.Limit]
 	}
-	if err := s.addReachableNetworks(ctx, out, f.ProfileID); err != nil {
+	toDecorate := out
+	if pinStrip != nil && len(*pinStrip) > 0 {
+		toDecorate = slices.Clone(out)
+		inPage := make(map[*Thread]bool, len(out))
+		for _, row := range out {
+			inPage[row] = true
+		}
+		for _, pin := range *pinStrip {
+			if !inPage[pin] {
+				toDecorate = append(toDecorate, pin)
+			}
+		}
+	}
+	if err := s.addReachableNetworks(ctx, toDecorate, f.ProfileID); err != nil {
+		return nil, err
+	}
+	if err := s.applyFinderPersonChats(ctx, toDecorate); err != nil {
 		return nil, err
 	}
 	phases.mark("reachable_sort")
-	if err = s.applyGroupAvatarMembers(ctx, out); err != nil {
+	if err = s.applyGroupAvatarMembers(ctx, toDecorate); err != nil {
 		return nil, err
 	}
 	var participantThreadIDs []int64
-	for _, thread := range out {
+	for _, thread := range toDecorate {
 		if thread.PersonID == nil && (thread.ConversationKind == "email_thread" ||
 			thread.ConversationKind == "thread" && containsStr(thread.Networks, GitHubNetwork)) {
 			participantThreadIDs = append(participantThreadIDs, thread.ConversationID)
@@ -550,13 +604,13 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 	if err != nil {
 		return nil, err
 	}
-	for _, thread := range out {
+	for _, thread := range toDecorate {
 		if members := threadMembers[thread.ConversationID]; len(members) > 0 {
 			thread.AvatarMembers = members
 		}
 	}
 	phases.mark("thread_members")
-	if err = s.applyCalendarAvatarMembers(ctx, out, f.ProfileID); err != nil {
+	if err = s.applyCalendarAvatarMembers(ctx, toDecorate, f.ProfileID); err != nil {
 		return nil, err
 	}
 	phases.mark("calendar_avatars")
@@ -921,6 +975,42 @@ func threadMembership(threadID string) (string, int64, error) {
 	}
 	return `(NOT (c.thread_kind = 'person' AND c.thread_person_id IS NOT NULL) AND
 		CASE WHEN c.thread_kind = 'group' AND c.thread_group_id IS NOT NULL THEN c.thread_group_id ELSE c.id END = ?)`, id, nil
+}
+
+func (s *Store) applyFinderPersonChats(ctx context.Context, threads []*Thread) error {
+	candidates := map[int64]*Thread{}
+	var ids []int64
+	for _, thread := range threads {
+		if thread.PersonID == nil || len(thread.Networks) != 1 || len(thread.ConversationIDs) != 1 {
+			continue
+		}
+		if network := thread.Networks[0]; network != AppleFindMyNetwork && network != GoogleFindHubNetwork {
+			continue
+		}
+		personID := *thread.PersonID
+		candidates[personID] = thread
+		ids = append(ids, personID)
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	raw, _ := json.Marshal(ids)
+	rows, err := s.queryer().QueryContext(ctx, `SELECT p.id FROM most_person p
+		WHERE p.id IN (SELECT value FROM json_each(?)) AND (p.is_self OR EXISTS (
+			SELECT 1 FROM most_person_identity pi WHERE pi.person_id = p.id LIMIT 1 OFFSET 1
+		))`, string(raw))
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		if err = rows.Scan(&id); err != nil {
+			return err
+		}
+		candidates[id].FinderUsesPersonChat = true
+	}
+	return rows.Err()
 }
 
 // addReachableNetworks fills each person thread's ReachableNetworks: the networks where an account

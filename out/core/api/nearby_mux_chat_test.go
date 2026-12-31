@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"most/core/devicesync"
+	"most/core/people"
 	"most/core/store"
 )
 
@@ -133,5 +134,81 @@ func TestNearbyMuxChatShowsOnlyTheExactPermittedOnlinePeer(t *testing.T) {
 	}
 	if _, err := tap(work.ID, key, staleRoutes); !errors.Is(err, errNearbyEndpointUnavailable) {
 		t.Fatalf("revoked grant did not refuse a previously listed endpoint: %v", err)
+	}
+}
+
+func TestNearbyMuxOpenUsesExactCanonicalContactAndKeepsDeviceRoutes(t *testing.T) {
+	c, _ := newBareCore(t)
+	ctx := c.ctx
+	first, second, other := strings.Repeat("a", 64), strings.Repeat("b", 64), strings.Repeat("c", 64)
+	peers := &fixtureMuxNearbyPeers{
+		peers: []devicesync.Peer{
+			{ID: first, Name: "Example device", Purpose: "history_and_messages", Connected: true},
+			{ID: second, Name: "Example device", Purpose: "history_and_messages", Connected: true},
+			{ID: other, Name: "Example device", Purpose: devicesync.PurposeMessages, Connected: true},
+		},
+		granted: map[string]bool{first: true, second: true, other: true},
+	}
+	c.people.SetOwnMuxDevicePeers([]string{first, second})
+	c.peopleReads.SetOwnMuxDevicePeers([]string{first, second})
+	read := func() []nearbyEndpoint {
+		t.Helper()
+		result, err := c.resolveNearbyEndpoints(ctx, store.GlobalProfile, nil, c.nearbyMuxChatRoutes(peers, store.GlobalProfile))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result.([]nearbyEndpoint)
+	}
+	tap := func(peer string) *store.Conversation {
+		t.Helper()
+		key := nearbyEndpointKey{muxChatNetwork, muxChatAccount(peer), peer}
+		result, err := c.resolveNearbyEndpoints(ctx, store.GlobalProfile, &key, c.nearbyMuxChatRoutes(peers, store.GlobalProfile))
+		if err != nil {
+			t.Fatal(err)
+		}
+		conv := result.(*store.Conversation)
+		if conv.AccountID != key.AccountID || conv.NativeID != muxChatNative(peer) || conv.ThreadPersonID == nil {
+			t.Fatalf("nearby open lost the exact channel or person: %+v", conv)
+		}
+		return conv
+	}
+	for _, row := range read() {
+		if row.ConversationID != 0 || row.PersonID != 0 {
+			t.Fatal("listing new devices should not assign a conversation or person")
+		}
+	}
+	one, two := tap(first), tap(second)
+	selves, err := c.Store.SelfPersonIDs(ctx)
+	if err != nil || len(selves) != 1 || *one.ThreadPersonID != selves[0] || *two.ThreadPersonID != selves[0] || one.ID == two.ID {
+		t.Fatalf("first taps did not return the one canonical Me with two exact routes: %v", err)
+	}
+	remaining := tap(other)
+	if *remaining.ThreadPersonID == selves[0] {
+		t.Fatal("a same-name messages-only peer was merged under Me")
+	}
+	rows := read()
+	if len(rows) != 3 || rows[0].PersonID != selves[0] || rows[1].PersonID != selves[0] ||
+		rows[0].PersonName != "Me" || rows[1].PersonName != "Me" || rows[2].PersonID != *remaining.ThreadPersonID {
+		t.Fatalf("nearby endpoints projected the wrong canonical people: %+v", rows)
+	}
+
+	if _, err = c.people.MarkSelfRef(ctx, people.Ref{Network: muxChatNetwork, NativeID: first}, people.SelfNotMine); err != nil {
+		t.Fatal(err)
+	}
+	separate := tap(first)
+	if *separate.ThreadPersonID == selves[0] || *tap(second).ThreadPersonID != selves[0] {
+		t.Fatal("the explicit Not me choice did not remove only the exact device from Me")
+	}
+	if _, _, err = c.people.Merge(ctx, []int64{*separate.ThreadPersonID, *remaining.ThreadPersonID}, nil); err != nil {
+		t.Fatal(err)
+	}
+	linkedOne, linkedOther := tap(first), tap(other)
+	if *linkedOne.ThreadPersonID != *linkedOther.ThreadPersonID || *linkedOne.ThreadPersonID == selves[0] {
+		t.Fatal("manually linked ordinary devices should open their shared contact, apart from Me")
+	}
+	delete(peers.granted, second)
+	rows = read()
+	if len(rows) != 2 || rows[0].PersonID == selves[0] || rows[1].PersonID == selves[0] {
+		t.Fatal("the revoked endpoint still supplied nearby presence for Me")
 	}
 }

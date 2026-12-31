@@ -199,9 +199,20 @@ func TestFinderDevicesKeepExactAccountsAndPersonLinks(t *testing.T) {
 		one.PersonID == contact || two.PersonID == contact {
 		t.Fatal("a name merged a device with another device or person")
 	}
+	checkFinderRow := func(personID int64, linked bool) {
+		t.Helper()
+		rows, err := c.Store.ListThreads(ctx, store.HubFilter{
+			ProfileID: profile.ID, PersonIDs: []int64{personID}, Networks: []string{google.Network},
+		})
+		if err != nil || len(rows) != 1 || rows[0].FinderUsesPersonChat != linked || rows[0].ConversationID != first.ConversationID {
+			t.Fatalf("Find row should retain the exact source and select its person chat when linked: %+v, %v", rows, err)
+		}
+	}
+	checkFinderRow(read(first).PersonID, false)
 	merged := finderCall[struct {
 		PersonID int64 `json:"person_id"`
 	}](t, c, "people.merge", map[string]any{"person_ids": []int64{contact, read(first).PersonID}})
+	checkFinderRow(merged.PersonID, true)
 
 	updated := finderCall[finderDeviceView](t, c, "finder.devices.save", map[string]any{
 		"account_id": google.ID, "device_id": first.DeviceID, "name": "Travel phone",

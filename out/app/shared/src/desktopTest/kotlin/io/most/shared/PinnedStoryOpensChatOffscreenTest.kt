@@ -33,7 +33,7 @@ class PinnedStoryOpensChatOffscreenTest {
             MaterialTheme {
                 PinStrip(listOf(pin), api, { opened += it.id }, selecting = false, isSelected = { false },
                     onToggle = {}, stories = listOf(story), onOpenStory = { entry, _ -> opened += "story:${entry.person.id}" },
-                    menu = { _, _ -> })
+                    menu = { _, _ -> }, preferences = PinPreferences(hiddenCategories = setOf(PinShortcutCategory.Stories)))
             }
         }
         var time = 0L

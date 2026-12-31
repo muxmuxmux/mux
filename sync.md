@@ -70,6 +70,12 @@ generation-scoped key exactly. The imported account still needs sign-in. A verif
 provider login takes priority, and ambiguous imported rows stay separate. History synced
 from a peer's own archive retains its distinct archive source key.
 
+When an Inbox view contains an exact local provider chat and its paired history copy, it shows
+the local chat in its ordinary thread once it contains the latest message from the paired copy.
+The account, chat and message match uses the verified provider login and exact source keys for
+that peer generation. History whose latest message is still missing locally remains visible in the
+Inbox. The paired history stays available from its own account and search.
+
 Retries and reconnects reuse the same stored chat and message IDs.
 The receiving device commits the cursor with the changes it applies. Source edits and removals
 update only that source's copy, and peer rows cannot be exported as new local history. The source
@@ -172,8 +178,9 @@ with another device you own because it also grants access to eligible account hi
 
 The exact direct chat with a verified device on a combined pairing appears under **Me** by default.
 An explicit local **Not me** decision takes precedence. Each device keeps its own chat and send
-route, including when several devices appear under **Me**. Losing the connection preserves that
-placement. Revoking the pairing removes the default placement and leaves saved chat history
+route, including when several devices appear under **Me**. The online tile for a device that
+already belongs to **Me** opens the same merged chat. An online connection supplies device
+presence and does not report a map location. Losing the connection preserves that placement. Revoking the pairing removes the default placement and leaves saved chat history
 readable. The placement never changes message direction or delivery state.
 
 ## User-curated state

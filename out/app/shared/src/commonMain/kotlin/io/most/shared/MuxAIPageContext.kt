@@ -1,5 +1,6 @@
 package io.most.shared
 
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -42,10 +43,33 @@ internal data class MuxAIPageContext(
     val placeLabel: String? = null,
     val viewport: MuxAIMapViewport? = null,
     @SerialName("page_id") val pageId: String? = null,
+    val recentMessageIds: List<Long>? = null,
 )
 
 @Serializable
 internal data class MuxAICalendarOccurrence(val accountId: String, val calendarId: String, val eventId: String, val start: Long)
+
+private const val MuxAIRecentMessageLimit = 8
+
+internal fun MuxAIPageContext.withVisibleMessageIds(read: () -> List<Long>): MuxAIPageContext {
+    if (page !in setOf(MuxAIPage.Chat, MuxAIPage.PersonChat, MuxAIPage.GroupChat)) return this
+    val ids = read().asSequence().filter { it > 0 }.distinct().take(MuxAIRecentMessageLimit).toList()
+    return if (ids.isEmpty()) this else copy(recentMessageIds = ids)
+}
+
+internal fun MuxAIPageContext.visibleMessageIds(
+    visibleRows: Set<Any>, items: Sequence<Item>, key: (Item) -> Any,
+): List<Long> {
+    if (visibleRows.isEmpty()) return emptyList()
+    val routes = conversationId?.let(::setOf) ?: conversationIds.orEmpty().toSet()
+    return items.filter {
+        it.id > 0 && it.kind == "message" && !it.redacted && !it.archiveReadOnly &&
+            it.conversationId in routes && key(it) in visibleRows
+    }.map { it.id }.distinct().take(MuxAIRecentMessageLimit).toList()
+}
+
+internal fun LazyListState.visibleMuxMessageRows(): Set<Any> =
+    layoutInfo.visibleItemsInfo.filter { it.size > 0 }.mapTo(mutableSetOf()) { it.key }
 
 internal data class MuxAIPagePreview(val context: MuxAIPageContext, val label: String)
 

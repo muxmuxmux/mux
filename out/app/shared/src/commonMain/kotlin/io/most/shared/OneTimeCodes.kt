@@ -20,6 +20,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -27,7 +29,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.decodeFromJsonElement
@@ -135,20 +139,16 @@ object OneTimeCodeState {
 }
 
 /**
- * Copies a one-time code to the clipboard, marked sensitive so the system's preview and keyboards
- * show dots. The platform sets it; false when it could not copy.
- */
-object OneTimeCodeClipboard {
-    var copy: ((code: String, label: String) -> Boolean)? = null
-}
-
-/**
  * The banner at the top of the app while a code is fresh (views.md "One-time codes"): the code in
  * large type, where it came from and when it expires, Copy, Not a code and dismiss. Tapping
  * the text opens the chat. It goes away when copied, dismissed, ruled out or expired.
  */
 @Composable
-fun OneTimeCodeBanner(api: Api, onOpen: (conversationId: Long, title: String) -> Unit) {
+fun OneTimeCodeBanner(
+    api: Api,
+    copyCode: (suspend (OneTimeCode) -> Boolean)?,
+    onOpen: (conversationId: Long, title: String) -> Unit,
+) {
     LaunchedEffect(api) {
         api.client.events.collect { evt ->
             // Only the platform knows whether it copied the code, so the banner starts with Copy.
@@ -157,7 +157,10 @@ fun OneTimeCodeBanner(api: Api, onOpen: (conversationId: Long, title: String) ->
     }
     val code = OneTimeCodeState.current
     val now = MinuteClock.now
-    var tick by androidx.compose.runtime.remember { mutableStateOf(0L) }
+    val copyScope = rememberCoroutineScope()
+    var copying by remember(code?.itemId) { mutableStateOf(false) }
+    var copyFailed by remember(code?.itemId) { mutableStateOf(false) }
+    var tick by remember { mutableStateOf(0L) }
     LaunchedEffect(code?.itemId) {
         while (code != null) {
             AppForeground.await()
@@ -187,14 +190,37 @@ fun OneTimeCodeBanner(api: Api, onOpen: (conversationId: Long, title: String) ->
                             .filter { it.isNotBlank() }.joinToString(" · ")
                         Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
                     }
-                    if (!copied) {
-                        TextButton(onClick = {
-                            OneTimeCodeClipboard.copy?.invoke(c.code, c.issuer.ifBlank { "One-time code" })
-                            OneTimeCodeState.handled(c.itemId)
+                    if (!copied && copyCode != null) {
+                        TextButton(enabled = !copying, onClick = {
+                            if (copying || OneTimeCodeState.current != c) return@TextButton
+                            if (c.expired(nowMillis())) {
+                                OneTimeCodeState.handled(c.itemId)
+                                return@TextButton
+                            }
+                            copying = true
+                            copyFailed = false
+                            copyScope.launch {
+                                try {
+                                    if (copyCode(c)) OneTimeCodeState.handled(c.itemId)
+                                    else copyFailed = true
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (_: Exception) {
+                                    copyFailed = true
+                                } finally {
+                                    copying = false
+                                }
+                            }
                         }) { Text("Copy") }
                     }
                     CloseIconButton({ OneTimeCodeState.handled(c.itemId) }, description = "Dismiss")
                 }
+                if (copyFailed) Text(
+                    "Couldn’t copy the code. Try again.",
+                    modifier = Modifier.padding(start = 16.dp, end = 12.dp, top = 4.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
                 Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                     NotACodeButton(api, c.itemId, c.choices) { }
                 }

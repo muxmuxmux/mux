@@ -69,7 +69,7 @@ internal fun rememberFinderDevices(
     if (!enabled) return FinderDevicesState()
     val foreground by AppForeground.visible.collectAsState()
     val active = LocalScreenActive.current && foreground
-    val access = sharedAccess ?: rememberMapLocationAccess(api, enabled = withMapContact)
+    val access = sharedAccess ?: rememberMapLocationAccess(api, enabled = withMapContact, protectSources = withMapContact)
     val revision = access.value
     var state by remember(api, personId, profileId, conversationId, withMapContact, revision) {
         mutableStateOf(FinderDevicesState(loading = true))
@@ -104,7 +104,7 @@ internal fun rememberFinderDevices(
                 })
             } catch (e: Exception) {
                 e.rethrowCancellation()
-                if (access.value == revision) state = FinderDevicesState(failed = true)
+                if (access.value == revision) state = state.copy(loading = false, failed = true)
             }
         }
     }

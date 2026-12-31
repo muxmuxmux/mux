@@ -66,11 +66,13 @@ internal class FloatingMuxAIHost(
     val incognito: () -> Boolean,
     val requestTalkPermission: (() -> Unit)? = null,
     val revalidate: (suspend (String) -> Boolean)? = null,
+    val allowVisibleChatExcerpts: Boolean = false,
 )
 
 private val InAppFloatingMuxAIHost = FloatingMuxAIHost(
     FloatingMuxAIPage.foreground, FloatingMuxAIPage.profile, FloatingMuxAIPage.profileState,
     FloatingMuxAIPage.current, { IncognitoState.on },
+    allowVisibleChatExcerpts = true,
 )
 
 class FloatingMuxAIState {
@@ -195,7 +197,7 @@ internal class FloatingMuxAIContent(
         val page = host.page.value?.takeIf { state.mayUsePageContext && it.profileId == profileId }
         if (page != null) {
             val capture = page.mapCapture
-            val reference = page.reference()
+            val reference = if (host.allowVisibleChatExcerpts) page.submittedReference() else page.reference()
             if (capture == null) {
                 api.askMuxAIFromPage(profileId, reference, text)
             } else {

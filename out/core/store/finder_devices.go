@@ -16,9 +16,11 @@ const (
 var ErrFinderDeviceMissing = errors.New("this device is unavailable on the selected Find account")
 
 type FinderPosition struct {
-	Lat     float64 `json:"lat"`
-	Lng     float64 `json:"lng"`
-	Current bool    `json:"current,omitempty"`
+	Lat        float64 `json:"lat"`
+	Lng        float64 `json:"lng"`
+	Current    bool    `json:"current,omitempty"`
+	ObservedAt int64   `json:"observed_at,omitempty"`
+	ReceivedAt int64   `json:"received_at,omitempty"`
 }
 
 type FinderStatus struct {
@@ -29,10 +31,12 @@ type FinderStatus struct {
 
 type FinderObservation struct {
 	FinderStatus
-	Source       string          `json:"source,omitempty"`
-	Relationship string          `json:"relationship,omitempty"`
-	Location     *FinderPosition `json:"location,omitempty"`
-	History      []FinderStatus  `json:"history,omitempty"`
+	Source           string          `json:"source,omitempty"`
+	Relationship     string          `json:"relationship,omitempty"`
+	ModelName        string          `json:"model_name,omitempty"`
+	Location         *FinderPosition `json:"location,omitempty"`
+	LocationDisabled bool            `json:"location_disabled,omitempty"`
+	History          []FinderStatus  `json:"history,omitempty"`
 }
 
 type FinderDevice struct {
@@ -141,6 +145,9 @@ func (s *Store) saveFinderDevice(ctx context.Context, device FinderDevice, creat
 		if (old.Source == "provider") != provider {
 			return nil, ErrFinderDeviceMissing
 		}
+		if provider {
+			device.FinderObservation.keepFinderPosition(old)
+		}
 		device.History = old.History
 		if old.Status != device.Status || old.LastSeenAt != device.LastSeenAt {
 			device.History = append([]FinderStatus{old.FinderStatus}, device.History...)
@@ -200,6 +207,40 @@ func (s *Store) saveFinderDevice(ctx context.Context, device FinderDevice, creat
 	return &device, nil
 }
 
+// Before the position carried its own times, LastSeenAt came from the position itself.
+func (o *FinderObservation) normalizeFinderPositionTimes() {
+	if p := o.Location; o.Source == "provider" && p != nil && p.ReceivedAt == 0 {
+		p.ObservedAt, p.ReceivedAt = o.LastSeenAt, o.RecordedAt
+	}
+}
+
+func (o *FinderObservation) keepFinderPosition(previous FinderObservation) {
+	if o.ModelName == "" {
+		o.ModelName = previous.ModelName
+	}
+	if o.LocationDisabled || previous.LocationDisabled && o.Location == nil {
+		o.LocationDisabled = true
+		o.Location = nil
+		return
+	}
+	previous.normalizeFinderPositionTimes()
+	old, point := previous.Location, o.Location
+	if old == nil {
+		return
+	}
+	if point == nil || point.ObservedAt < old.ObservedAt {
+		kept := *old
+		if o.Status == "offline" {
+			kept.Current = false
+		}
+		o.Location = &kept
+		return
+	}
+	if point.ObservedAt == old.ObservedAt && point.Lat == old.Lat && point.Lng == old.Lng {
+		point.ReceivedAt = old.ReceivedAt
+	}
+}
+
 // FinderDevices reads the chosen account's existing devices and resolves each latest person
 // through the exact device identity, including manual links and splits.
 func (s *Store) FinderDevices(ctx context.Context, accountID string, conversationID, personID int64) ([]*FinderDevice, error) {
@@ -238,6 +279,7 @@ func (s *Store) FinderDevices(ctx context.Context, accountID string, conversatio
 		if err = json.Unmarshal([]byte(raw), &d.FinderObservation); err != nil {
 			return nil, err
 		}
+		d.FinderObservation.normalizeFinderPositionTimes()
 		d.InMyProfile = d.InMyProfile && d.Provider == AppleFindMyNetwork && d.Source == "provider" && d.Relationship == "owned"
 		out = append(out, &d)
 	}

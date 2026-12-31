@@ -457,6 +457,16 @@ private final class Host {
         case "desktop.phone.stop":
             phoneTools.stop()
             _ = writeFrame(Data(#"{"ok":true}"#.utf8), to: fd)
+        case "desktop.otp.copy":
+            let params = payload["params"] as? [String: Any]
+            let copied = !synthetic && isWindowProcess(fd) && DispatchQueue.main.sync {
+                let now = Int64(Date().timeIntervalSince1970 * 1_000)
+                return smsClipboardUnlocked() && SystemMacPhoneDevice.copyOneTimeCode(
+                    params?["code"] as? String, expiresAt: params?["expires_at"] as? Int64, now: now
+                ) { SystemMacPhoneDevice.writeConcealed($0, to: .general, localOnly: true) }
+            }
+            let response = copied ? #"{"ok":true,"result":true}"# : #"{"ok":true,"result":false}"#
+            _ = writeFrame(Data(response.utf8), to: fd)
         case "desktop.archive.preview", "desktop.archive.apply":
             do {
                 guard let data = activeData,

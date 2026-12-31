@@ -27,6 +27,49 @@ class HubThreadPagingTest {
     }
 
     @Test
+    fun theSeparateStripStaysWithTheHeadThroughPagingAndARefresh() = runTest {
+        val quietPin = Thread("quiet", pinned = true, pinPosition = 1)
+        val otherPin = Thread("other", pinned = true, pinPosition = 2)
+        val head = HubThreadPage(listOf(Thread("new")), "older", pins = listOf(quietPin, otherPin))
+        val paging = HubThreadPaging()
+        paging.page = head.appendPage(HubThreadPage(listOf(quietPin), "tail"))
+        assertEquals(listOf("new", "quiet"), paging.visibleRows?.map { it.id })
+        assertEquals(listOf(quietPin, otherPin), paging.visiblePins)
+
+        val tail = CompletableDeferred<HubThreadPage>()
+        val refresh = async {
+            paging.refresh { cursor ->
+                if (cursor == null) HubThreadPage(listOf(quietPin), "refreshed", pins = listOf(quietPin))
+                else tail.await()
+            }
+        }
+        testScheduler.runCurrent()
+        assertEquals(listOf("quiet", "new"), paging.visibleRows?.map { it.id })
+        assertEquals(listOf(quietPin), paging.visiblePins)
+        tail.complete(HubThreadPage(listOf(Thread("new"))))
+        assertEquals(listOf(quietPin), refresh.await().pins)
+        assertEquals(listOf("quiet", "new"), paging.page?.threads?.map { it.id })
+    }
+
+    @Test
+    fun pinnedChatsInTheInboxDefaultsOffAndRestoresTheSavedChoice() = runTest {
+        val api = Api(FakeCore())
+        val chrome = HubChrome(api, this)
+        chrome.load(restoreSelection = false)
+        assertFalse(chrome.pinnedChatsInInbox)
+        chrome.showPinnedChatsInInbox(true)
+        testScheduler.runCurrent()
+        assertTrue(chrome.pinnedChatsInInbox)
+        val reopened = HubChrome(api, this)
+        reopened.load(restoreSelection = false)
+        assertTrue(reopened.pinnedChatsInInbox)
+        reopened.showPinnedChatsInInbox(false)
+        testScheduler.runCurrent()
+        assertFalse(reopened.pinnedChatsInInbox)
+        assertTrue(api.prefs()[HubChrome.PINNED_CHATS_IN_INBOX].isNullOrEmpty())
+    }
+
+    @Test
     fun newestRowsAppearBeforeTheTailFinishesAndRemovedRowsDisappear() = runTest {
         val paging = HubThreadPaging()
         val previous = HubThreadPage(listOf(Thread("pinned"), Thread("old"), Thread("removed"), Thread("tail")), "old-cursor")

@@ -13,16 +13,22 @@ import kotlinx.coroutines.delay
 private const val FinderLiveWindowMs = 5 * 60_000L
 
 internal fun FinderDeviceSummary.savedMapPoint(): MapPoint? =
-    location?.takeIf { it.lat in -90.0..90.0 && it.lng in -180.0..180.0 }?.let { MapPoint(it.lat, it.lng) }
+    location?.takeIf { !locationDisabled && it.lat in -90.0..90.0 && it.lng in -180.0..180.0 }?.let { MapPoint(it.lat, it.lng) }
 
-private fun FinderDeviceSummary.locationExpiresAt(): Long =
-    if (source == "provider" && location?.current == true && lastSeenAt in 1..(Long.MAX_VALUE - FinderLiveWindowMs))
-        lastSeenAt + FinderLiveWindowMs else 0L
+internal fun FinderDeviceSummary.locationReportTime(): Long = location?.let {
+    if (it.receivedAt > 0) it.observedAt else lastSeenAt
+} ?: 0L
+
+private fun FinderDeviceSummary.liveExpiresAt(): Long {
+    val reportedAt = locationReportTime()
+    return if (source == "provider" && !locationDisabled && location?.current == true && reportedAt in 1..(Long.MAX_VALUE - FinderLiveWindowMs))
+        reportedAt + FinderLiveWindowMs else 0L
+}
 
 internal fun FinderDeviceSummary.hasLiveLocation(now: Long): Boolean =
-    now >= lastSeenAt && now < locationExpiresAt()
+    now >= locationReportTime() && now < liveExpiresAt()
 
-/** Let the live indicator expire without another provider or Core request. */
+/** Update drawing at freshness deadlines without requesting data. */
 @Composable
 internal fun finderMapTime(devices: List<FinderDeviceSummary>, active: Boolean): Long {
     var time by remember(devices, active) { mutableLongStateOf(nowMillis()) }
@@ -30,9 +36,10 @@ internal fun finderMapTime(devices: List<FinderDeviceSummary>, active: Boolean):
         if (!active) return@LaunchedEffect
         while (true) {
             time = nowMillis()
-            val next = devices.asSequence()
-                .filter { it.hasLiveLocation(time) }
-                .map { it.locationExpiresAt() }.minOrNull() ?: break
+            val next = devices.asSequence().flatMap { device ->
+                val liveEnd = device.liveExpiresAt()
+                sequenceOf(if (liveEnd > 0) device.locationReportTime() else 0L, liveEnd)
+            }.filter { it > time }.minOrNull() ?: break
             delay((next - time).coerceAtLeast(1L))
         }
     }
@@ -44,12 +51,13 @@ internal fun FinderDevicesState.visibleOnMap(mineOnly: Boolean): List<FinderDevi
 
 internal fun FinderDevicesState.focusNotice(mineOnly: Boolean): String? = when {
     loading -> "Loading device location…"
+    visibleOnMap(mineOnly).isNotEmpty() -> null
     failed -> "Couldn’t load this device"
     devices.isEmpty() -> "This device is unavailable in the active profile"
     mineOnly && devices.singleOrNull()?.inMyProfile == false -> "Turn off Mine only to show this device"
-    devices.none { it.savedMapPoint() != null } -> "This device has no reported location"
-    visibleOnMap(mineOnly).isEmpty() -> "This device’s location is hidden from the Map"
-    else -> null
+    devices.singleOrNull()?.locationDisabled == true -> "The Find service has disabled location for this device"
+    devices.none { it.savedMapPoint() != null } -> "This device has no saved location"
+    else -> "This device’s location is hidden from the Map"
 }
 
 internal fun FinderDeviceSummary.contactMapMarker(now: Long): GraphMapPerson? {
@@ -64,9 +72,13 @@ internal fun FinderDeviceSummary.contactMapMarker(now: Long): GraphMapPerson? {
 internal fun finderContactMarkers(devices: List<FinderDeviceSummary>, now: Long): Map<String, GraphMapPerson> =
     devices.asSequence().mapNotNull { it.contactMapMarker(now) }.associateBy { it.stableKey }
 
+internal fun FinderDeviceSummary.modelLabel(): String? =
+    modelName.takeIf { it.isNotBlank() && !it.equals(name, ignoreCase = true) }
+
 internal fun FinderDeviceSummary.observationDetail(accounts: List<Account>): MapLocationDetail? {
     val point = savedMapPoint() ?: return null
-    return MapLocationDetail(name, networkWithAccount(accounts, provider, accountId),
+    val account = networkWithAccount(accounts, provider, accountId)
+    return MapLocationDetail(name, listOfNotNull(modelLabel(), account).joinToString(" · "),
         MapsTarget(lat = point.lat, lng = point.lon, label = name))
 }
 
@@ -77,9 +89,9 @@ internal fun FinderLocationStatus(device: FinderDeviceSummary, live: Boolean) {
     if (device.source == "manual") {
         Text("Saved manually", style = style)
         FinderObservationTimes(device.recordedAt, device.lastSeenAt)
-    } else if (device.lastSeenAt > 0) {
-        FriendlyTime(device.lastSeenAt, style = style, prefix = if (live) "Reported " else "Last reported ")
     } else {
-        Text("Report time unavailable", style = style)
+        val reportedAt = device.locationReportTime()
+        if (reportedAt > 0) FriendlyTime(reportedAt, style = style, prefix = if (live) "Reported " else "Last reported ")
+        else Text("Report time unavailable", style = style)
     }
 }

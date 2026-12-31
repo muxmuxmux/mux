@@ -43,6 +43,8 @@ import io.most.shared.MostJson
 import io.most.shared.isRunning
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -98,9 +100,13 @@ object AndroidAppUpdate {
         appContext = app
         (app as? Application)?.registerActivityLifecycleCallbacks(Input.callbacks)
         createChannel(app)
-        val updater = AppUpdater(Host(app), Network(app), Files(app), Prefs(app))
-        AppUpdates.updater.value = updater
+        val host = Host(app)
+        fun createUpdater() = AppUpdater(host, Network(app), Files(app), Prefs(app)).also { AppUpdates.updater.value = it }
+        // Public builds register before installer callbacks. Developer eligibility reads Package
+        // Manager on the worker instead of adding an IPC to application startup.
+        val publicUpdater = if (host.debuggable) null else createUpdater()
         CoroutineScope(Dispatchers.IO).launch {
+            val updater = publicUpdater ?: createUpdater()
             try { updater.restore() } catch (e: Exception) { Log.w(TAG, "Update state could not be restored: ${e.javaClass.simpleName}") }
         }
     }
@@ -110,9 +116,9 @@ object AndroidAppUpdate {
      * A download runs beside the tick, so it never holds up the other periodic syncs.
      */
     fun periodic(scope: CoroutineScope) {
-        val updater = AppUpdates.updater.value ?: return
         val context = appContext ?: return
         scope.launch(Dispatchers.IO) {
+            val updater = AppUpdates.updater.filterNotNull().first()
             try { updater.periodic() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
                 Log.w(TAG, "Update check failed: ${e.javaClass.simpleName}")
             }
@@ -218,6 +224,7 @@ object AndroidAppUpdate {
         }
 
         override suspend fun install(automatic: Boolean): Boolean = withContext(Dispatchers.IO) {
+            if (automatic && debuggable) return@withContext false
             val pm = context.packageManager
             if (!pm.canRequestPackageInstalls()) {
                 // An automatic install never opens a screen; the card asks for the permission on a tap.
@@ -233,12 +240,16 @@ object AndroidAppUpdate {
             }
             val file = apkFile(context)
             val installer = pm.packageInstaller
-            val spec = AppUpdatePolicy.installSession(Build.VERSION.SDK_INT, automatic)
+            val spec = AppUpdatePolicy.installSession(Build.VERSION.SDK_INT, automatic, developerBuild = debuggable)
             val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
                 setAppPackageName(context.packageName)
                 setSize(file.length())
-                if (spec.userAction == InstallSession.UserAction.NotRequired && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    when (spec.userAction) {
+                        InstallSession.UserAction.Default -> Unit
+                        InstallSession.UserAction.Required -> setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED)
+                        InstallSession.UserAction.NotRequired -> setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+                    }
                 }
                 if (spec.requestUpdateOwnership && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                     setRequestUpdateOwnership(true)

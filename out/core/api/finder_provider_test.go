@@ -174,6 +174,93 @@ func TestProviderFinderProjectionKeepsManualRecordsAndExactKeys(t *testing.T) {
 	}
 }
 
+func TestProviderFinderRetainsExactLastPositionAcrossIncompleteRefreshes(t *testing.T) {
+	start := time.Date(2026, time.January, 2, 15, 0, 0, 0, time.UTC)
+	clock := newTestClock(start)
+	c, _ := newBareCoreWith(t, clock.Now, time.UTC)
+	id := finder.AccountID(store.AppleFindMyNetwork, "fixture-retention")
+	account := &store.Account{ID: id, LoginID: id, Network: store.AppleFindMyNetwork,
+		Kind: store.FinderAccountKind, State: "CONNECTED"}
+	if err := c.Store.UpsertAccount(c.ctx, account); err != nil {
+		t.Fatal(err)
+	}
+	project := func(device finder.Device) *finderDeviceView {
+		t.Helper()
+		if _, err := c.projectFinderDevices(c.ctx, account, []finder.Device{device}); err != nil {
+			t.Fatal(err)
+		}
+		devices, err := listFinderDevices(c.ctx, c.Store, finderScope{AccountID: id})
+		if err != nil || len(devices) != 1 {
+			t.Fatalf("expected the same device channel: %v", err)
+		}
+		return devices[0]
+	}
+
+	device := finder.Device{ID: "fixture-phone", Name: "Fixture mobile", ModelName: "iPhone", LastSeen: start,
+		Status: "unknown", Position: &finder.Position{Lat: 45, Lng: -75, Current: true}}
+	original := project(device)
+	if original.Location == nil || original.Location.ObservedAt != start.UnixMilli() ||
+		original.Location.ReceivedAt != start.UnixMilli() || original.ModelName != "iPhone" {
+		t.Fatalf("unexpected initial observation: %+v", original.Location)
+	}
+
+	clock.Advance(15 * time.Minute)
+	device.Status, device.LastSeen, device.Position, device.ModelName = "offline", time.Time{}, nil, ""
+	retained := project(device)
+	if retained.Location == nil || retained.Location.ObservedAt != start.UnixMilli() ||
+		retained.Location.ReceivedAt != start.UnixMilli() || retained.Location.Current || retained.LastSeenAt != 0 ||
+		retained.ModelName != "iPhone" || retained.ConversationID != original.ConversationID {
+		t.Fatalf("an incomplete refresh erased, renewed, or reassigned the position: %+v", retained.Location)
+	}
+
+	device.LastSeen, device.Position = start.Add(-time.Minute), &finder.Position{Lat: 46, Lng: -74}
+	if older := project(device); older.Location == nil || *older.Location != *retained.Location {
+		t.Fatalf("an older position replaced the last reported point: %+v", older.Location)
+	}
+
+	device.Status, device.LastSeen, device.Position = "online", clock.Now(), &finder.Position{Lat: 46, Lng: -74, Current: true}
+	moved := project(device)
+	if moved.Location == nil || moved.Location.Lat != 46 || moved.Location.ObservedAt != clock.Now().UnixMilli() ||
+		moved.ConversationID != original.ConversationID {
+		t.Fatalf("the newer point did not move the same device: %+v", moved.Location)
+	}
+	clock.Advance(15 * time.Minute)
+	if repeated := project(device); repeated.Location == nil || *repeated.Location != *moved.Location {
+		t.Fatalf("rereading the same report renewed it: %+v", repeated.Location)
+	}
+
+	clock.Advance(48 * time.Hour)
+	device.LastSeen, device.Position = time.Time{}, &finder.Position{Lat: 47, Lng: -73}
+	if undated := project(device); undated.Location == nil || *undated.Location != *moved.Location {
+		t.Fatalf("an undated point replaced the known report after two days: %+v", undated.Location)
+	}
+	if _, err := c.projectFinderDevices(c.ctx, account, nil); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := listFinderDevices(c.ctx, c.Store, finderScope{AccountID: id})
+	if err != nil || len(rows) != 1 || rows[0].Location == nil || *rows[0].Location != *moved.Location {
+		t.Fatal("an incomplete roster erased the saved point")
+	}
+
+	device.LocationDisabled, device.Position = true, nil
+	if disabled := project(device); disabled.Location != nil {
+		t.Fatal("explicitly disabled location access retained the point")
+	}
+	device.LocationDisabled = false
+	if partial := project(device); partial.Location != nil || !partial.LocationDisabled {
+		t.Fatal("a partial reply withdrew explicit location-disable evidence")
+	}
+	device.LastSeen, device.Position = time.Time{}, &finder.Position{Lat: 47, Lng: -73}
+	undated := project(device)
+	if undated.Location == nil || undated.Location.ObservedAt != 0 || undated.Location.ReceivedAt != clock.Now().UnixMilli() {
+		t.Fatalf("an undated point was given a provider report time: %+v", undated.Location)
+	}
+	clock.Advance(15 * time.Minute)
+	if repeated := project(device); repeated.Location == nil || *repeated.Location != *undated.Location {
+		t.Fatalf("rereading the same undated point renewed it: %+v", repeated.Location)
+	}
+}
+
 func TestProviderFinderRelationshipIsPerAccountObservation(t *testing.T) {
 	c, _ := newBareCore(t)
 	device := finder.Device{ID: "fixture-shared-laptop", Name: "A laptop", CanPlaySound: true}
@@ -280,12 +367,15 @@ func (s *finderRefreshFixture) Refresh(ctx context.Context) ([]finder.Device, er
 func (*finderRefreshFixture) Credentials() ([]byte, error) { return []byte("fixture-session"), nil }
 
 func TestFinderRefreshCancellationReservesOnlyDispatchedRequests(t *testing.T) {
-	for _, dispatched := range []bool{false, true} {
-		name := "before dispatch"
-		if dispatched {
-			name = "after dispatch"
-		}
-		t.Run(name, func(t *testing.T) {
+	for _, test := range []struct {
+		name                         string
+		dispatched, providerDeadline bool
+	}{
+		{"before dispatch", false, false},
+		{"after dispatch", true, false},
+		{"after dispatch with provider advice", true, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
 			c, _ := newBareCore(t)
 			c.github.mu.Lock()
 			c.github.foreground = true
@@ -301,9 +391,10 @@ func TestFinderRefreshCancellationReservesOnlyDispatchedRequests(t *testing.T) {
 			connection := c.finderConnection(id)
 			connection.epoch = foreground
 			dueCalls := 0
+			deadline := c.now().Add(9 * time.Hour)
 			connection.session = &finderRefreshFixture{read: func(ctx context.Context) ([]finder.Device, error) {
 				dueCalls++
-				if !dispatched {
+				if !test.dispatched {
 					cancel()
 					return nil, finder.BeforeRefreshRequest(ctx)
 				}
@@ -311,6 +402,9 @@ func TestFinderRefreshCancellationReservesOnlyDispatchedRequests(t *testing.T) {
 					t.Fatal(err)
 				}
 				cancel()
+				if test.providerDeadline {
+					return nil, &finder.RetryAfter{At: deadline}
+				}
 				return nil, ctx.Err()
 			}}
 			started := c.now()
@@ -320,10 +414,13 @@ func TestFinderRefreshCancellationReservesOnlyDispatchedRequests(t *testing.T) {
 			}
 			var state finderRefreshState
 			saved, err := c.Store.SourceStateJSON(c.ctx, id, "provider.refresh", &state)
-			if err != nil || saved != dispatched {
+			if err != nil || saved != test.dispatched {
 				t.Fatalf("unexpected durable reservation: saved=%t, err=%v", saved, err)
 			}
-			if dispatched {
+			if test.dispatched {
+				if test.providerDeadline && (state.Next != deadline.UnixMilli() || state.WaitReason != "retry_after") {
+					t.Fatal("foreground cancellation lost the provider deadline")
+				}
 				if state.Next < started.Add(finderRefreshInterval).UnixMilli() {
 					t.Fatal("foreground cancellation refunded a dispatched request")
 				}
@@ -333,6 +430,80 @@ func TestFinderRefreshCancellationReservesOnlyDispatchedRequests(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestFinderOrdinaryBackoffCapsAtAnHourAndHonorsProviderRetryAfter(t *testing.T) {
+	now := time.Unix(1790000000, 0)
+	var state finderRefreshState
+	for _, delay := range []time.Duration{15 * time.Minute, 30 * time.Minute, time.Hour, time.Hour} {
+		state.deferCheck(now.Add(finderRefreshInterval).UnixMilli(), "interval")
+		state.backoff(now)
+		if state.Next != now.Add(delay).UnixMilli() || state.WaitReason != "backoff" {
+			t.Fatalf("ordinary delay does not match %v: %+v", delay, state)
+		}
+		now = now.Add(delay)
+	}
+	state.backoff(now)
+	deadline := now.Add(10 * time.Hour)
+	if !state.providerWait(&finder.RetryAfter{At: deadline}) || state.Next != deadline.UnixMilli() || state.WaitReason != "retry_after" {
+		t.Fatalf("provider deadline was capped: %+v", state)
+	}
+	state.backoff(now.Add(5 * time.Minute))
+	state.providerWait(&finder.RetryAfter{At: now.Add(15 * time.Minute), Fallback: true})
+	if state.Next != deadline.UnixMilli() || state.WaitReason != "retry_after" {
+		t.Fatalf("local policy shortened provider advice: %+v", state)
+	}
+}
+
+func TestFinderShorterProviderWaitIsRecordedIndependently(t *testing.T) {
+	now := time.Unix(1790000000, 0)
+	local := now.Add(time.Hour).UnixMilli()
+	provider := now.Add(15 * time.Minute)
+	state := finderRefreshState{Next: local, WaitReason: "backoff"}
+	if !state.providerWait(&finder.RetryAfter{At: provider}) || state.Next != local ||
+		state.WaitReason != "backoff" || state.ProviderWaitUntil != provider.UnixMilli() {
+		t.Fatalf("a longer local wait hid the independent provider deadline: %+v", state)
+	}
+}
+
+func TestFinderRefreshHonorsAnAmbiguousLegacyDeadline(t *testing.T) {
+	clock := newTestClock(time.Unix(1790000000, 0))
+	c, _ := newBareCoreWith(t, clock.Now, time.UTC)
+	c.github.mu.Lock()
+	c.github.foreground = true
+	c.github.mu.Unlock()
+	ctx := c.ctx
+	id := finder.AccountID(store.AppleFindMyNetwork, "fixture-owner")
+	if err := c.Store.UpsertAccount(ctx, &store.Account{
+		ID: id, LoginID: id, Network: store.AppleFindMyNetwork, Kind: store.FinderAccountKind, State: "CONNECTED",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	deadline := clock.Now().Add(8 * time.Hour)
+	if err := c.Store.SetSourceStateJSON(ctx, id, "provider.refresh", finderRefreshState{
+		Next: deadline.UnixMilli(), Failures: 6, LastFailure: &finderRefreshDiagnostic{Stage: "renew", Kind: "unavailable", Status: 421},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	reads := 0
+	connection := c.finderConnection(id)
+	connection.epoch = ctx
+	connection.session = &finderRefreshFixture{read: func(request context.Context) ([]finder.Device, error) {
+		reads++
+		if err := finder.BeforeRefreshRequest(request); err != nil {
+			t.Fatal(err)
+		}
+		return nil, finder.ErrUnavailable
+	}}
+	state, err := c.refreshFinder(ctx, id)
+	if err != nil || reads != 0 || state.Next != deadline.UnixMilli() || state.WaitReason != "" {
+		t.Fatalf("old wait was silently shortened or attributed: %+v, %v", state, err)
+	}
+	clock.Advance(8 * time.Hour)
+	state, err = c.refreshFinder(ctx, id)
+	if !errors.Is(err, finder.ErrUnavailable) || reads != 1 || state.Next != deadline.Add(time.Hour).UnixMilli() || state.WaitReason != "backoff" {
+		t.Fatalf("new ordinary failure kept the old cap: %+v, %v", state, err)
 	}
 }
 
@@ -532,6 +703,58 @@ func TestProviderFinderSoundThrottlesDeviceAndAccount(t *testing.T) {
 	}
 	if err := state.reserve("other device", now.Add(time.Hour)); err != nil || len(state.Attempts) != 1 {
 		t.Fatalf("expired sound limit: %v", err)
+	}
+}
+
+type finderSoundFixture struct {
+	finderFixtureSession
+	call func(context.Context, string) error
+}
+
+func (s *finderSoundFixture) PlaySound(ctx context.Context, id string) error {
+	return s.call(ctx, id)
+}
+
+func TestFinderSoundKeepsProviderDeadlineWhenForegroundCloses(t *testing.T) {
+	c, _ := newBareCore(t)
+	c.github.mu.Lock()
+	c.github.foreground = true
+	c.github.mu.Unlock()
+	id := finder.AccountID(store.AppleFindMyNetwork, "fixture-owner")
+	if err := c.Store.UpsertAccount(c.ctx, &store.Account{
+		ID: id, LoginID: id, Network: store.AppleFindMyNetwork, Kind: store.FinderAccountKind, State: "CONNECTED",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	foreground, cancel := context.WithCancel(c.ctx)
+	defer cancel()
+	deadline := c.now().Add(9 * time.Hour)
+	retry := &finder.RetryAfter{At: deadline}
+	connection := c.finderConnection(id)
+	connection.roster.Store(&finderRoster{epoch: foreground, devices: map[string]finder.Device{
+		"fixture-key": {ID: "fixture-device", CanPlaySound: true},
+	}})
+	calls := 0
+	connection.session = &finderSoundFixture{call: func(_ context.Context, id string) error {
+		calls++
+		if id != "fixture-device" {
+			t.Fatal("wrong device was addressed")
+		}
+		cancel()
+		return retry
+	}}
+	_, err := c.playFinderSound(foreground, viewFinderDevice(&store.FinderDevice{AccountID: id, DeviceID: "fixture-key"}))
+	if !errors.Is(err, retry) || calls != 1 {
+		t.Fatalf("one bounded sound attempt expected: %d, %v", calls, err)
+	}
+	var refresh finderRefreshState
+	if found, err := c.Store.SourceStateJSON(c.ctx, id, "provider.refresh", &refresh); err != nil || !found ||
+		refresh.Next != deadline.UnixMilli() || refresh.WaitReason != "retry_after" {
+		t.Fatalf("foreground stop lost provider advice for checking: %+v, %v", refresh, err)
+	}
+	var sound finderSoundState
+	if found, err := c.Store.SourceStateJSON(c.ctx, id, "provider.sound", &sound); err != nil || !found || sound.RetryAt != deadline.UnixMilli() {
+		t.Fatalf("foreground stop lost provider advice for sound: %+v, %v", sound, err)
 	}
 }
 

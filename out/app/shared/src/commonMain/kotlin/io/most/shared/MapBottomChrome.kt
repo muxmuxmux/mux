@@ -3,6 +3,7 @@ package io.most.shared
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 
 /** Positions controls from the card measured during the same layout pass. */
@@ -17,6 +18,7 @@ internal fun MapBottomChrome(
     right: @Composable () -> Unit,
     left: @Composable () -> Unit,
     notice: @Composable () -> Unit,
+    onSideInsets: ((left: Int, right: Int) -> Unit)? = null,
 ) {
     Layout(listOf(card, right, left, notice), modifier) { slots, constraints ->
         val width = constraints.maxWidth
@@ -33,7 +35,13 @@ internal fun MapBottomChrome(
         val leftPlaceable = measure(2, leftGap)
         val noticeGap = leftGap + (leftPlaceable?.height ?: 0) + 8.dp.roundToPx()
         val noticePlaceable = measure(3, noticeGap)
+        val leftToRight = layoutDirection == LayoutDirection.Ltr
         layout(width, height) {
+            if (onSideInsets != null) {
+                val start = leftPlaceable?.let { margin + it.width } ?: 0
+                val end = rightPlaceable?.let { margin + it.width } ?: 0
+                if (leftToRight) onSideInsets(start, end) else onSideInsets(end, start)
+            }
             cardPlaceable?.placeRelative((width - cardPlaceable.width) / 2, height - cardHeight)
             rightPlaceable?.placeRelative((width - margin - rightPlaceable.width).coerceAtLeast(0),
                 mapChromeTop(height, cardHeight, margin, rightPlaceable.height).coerceAtLeast(0))

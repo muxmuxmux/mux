@@ -745,8 +745,9 @@ A world map of where people live.
   available. The active profile and contact source determine which cards can appear. Looking at
   the Map uses the saved points and the existing exact-address setting.
   World views at zoom 2 and wider use 9 dp faces before selection emphasis. The standard
-  face size returns smoothly by zoom 4. Packing uses the face size, and the map still picks
-  the nearest face within the tap area.
+  face size returns smoothly by zoom 4. A selected person's faces stay in their packed slots and
+  draw above other faces, including My profile. Tapping an overlapping face picks the one shown on
+  top. Just outside the faces, the map picks the nearest one within the tap area.
 - **Marker layout.** People who share or nearly share a place keep separate faces and tap targets.
   Markers follow their geographic anchors as the map pans or zooms. During the gesture, nearby
   markers also make room for one another and move gently toward their updated positions, carrying
@@ -792,9 +793,14 @@ A world map of where people live.
   **Open Map** in Recent places together opens the Map focused on the profile's person. A selected
   person shows their known home and alternative locations and linked map photos. Selecting a
   person while browsing preserves the camera. The card's **Fit person on map** button fits their
-  points above the card. Opening the Map from a profile also starts with that fit. Other people
-  stay visible but subdued. The compact profile preview frames its displayed places and photo
-  sample. Its photo stacks stay within the preview and close to their coordinates.
+  points above the card. **Open Map** from a profile selects that contact and fits their visible
+  places, device locations and active live shares above the card and clear of the Map controls,
+  including My profile's private
+  phone fix when available. Combined places are checked against the current profile on entry and
+  when its source access changes. The first fit waits for the initial scoped reads. Later observations
+  do not recenter the map. Other people stay visible but subdued. The compact profile preview
+  frames its displayed places and photo sample. Its photo stacks stay within the preview and close
+  to their coordinates.
   Place pins keep accessible touch targets around compact symbols. The contact's photo markers
   have a visible outline. The Map omits a broad marker when a more specific location has the same
   verified administrative hierarchy. Both pins and the contact summary omit those broad places.
@@ -932,7 +938,9 @@ context, so the layers merge instead of piling up.
 - **Device locations** appear as the ordinary pins of their contacts on the People layer. They use
   the contact’s avatar, normal marker layout and contact card. Each location keeps its device,
   provider, account and observation time. When a contact has multiple devices, each available
-  location has its own pin and exact device chat. Nearby devices and other contacts use the same
+  location has its own pin and exact device chat. The pin announces the device name, any known
+  device type and the age of the report. Tap it to see those details and open that device chat.
+  Nearby devices and other contacts use the same
   layout. Device locations are current or last reported positions alongside other contact
   locations. They never supply a home address. They follow Graph and the active profile, and
   are omitted in Incognito and shared map images. **Show on map** in a device chat centers its
@@ -964,11 +972,14 @@ context, so the layers merge instead of piling up.
     face; **a guess**: the face slightly faded inside a wide, soft halo;
   - **online or live location**: the same small green dot at the lower start of the avatar as in
     the Hub. It reflects verified online presence or a current, profile-visible live location for
-    the person. An incoming live share or a current linked device observation has an avatar at
+    the person. Chat headers, contact profiles and Hub rows use that same contact avatar and
+    presence. An incoming live share or a current linked device observation has an avatar at
     the reported point, even when the person has no saved place;
-  - **my live location**: after centering on the phone’s current location, the verified My profile
-    person appears at that point as an ordinary avatar with the same green dot. The point is kept
-    in the foreground Map until it expires or access changes. It is never saved as an address or shared;
+  - **my live location**: when permission is already granted, the foreground Map can show a recent
+    phone fix on the verified My profile avatar, with the same green dot and no camera jump.
+    My profile’s Map uses that same private point alongside its visible devices.
+    **My location** requests a fix explicitly and centers the Map. The point expires in the
+    foreground or clears when access changes. It is never saved as an address or shared;
   - **a story**: the contact’s usual colorful story ring while a direct personal story is active and
     visible in the current profile. The ring can appear with the green dot.
 - A shared picture of the Map shows people only, each at their city. It omits photos, live

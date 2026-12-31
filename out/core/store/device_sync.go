@@ -73,6 +73,22 @@ func deviceSyncProjectedAccountID(peer, generation, accountKey string) string {
 	return deviceSyncAccountPrefix + deviceSyncHash(peer, generation, accountKey)
 }
 
+func deviceSyncChatKey(generation, sourceAccount, sourceChat string) string {
+	return deviceSyncHash(generation, "chat", sourceAccount, sourceChat)
+}
+
+func deviceSyncProjectedChatID(peer, generation, accountKey, chatKey string) string {
+	return "device-sync-chat/" + deviceSyncHash(peer, generation, accountKey, chatKey)
+}
+
+func deviceSyncItemKey(generation, sourceAccount, sourceChat, sourceItem string) string {
+	return deviceSyncHash(generation, "item", sourceAccount, sourceChat, sourceItem)
+}
+
+func deviceSyncProjectedItemID(peer, generation, accountKey, chatKey, itemKey string) string {
+	return "device-sync-item/" + deviceSyncHash(peer, generation, accountKey, chatKey, itemKey)
+}
+
 func deviceSyncHex(s string, length int) bool {
 	if len(s) != length || s != strings.ToLower(s) {
 		return false
@@ -255,8 +271,8 @@ func readDeviceSyncChange(ctx context.Context, tx *sql.Tx, snapshot *Store, memb
 	tombstone := DeviceSyncChange{
 		Sequence: key.seq,
 		Account:  deviceSyncAccountKey(generation, key.account),
-		Chat:     deviceSyncHash(generation, "chat", key.account, key.chat),
-		Item:     deviceSyncHash(generation, "item", key.account, key.chat, key.item),
+		Chat:     deviceSyncChatKey(generation, key.account, key.chat),
+		Item:     deviceSyncItemKey(generation, key.account, key.chat, key.item),
 		Removed:  true,
 	}
 	if strings.HasPrefix(key.account, deviceSyncArchivePrefix) {
@@ -492,8 +508,8 @@ func (s *Store) DeviceSyncApply(ctx context.Context, peerID string, batch Device
 
 func deviceSyncProjectionIDs(peerID, generation string, change DeviceSyncChange) (account, chat, item string) {
 	return deviceSyncProjectedAccountID(peerID, generation, change.Account),
-		"device-sync-chat/" + deviceSyncHash(peerID, generation, change.Account, change.Chat),
-		"device-sync-item/" + deviceSyncHash(peerID, generation, change.Account, change.Chat, change.Item)
+		deviceSyncProjectedChatID(peerID, generation, change.Account, change.Chat),
+		deviceSyncProjectedItemID(peerID, generation, change.Account, change.Chat, change.Item)
 }
 
 func applyDeviceSyncChange(ctx context.Context, tx *sql.Tx, peerID, generation string, change DeviceSyncChange) error {

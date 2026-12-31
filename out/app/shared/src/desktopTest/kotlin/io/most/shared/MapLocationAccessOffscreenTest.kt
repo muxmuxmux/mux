@@ -76,7 +76,7 @@ class MapLocationAccessOffscreenTest {
                 val labels = listOf("Moving contact", "World device", "Contact preview device")
                 for (label in labels) assertTrue(shows(label), label)
                 assertEquals(mapOf("live" to 1, "world" to 1, "contact" to 1), calls)
-                emit("discovery.changed")
+                emit("core.ready")
                 advanceTimeBy(2_100)
                 frame()
                 assertEquals(mapOf("live" to 2, "world" to 2, "contact" to 2), calls)

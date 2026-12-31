@@ -37,7 +37,8 @@ internal fun DrawScope.drawMapAnchor(start: Offset, anchor: Offset, density: Flo
 
 internal fun DrawScope.drawMapPerson(marker: PlacedMapPerson, at: Offset, face: Float, picture: ImageBitmap?,
     initials: MutableMap<String, TextLayoutResult>, density: Density, measurer: TextMeasurer, accent: Color,
-    onSurface: Color, surface: Color, opacity: Float = 1f, presence: Boolean = false, storyUnseen: Boolean? = null) {
+    onSurface: Color, surface: Color, avatarContainer: Color, avatarInk: Color,
+    opacity: Float = 1f, presence: Boolean = false, storyUnseen: Boolean? = null) {
     val d = density.density
     val radius = face / 2f
     val baseStyle = faceStyle(marker.person.tier)
@@ -59,13 +60,12 @@ internal fun DrawScope.drawMapPerson(marker: PlacedMapPerson, at: Offset, face: 
     if (picture != null) {
         drawMapMarkerImage(picture, at - Offset(radius, radius), face, style.alpha)
     } else {
-        drawCircle(forceGroupColour(marker.person.id).copy(alpha = style.alpha), radius, at)
+        drawCircle(avatarContainer.copy(alpha = style.alpha), radius, at)
         val letter = avatarLetter(marker.person.name)
         val px = face.roundToInt().coerceAtLeast(1)
         val text = initials.getOrPut("$letter/$px") {
-            val em = if (letter.length > 1) 0.26f else 0.45f
-            measurer.measure(letter, TextStyle(color = Color.White,
-                fontSize = (px * em / d / density.fontScale).sp, fontWeight = FontWeight.Bold))
+            measurer.measure(letter, TextStyle(color = avatarInk,
+                fontSize = (avatarTextSize(px.toFloat(), letter) / d / density.fontScale).sp, fontWeight = FontWeight.Bold))
         }
         drawText(text, topLeft = Offset(at.x - text.size.width / 2f, at.y - text.size.height / 2f), alpha = style.alpha)
     }
