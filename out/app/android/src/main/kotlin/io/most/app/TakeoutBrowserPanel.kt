@@ -41,6 +41,7 @@ internal class TakeoutBrowserState {
     var metered by mutableStateOf(false)
     var asking by mutableStateOf(false)
     var canContinueSignIn by mutableStateOf(false)
+    var downloadWait by mutableStateOf<TakeoutDownloadWait?>(null)
     var setup by mutableStateOf(false)
     var setupInput by mutableStateOf(SetupPanelInput())
 
@@ -63,14 +64,33 @@ internal class TakeoutPanelActions(
 internal fun ColumnScope.TakeoutBrowserPanel(state: TakeoutBrowserState, actions: TakeoutPanelActions) {
     val panel = takeoutPanel(state.input)
     if (panel.notice != null) {
-        ProviderBrowserGuide(panel.notice!!)
+        ProviderBrowserGuide("Google declined sign-in in this browser. Open More to use your browser or import a file you already downloaded.")
     } else if (state.setup) {
         TakeoutSetupFooter(state, actions)
     } else {
+        val wait = state.downloadWait.takeUnless { panel.safeToClose }
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
             val step = panel.steps.lastOrNull { it.state == StepState.Active || it.state == StepState.Attention }
                 ?: panel.steps.lastOrNull { it.state == StepState.Done }
-            if (step != null) ProviderBrowserGuide(listOf(step.title, step.detail).filter(String::isNotBlank).joinToString("\n"))
+            val guidance = when (wait) {
+                TakeoutDownloadWait.Loading -> "Waiting for Takeout to open the selected export."
+                TakeoutDownloadWait.GoogleVerification -> {
+                    val part = state.input.passwordPart
+                    val partLabel = if (part >= 0) " for part ${part + 1}" else ""
+                    "Google verification is still open$partLabel. Finish it on Google’s page. If the page stays here, tap Continue to Takeout."
+                }
+                TakeoutDownloadWait.CheckingAccount -> "Takeout returned. Checking which Google account is open."
+                TakeoutDownloadWait.AccountUnverified ->
+                    "Mux couldn’t confirm the Google account on Takeout. Tap Continue to Takeout or open More for other import options."
+                TakeoutDownloadWait.AccountChanged ->
+                    "This link belongs to a different Google account. Pick another account or open More for other import options."
+                TakeoutDownloadWait.AccountBeforeFile ->
+                    "Google started a download before Mux could check the account. Continue to Takeout to confirm the account first."
+                TakeoutDownloadWait.NoResponse, TakeoutDownloadWait.LoadFailed ->
+                    "Takeout didn’t open the requested page. Tap Continue to Takeout to try again, or open More for other import options."
+                null -> step?.let { listOf(it.title, it.detail).filter(String::isNotBlank).joinToString("\n") }
+            }
+            if (guidance != null) ProviderBrowserGuide(guidance)
             if (panel.handedFraction != null) {
                 LinearProgressIndicator(progress = { panel.handedFraction!! }, Modifier.fillMaxWidth().padding(horizontal = 12.dp))
             }
@@ -92,13 +112,22 @@ internal fun ColumnScope.TakeoutBrowserPanel(state: TakeoutBrowserState, actions
             }
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.End) {
-            when (panel.primary) {
-                PanelPrimary.ConfirmAccount -> {
+            when (wait) {
+                TakeoutDownloadWait.GoogleVerification, TakeoutDownloadWait.AccountUnverified,
+                TakeoutDownloadWait.AccountBeforeFile, TakeoutDownloadWait.NoResponse, TakeoutDownloadWait.LoadFailed ->
+                    TextButton(onClick = actions.continueSignIn) { Text("Continue to Takeout") }
+                TakeoutDownloadWait.AccountChanged ->
                     TextButton(onClick = actions.pickAnother) { Text("Pick another") }
-                    TextButton(onClick = actions.confirm) { Text("Confirm account") }
+                null -> when (panel.primary) {
+                    PanelPrimary.ConfirmAccount -> {
+                        TextButton(onClick = actions.pickAnother) { Text("Pick another") }
+                        TextButton(onClick = actions.confirm) { Text("Confirm account") }
+                    }
+                    PanelPrimary.ContinueInBackground ->
+                        TextButton(onClick = actions.continueInBackground) { Text("Continue in background") }
+                    PanelPrimary.None -> Unit
                 }
-                PanelPrimary.ContinueInBackground -> TextButton(onClick = actions.continueInBackground) { Text("Continue in background") }
-                PanelPrimary.None -> Unit
+                else -> Unit
             }
         }
     }

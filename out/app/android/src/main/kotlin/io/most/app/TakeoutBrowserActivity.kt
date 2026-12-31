@@ -1,6 +1,8 @@
 package io.most.app
 
 import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -10,7 +12,9 @@ import android.webkit.CookieManager
 import android.webkit.URLUtil
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
@@ -41,7 +45,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
 import io.most.shared.GPhotosPart
 import io.most.shared.GPhotosStatus
 import io.most.shared.MostJson
@@ -55,6 +58,7 @@ import io.most.shared.SetupMove
 import io.most.shared.SetupPhase
 import io.most.shared.SetupTask
 import io.most.shared.planSetup
+import io.most.shared.isRunning
 import io.most.shared.mergePartLinks
 import io.most.shared.takeoutCancelPrompt
 import io.most.shared.takeoutPanel
@@ -103,13 +107,27 @@ class TakeoutBrowserActivity : ComponentActivity() {
     /** Every part's link read from the export's page, by part index; after Confirm most opens each in turn. */
     private var queue: List<Pair<Int, String>> = emptyList()
     private var current by mutableStateOf<Pair<Int, String>?>(null)
-    /** The next part is being chosen, after the progress is read. */
-    private var choosing by mutableStateOf(false)
-    /** A download the user started before confirming the account: handed over on Confirm. */
-    private var pendingDownload: (() -> Unit)? = null
     /** The number of parts the export's email lists, from the core's status. */
     private var emailParts = 0
     private val state = TakeoutBrowserState()
+    private lateinit var diagnostics: TakeoutBrowserDiagnostics
+    private val downloadRecovery = TakeoutDownloadRecovery()
+    private val downloadCallbacks = TakeoutDownloadCallbacks()
+    private val downloadSignIn = TakeoutSignIn()
+    private val observeDownloadSignIn = Runnable { readDownloadSignIn() }
+    private val downloadLoadTimeout = Runnable {
+        if (!downloadBrowsing() || state.downloadWait != TakeoutDownloadWait.Loading) return@Runnable
+        diagnostics.record(TakeoutDiagnosticEvent.Error(TakeoutDiagnosticError.NoResponse))
+        setDownloadWait(TakeoutDownloadWait.NoResponse)
+    }
+    private var downloadFailedUrl: String? = null
+    private var downloadStartedUrl: String? = null
+    private var downloadViewedUrl: String? = null
+    private var downloadAccountUrl: String? = null
+    private var downloadEpoch = 0
+    private var confirmedAccount = ""
+    private var confirmedUser: Int? = null
+    private var armedPartUrl: String? = null
     private val setupSignIn = TakeoutSignIn()
     private val observeSetupSignIn = Runnable { readSetupSignIn() }
     private val advanceSetup = Runnable { setupStep() }
@@ -155,6 +173,9 @@ class TakeoutBrowserActivity : ComponentActivity() {
         manage = links.singleOrNull()?.takeIf { Uri.parse(it).path.orEmpty().startsWith("/manage/") }
         state.setup = intent.getBooleanExtra(EXTRA_SETUP, false)
         expectedAccount = intent.getStringExtra(EXTRA_ACCOUNT).orEmpty()
+        diagnostics = TakeoutBrowserDiagnostics(if (state.setup) TakeoutDiagnosticMode.Setup else TakeoutDiagnosticMode.Download)
+        diagnostics.record(TakeoutDiagnosticEvent.Phase(TakeoutDiagnosticPhase.Loading))
+        if (!state.setup) downloadRecovery.select(links.first())
 
         web = WebView(this)
         web.settings.javaScriptEnabled = true
@@ -162,15 +183,41 @@ class TakeoutBrowserActivity : ComponentActivity() {
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
         web.webViewClient = object : WebViewClient() {
             override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                reportPage(TakeoutDiagnosticNavigationStage.Started, url)
                 if (state.setup) resetSetupSignIn()
+                else {
+                    downloadStartedUrl = url
+                    downloadFailedUrl = null
+                    // The user's Download button on a verified Manage page may navigate through
+                    // several main-frame redirects before WebView delivers the file.
+                    if (downloadAccountUrl != null && state.input.confirmed && !downloadRecovery.needsAccount && isPartLink(url)) {
+                        inAccount(url)?.let { part ->
+                            armedPartUrl = part
+                            downloadRecovery.select(part)
+                            current = Uri.parse(part).getQueryParameter("i")?.toIntOrNull()?.let { it to part }
+                        }
+                    }
+                    resetDownloadObservation()
+                    if (takeoutSetupHost(url) == "accounts.google.com") {
+                        armedPartUrl = null
+                        downloadRecovery.requireAccount()
+                        setDownloadWait(TakeoutDownloadWait.GoogleVerification)
+                    }
+                }
             }
-            override fun onPageCommitVisible(view: WebView, url: String) {
-                if (state.setup && view.url == url) observeSetupPage()
+            override fun onPageCommitVisible(view: WebView, url: String) =
+                visiblePage(view, url, TakeoutDiagnosticNavigationStage.Committed)
+            override fun onPageFinished(view: WebView, url: String) {
+                if (view.url != url) return
+                onPage(view, url)
+                visiblePage(view, url, TakeoutDiagnosticNavigationStage.Finished)
             }
-            override fun onPageFinished(view: WebView, url: String) = onPage(view, url)
-            override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
-                if (state.setup && view.url == url) observeSetupPage()
-            }
+            override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) =
+                visiblePage(view, url, TakeoutDiagnosticNavigationStage.HistoryUpdated)
+            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) =
+                mainFrameError(request)
+            override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, error: WebResourceResponse) =
+                mainFrameError(request)
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
                 request.isForMainFrame && !browser.allows(request.url.toString())
         }
@@ -194,11 +241,15 @@ class TakeoutBrowserActivity : ComponentActivity() {
                                 ProviderBrowserMore(
                                     importFileEnabled = offered, openBrowserEnabled = offered,
                                     onImportFile = {
-                                        if (canOpenFallback()) runCatching { filePicker.launch(GooglePhotos.archiveMimeTypes) }
+                                        if (canOpenFallback()) runCatching {
+                                            diagnostics.record(TakeoutDiagnosticEvent.Recovery(TakeoutDiagnosticRecovery.FilePickerRequested))
+                                            filePicker.launch(GooglePhotos.archiveMimeTypes)
+                                        }
                                             .onFailure { scope.launch { messages.showSnackbar("Couldn’t open the Android file picker.") } }
                                     },
                                     onOpenBrowser = {
                                         if (canOpenFallback()) {
+                                            diagnostics.record(TakeoutDiagnosticEvent.Recovery(TakeoutDiagnosticRecovery.ExternalBrowserRequested))
                                             val message = runCatching {
                                                 linkPlatform.open(TakeoutStartUrl, LinkOpenHow.BrowserApp, inAppBrowser = false)
                                             }.getOrElse { "Couldn’t open Google Takeout in your browser." }
@@ -206,6 +257,21 @@ class TakeoutBrowserActivity : ComponentActivity() {
                                         }
                                     },
                                     moreActions = {
+                                        DropdownMenuItem(text = { Text("Copy diagnostics") }, onClick = {
+                                            it()
+                                            val copied = runCatching {
+                                                val clipboard = getSystemService(ClipboardManager::class.java) ?: return@runCatching false
+                                                @Suppress("DEPRECATION")
+                                                val version = packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
+                                                val report = version.takeIf { it.matches(Regex("[0-9]+\\.[0-9]+\\.[0-9]+")) }
+                                                    ?.let { "Mux version: ${it}\n" }.orEmpty() + diagnostics.snapshot()
+                                                clipboard.setPrimaryClip(ClipData.newPlainText("Google Takeout diagnostics", report))
+                                                true
+                                            }.getOrDefault(false)
+                                            scope.launch {
+                                                messages.showSnackbar(if (copied) "Diagnostics copied." else "Couldn’t copy diagnostics.")
+                                            }
+                                        })
                                         if (!state.setup && projection.cancelInOverflow) {
                                             DropdownMenuItem(text = { Text("Cancel") },
                                                 onClick = { it(); cancel() })
@@ -219,7 +285,7 @@ class TakeoutBrowserActivity : ComponentActivity() {
                                     confirm = ::confirmAccount, pickAnother = ::pickAnother,
                                     continueInBackground = ::finish, stopAll = ::stopAll,
                                     keepDownloading = ::finish, doItMyself = ::doItMyself,
-                                    continueSignIn = ::continueSetupSignIn,
+                                    continueSignIn = { if (state.setup) continueSetupSignIn() else continueDownloadSignIn() },
                                 ))
                             }
                         }
@@ -234,38 +300,57 @@ class TakeoutBrowserActivity : ComponentActivity() {
             }
         })
         // The export belongs to one Google account: the user picks it first.
+        if (!state.setup) setDownloadWait(TakeoutDownloadWait.Loading)
         web.loadUrl(chooser(links[0]))
     }
 
     override fun onStart() {
         super.onStart()
-        if (!state.setup) main.post(poll)
+        if (::web.isInitialized && !state.setup) main.post(poll)
     }
 
     override fun onResume() {
         super.onResume()
         resumed = true
-        if (state.setup) {
-            if (state.setupInput.phase == SetupPhase.Automating) scheduleSetupStep()
-            else observeSetupPage()
+        if (!::web.isInitialized) return
+        diagnostics.record(TakeoutDiagnosticEvent.Lifecycle(TakeoutDiagnosticLifecycle.Resumed))
+        if (state.setup && state.setupInput.phase == SetupPhase.Automating) scheduleSetupStep()
+        else {
+            if (state.downloadWait == TakeoutDownloadWait.Loading) scheduleDownloadTimeout()
+            observeForegroundPage()
         }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus && resumed && state.setup && ::web.isInitialized && state.setupInput.phase == SetupPhase.SignIn) {
+        if (!::web.isInitialized) return
+        diagnostics.record(TakeoutDiagnosticEvent.Lifecycle(
+            if (hasFocus) TakeoutDiagnosticLifecycle.WindowFocused else TakeoutDiagnosticLifecycle.WindowUnfocused,
+        ))
+        if (hasFocus && resumed) observeForegroundPage()
+    }
+
+    private fun observeForegroundPage() {
+        if (state.setup) {
             signInViewedUrl = null
             observeSetupPage()
+        } else {
+            // A provider prompt can return focus without committing a new document.
+            if (downloadAccountUrl == null) downloadViewedUrl = null
+            observeDownloadPage()
         }
     }
 
     override fun onPause() {
         resumed = false
+        if (::diagnostics.isInitialized) diagnostics.record(TakeoutDiagnosticEvent.Lifecycle(TakeoutDiagnosticLifecycle.Paused))
         setupForegroundEpoch++
         signInViewedUrl = null
         setupSignIn.stop()
         main.removeCallbacks(observeSetupSignIn)
         main.removeCallbacks(advanceSetup)
+        resetDownloadObservation()
+        main.removeCallbacks(downloadLoadTimeout)
         super.onPause()
     }
 
@@ -277,40 +362,59 @@ class TakeoutBrowserActivity : ComponentActivity() {
     private fun canOpenFallback(): Boolean {
         if (isFinishing || isDestroyed) return false
         if (state.setup) return state.setupInput.phase != SetupPhase.Automating
-        return !choosing && current?.first?.let { it in state.input.handed } != false
+        return state.input.refused || state.downloadWait != null || current?.first?.let { it in state.input.handed } != false
+    }
+
+    private fun reportPage(stage: TakeoutDiagnosticNavigationStage, url: String) {
+        val page = when (takeoutSetupHost(url)) {
+            "accounts.google.com" -> TakeoutDiagnosticPage.GoogleAccount
+            "takeout.google.com" -> TakeoutDiagnosticPage.Takeout
+            else -> if (browser.allows(url)) TakeoutDiagnosticPage.Download else TakeoutDiagnosticPage.Other
+        }
+        diagnostics.record(TakeoutDiagnosticEvent.Navigation(stage, page))
+    }
+
+    private fun visiblePage(view: WebView, url: String, stage: TakeoutDiagnosticNavigationStage) {
+        if (view.url != url || !browser.allows(url)) return
+        reportPage(stage, url)
+        if (state.setup) observeSetupPage() else {
+            if (downloadStartedUrl != null && downloadStartedUrl != url &&
+                stage != TakeoutDiagnosticNavigationStage.HistoryUpdated) return
+            downloadStartedUrl = url
+            observeDownloadPage()
+        }
+    }
+
+    private fun mainFrameError(request: WebResourceRequest) {
+        val url = request.url.toString()
+        if (!request.isForMainFrame || !browser.allows(url) || url != web.url) return
+        diagnostics.record(TakeoutDiagnosticEvent.Error(TakeoutDiagnosticError.MainFrameLoadFailed))
+        if (!state.setup && !state.input.refused && (!state.input.confirmed || current != null)) {
+            resetDownloadObservation()
+            downloadFailedUrl = url
+            setDownloadWait(TakeoutDownloadWait.LoadFailed)
+        }
     }
 
     private fun onPage(view: WebView, url: String) {
-        if (view.url != url || !browser.allows(url)) return
-        val uri = Uri.parse(url)
-        val host = uri.host.orEmpty()
+        if (!browser.allows(url)) return
         if (url.contains("disallowed_useragent")) {
-            state.update { it.copy(refused = true) }
+            browserRefused()
             return
         }
+        val setupEpoch = setupForegroundEpoch
+        val epoch = downloadEpoch
         view.evaluateJavascript(
             "(function(){try{return document.body ? document.body.innerText.indexOf('browser or app may not be secure') >= 0 : false;}catch(e){return false;}})()"
-        ) { if (it == "true" && view.url == url && !isFinishing && !isDestroyed) state.update { s -> s.copy(refused = true) } }
-        if (state.setup) {
-            observeSetupPage()
-            return
+        ) {
+            val current = if (state.setup) setupForegroundEpoch == setupEpoch else downloadEpoch == epoch
+            if (it == "true" && current && view.url == url && !isFinishing && !isDestroyed) browserRefused()
         }
-        // A password prompt while most is opening the parts: the panel says which part waits for it.
-        val waiting = current?.takeIf { host == "accounts.google.com" }?.first ?: -1
-        if (waiting != state.input.passwordPart) {
-            state.update { it.copy(passwordPart = waiting) }
-            ImportNotification.password = if (waiting >= 0) waiting to state.input.total else null
-            ImportNotification.onChanged(this)
-        }
-        // The export's page in an account: signed in. Read the account and every part's link once.
-        if (host == "takeout.google.com" && !state.input.signedIn) {
-            state.update { it.copy(signedIn = true) }
-            readAccount(view)
-        }
-        // The Manage page draws its part list with script after the page loads, and a long export
-        // may list its parts in pages: the links are read on every load of it, again a little later,
-        // and merged with those read before.
-        if (host == "takeout.google.com" && uri.path.orEmpty().contains("/manage")) readPartLinks(view)
+    }
+
+    private fun browserRefused() {
+        state.update { it.copy(refused = true) }
+        diagnostics.record(TakeoutDiagnosticEvent.Error(TakeoutDiagnosticError.ProviderBrowserRefused))
     }
 
     private fun resetSetupSignIn() {
@@ -332,6 +436,9 @@ class TakeoutBrowserActivity : ComponentActivity() {
         val host = takeoutSetupHost(url)
         val canObserve = host == "takeout.google.com" && browser.acceptsSetup(url)
         state.canContinueSignIn = host != null && !canObserve
+        if (host != null) diagnostics.record(TakeoutDiagnosticEvent.Phase(
+            if (canObserve) TakeoutDiagnosticPhase.VerifyingAccount else TakeoutDiagnosticPhase.WaitingForVerification,
+        ))
         main.removeCallbacks(observeSetupSignIn)
         setupSignIn.restart()
         if (canObserve) main.post(observeSetupSignIn)
@@ -343,21 +450,20 @@ class TakeoutBrowserActivity : ComponentActivity() {
         val read = setupSignIn.next(url) ?: return
         web.evaluateJavascript(takeoutSignInAccountScript) { raw ->
             if (!resumed || isFinishing || isDestroyed || state.setupInput.phase != SetupPhase.SignIn) return@evaluateJavascript
-            val page = runCatching { MostJson.parseToJsonElement(raw) as? JsonObject }.getOrNull()
-            val result = setupSignIn.complete(read, web.url,
-                (page?.get("url") as? JsonPrimitive)?.content, (page?.get("account") as? JsonPrimitive)?.content)
-                ?: return@evaluateJavascript
+            val result = accountObservation(setupSignIn, read, raw) ?: return@evaluateJavascript
             val label = result.label
             if (label != null) {
                 setupSignIn.stop()
                 state.canContinueSignIn = false
                 state.update { it.copy(signedIn = true, account = label, refused = false) }
                 state.setupInput = state.setupInput.copy(phase = SetupPhase.Confirm, account = label)
+                diagnostics.record(TakeoutDiagnosticEvent.Phase(TakeoutDiagnosticPhase.ConfirmingAccount))
             } else if (setupSignIn.pending) {
                 main.removeCallbacks(observeSetupSignIn)
                 main.postDelayed(observeSetupSignIn, 750)
             } else {
                 state.canContinueSignIn = true
+                diagnostics.record(TakeoutDiagnosticEvent.Error(TakeoutDiagnosticError.AccountNotVerified))
             }
         }
     }
@@ -366,22 +472,140 @@ class TakeoutBrowserActivity : ComponentActivity() {
         if (!resumed || isFinishing || isDestroyed || state.input.refused ||
             state.setupInput.phase != SetupPhase.SignIn || !state.canContinueSignIn || takeoutSetupHost(web.url) == null) return
         val target = links.firstOrNull()?.takeIf(browser::acceptsSetup) ?: return
+        diagnostics.record(TakeoutDiagnosticEvent.Recovery(TakeoutDiagnosticRecovery.ContinueRequested))
         resetSetupSignIn()
         web.loadUrl(target)
     }
 
-    private fun readPartLinks(view: WebView) {
-        for (delay in PART_LINK_READS) main.postDelayed({
-            if (!isFinishing && !isDestroyed) view.evaluateJavascript(PART_LINKS_JS) { raw -> onPartLinks(raw) }
-        }, delay)
+    private fun downloadBrowsing(): Boolean =
+        resumed && !state.setup && !isFinishing && !isDestroyed && !state.input.refused
+
+    private fun setDownloadWait(wait: TakeoutDownloadWait?) {
+        state.downloadWait = wait
+        if (wait != TakeoutDownloadWait.Loading) main.removeCallbacks(downloadLoadTimeout)
+        val waitingPart = if (wait == TakeoutDownloadWait.GoogleVerification) current?.first ?: -1 else -1
+        if (waitingPart != state.input.passwordPart) {
+            state.update { it.copy(passwordPart = waitingPart) }
+            ImportNotification.password = if (waitingPart >= 0) waitingPart to state.input.total else null
+            ImportNotification.onChanged(this)
+        }
+        val phase = when (wait) {
+            TakeoutDownloadWait.GoogleVerification -> TakeoutDiagnosticPhase.WaitingForVerification
+            TakeoutDownloadWait.CheckingAccount, TakeoutDownloadWait.AccountUnverified -> TakeoutDiagnosticPhase.VerifyingAccount
+            TakeoutDownloadWait.AccountChanged -> TakeoutDiagnosticPhase.ConfirmingAccount
+            TakeoutDownloadWait.AccountBeforeFile -> TakeoutDiagnosticPhase.VerifyingDownload
+            TakeoutDownloadWait.Loading -> TakeoutDiagnosticPhase.Loading
+            TakeoutDownloadWait.NoResponse, TakeoutDownloadWait.LoadFailed -> TakeoutDiagnosticPhase.Error
+            null -> if (state.input.confirmed) TakeoutDiagnosticPhase.WaitingForDownload else TakeoutDiagnosticPhase.ConfirmingAccount
+        }
+        diagnostics.record(TakeoutDiagnosticEvent.Phase(phase))
     }
 
-    /** The part's index: the link's i parameter, else the name's "-001" counter, else the order. */
-    private fun partIndex(url: String, name: String): Int {
-        Uri.parse(url).getQueryParameter("i")?.toIntOrNull()?.let { return it }
-        Regex("-(\\d{3})\\.(zip|tgz)$").find(name)?.groupValues?.get(1)?.toIntOrNull()?.let { return it - 1 }
-        if (manage == null) Uri.parse(links.getOrNull(next) ?: "").getQueryParameter("i")?.toIntOrNull()?.let { return it }
-        return next
+    private fun resetDownloadObservation() {
+        downloadViewedUrl = null
+        downloadAccountUrl = null
+        downloadEpoch++
+        downloadSignIn.stop()
+        main.removeCallbacks(observeDownloadSignIn)
+    }
+
+    private fun observeDownloadPage() {
+        if (!downloadBrowsing()) return
+        val url = web.url ?: return
+        if (downloadStartedUrl != null && downloadStartedUrl != url) return
+        if (url == downloadFailedUrl || state.downloadWait == TakeoutDownloadWait.AccountBeforeFile ||
+            url == downloadViewedUrl) return
+        when (takeoutSetupHost(url)) {
+            "accounts.google.com" -> {
+                downloadViewedUrl = url
+                downloadRecovery.requireAccount()
+                setDownloadWait(TakeoutDownloadWait.GoogleVerification)
+            }
+            "takeout.google.com" -> {
+                downloadViewedUrl = url
+                setDownloadWait(TakeoutDownloadWait.CheckingAccount)
+                downloadSignIn.restart()
+                main.removeCallbacks(observeDownloadSignIn)
+                main.post(observeDownloadSignIn)
+            }
+        }
+    }
+
+    private fun readDownloadSignIn() {
+        if (!downloadBrowsing()) return
+        val url = web.url?.takeIf { it == downloadViewedUrl } ?: return
+        val read = downloadSignIn.next(url) ?: return
+        web.evaluateJavascript(takeoutSignInAccountScript) { raw ->
+            if (!downloadBrowsing() || state.downloadWait != TakeoutDownloadWait.CheckingAccount) return@evaluateJavascript
+            val result = accountObservation(downloadSignIn, read, raw) ?: return@evaluateJavascript
+            val label = result.label
+            if (label == null) {
+                if (downloadSignIn.pending) main.postDelayed(observeDownloadSignIn, 750)
+                else {
+                    diagnostics.record(TakeoutDiagnosticEvent.Error(TakeoutDiagnosticError.AccountNotVerified))
+                    setDownloadWait(TakeoutDownloadWait.AccountUnverified)
+                }
+                return@evaluateJavascript
+            }
+            acceptDownloadAccountPage(url, label)
+        }
+    }
+
+    private fun accountObservation(signIn: TakeoutSignIn, read: TakeoutSignIn.Read, raw: String?): TakeoutSignIn.Observation? {
+        val page = raw?.let { runCatching { MostJson.parseToJsonElement(it) as? JsonObject }.getOrNull() }
+        return signIn.complete(read, web.url,
+            (page?.get("url") as? JsonPrimitive)?.content, (page?.get("account") as? JsonPrimitive)?.content)
+    }
+
+    private fun acceptDownloadAccountPage(url: String, label: String) {
+        val sameAccount = confirmedAccount.isNotBlank() && emailOf(label).equals(confirmedAccount, ignoreCase = true)
+        if (confirmedAccount.isNotBlank() && !sameAccount) {
+            diagnostics.record(TakeoutDiagnosticEvent.Error(TakeoutDiagnosticError.AccountChanged))
+            downloadRecovery.requireAccount()
+            queue = emptyList()
+        }
+        downloadAccountUrl = url
+        state.update { it.copy(signedIn = true, account = label, confirmed = sameAccount) }
+        setDownloadWait(null)
+        if (sameAccount || confirmedAccount.isBlank() && expectedAccount.isNotBlank() &&
+            emailOf(label).equals(expectedAccount, ignoreCase = true)) {
+            confirmAccount()
+        }
+        if (web.url == url && Uri.parse(url).path.orEmpty().contains("/manage/")) readPartLinks(url, label)
+    }
+
+    private fun continueDownloadSignIn() {
+        if (!downloadBrowsing()) return
+        val target = downloadRecovery.continueTo(state.downloadWait, web.url, TakeoutStartUrl) ?: return
+        diagnostics.record(TakeoutDiagnosticEvent.Recovery(TakeoutDiagnosticRecovery.ContinueRequested))
+        navigateDownload(target, part = isPartLink(target) && !downloadRecovery.needsAccount)
+    }
+
+    private fun navigateDownload(url: String, part: Boolean = false) {
+        if (takeoutSetupHost(url) != "takeout.google.com") return
+        resetDownloadObservation()
+        downloadStartedUrl = url
+        downloadFailedUrl = null
+        armedPartUrl = url.takeIf { part }
+        setDownloadWait(TakeoutDownloadWait.Loading)
+        scheduleDownloadTimeout()
+        web.loadUrl(url)
+    }
+
+    private fun scheduleDownloadTimeout() {
+        main.removeCallbacks(downloadLoadTimeout)
+        main.postDelayed(downloadLoadTimeout, 12_000)
+    }
+
+    private fun readPartLinks(url: String, label: String) {
+        val epoch = downloadEpoch
+        fun currentPage(): Boolean = downloadBrowsing() && downloadEpoch == epoch &&
+            downloadAccountUrl == url && web.url == url && state.input.account == label
+        for (delay in PART_LINK_READS) main.postDelayed({
+            if (currentPage()) web.evaluateJavascript(PART_LINKS_JS) { raw ->
+                if (currentPage()) onPartLinks(raw)
+            }
+        }, delay)
     }
 
     /** Google's account chooser, continuing to [target], prefilled with the stored account [unverified]. */
@@ -389,33 +613,15 @@ class TakeoutBrowserActivity : ComponentActivity() {
         "https://accounts.google.com/AccountChooser?continue=" + Uri.encode(target) +
             (if (expectedAccount.isNotBlank()) "&Email=" + Uri.encode(expectedAccount) else "")
 
-    /** The signed-in account index of the page: /u/N/ or authuser=N. */
+    /** The account index on a verified Takeout document. */
     private fun authUser(url: String?): Int? {
-        val u = url ?: return null
-        Regex("/u/(\\d+)/").find(u)?.groupValues?.get(1)?.toIntOrNull()?.let { return it }
-        return Uri.parse(u).getQueryParameter("authuser")?.toIntOrNull()
+        val u = url?.let(Uri::parse) ?: return null
+        return Regex("(?:^|/)u/(\\d+)(?:/|$)").find(u.path.orEmpty())?.groupValues?.get(1)?.toIntOrNull()
+            ?: u.getQueryParameter("authuser")?.toIntOrNull()?.takeIf { it >= 0 }
     }
 
-    /** The account the page is signed in with, for the panel only (never logged). */
-    private fun readAccount(view: WebView) {
-        val user = authUser(view.url)
-        view.evaluateJavascript(ExportBrowser.accountScript(browser)) { raw ->
-            val label = runCatching { (kotlinx.serialization.json.Json.parseToJsonElement(raw) as? JsonPrimitive)?.content }
-                .getOrNull()?.takeIf { it.isNotBlank() && it != "null" }
-            val shown = label ?: if (user != null) "Google account #${user + 1} signed in here" else ""
-            state.update { it.copy(account = shown) }
-            if (state.setup) state.setupInput = state.setupInput.copy(account = shown)
-            // Signing in again for the stored session: the same account needs no second confirmation.
-            val email = emailOf(label)
-            if (!state.setup && expectedAccount.isNotBlank() && email.equals(expectedAccount, ignoreCase = true) && !state.input.confirmed) {
-                confirmAccount()
-            }
-        }
-    }
-
-    /** The address in the page's account label, or "". */
-    private fun emailOf(label: String?): String =
-        label?.let { Regex("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}").find(it)?.value }.orEmpty()
+    /** The address in the verified account label. */
+    private fun emailOf(label: String): String = takeoutAccountEmail(label).orEmpty()
 
     // ---- Setup's automation (google-photos.md "Setup") ----
 
@@ -427,6 +633,7 @@ class TakeoutBrowserActivity : ComponentActivity() {
             return
         }
         state.setupInput = state.setupInput.copy(phase = SetupPhase.Automating, current = SetupTask.values()[0])
+        diagnostics.record(TakeoutDiagnosticEvent.Phase(TakeoutDiagnosticPhase.RequestingExport))
         setupTask = 0
         setupTries = 0
         setupWaits = 0
@@ -444,6 +651,7 @@ class TakeoutBrowserActivity : ComponentActivity() {
         if (p == SetupPhase.Automating) {
             main.removeCallbacks(advanceSetup)
             state.setupInput = state.setupInput.copy(phase = SetupPhase.Manual)
+            diagnostics.record(TakeoutDiagnosticEvent.Phase(TakeoutDiagnosticPhase.Manual))
         }
     }
 
@@ -507,6 +715,7 @@ class TakeoutBrowserActivity : ComponentActivity() {
     /** The export is created: the panel says Done, and the browser's session is kept for the schedule. */
     private fun setupCreated() {
         state.setupInput = state.setupInput.copy(phase = SetupPhase.Created, current = null)
+        diagnostics.record(TakeoutDiagnosticEvent.Phase(TakeoutDiagnosticPhase.ReadyToClose))
         val user = authUser(web.url)
         val ua = web.settings.userAgentString
         val account = emailOf(state.input.account)
@@ -529,23 +738,23 @@ class TakeoutBrowserActivity : ComponentActivity() {
         }
     }
 
-    /**
-     * One part's download, captured. Until the user confirms the Google account in the panel, the
-     * download waits; only then are the browser's cookies handed to the core.
-     */
+    /** A file response can arrive without a Takeout page. It does not establish an account. */
     private fun onDownload(url: String, userAgent: String, contentDisposition: String?, mimeType: String?, length: Long) {
-        if (state.setup || !browser.allows(url) || Uri.parse(url).host == "accounts.google.com") return
-        val name = URLUtil.guessFileName(url, contentDisposition, mimeType)
-        val index = current?.first ?: partIndex(url, name)
-        if (index in state.input.handed) return
-        if (!state.input.confirmed) {
-            runOnUiThread {
-                state.update { it.copy(signedIn = true) }
-                pendingDownload = { handOver(url, userAgent, name, index, length) }
-            }
+        if (!downloadBrowsing() || !browser.allows(url) || Uri.parse(url).host == "accounts.google.com") return
+        if (!state.input.confirmed || downloadRecovery.needsAccount) {
+            // Discard the captured address. Verify on Takeout, then reopen the original route.
+            resetDownloadObservation()
+            downloadRecovery.requireAccount()
+            setDownloadWait(TakeoutDownloadWait.AccountBeforeFile)
             return
         }
-        handOver(url, userAgent, name, index, length)
+        if (armedPartUrl == null && (downloadAccountUrl == null || downloadAccountUrl != web.url)) return
+        val name = URLUtil.guessFileName(url, contentDisposition, mimeType)
+        val part = downloadCallbacks.part(armedPartUrl, current?.first, next, confirmedUser,
+            url, name, state.input.handed) ?: return
+        val boundUrl = inAccount(url) ?: return
+        downloadCallbacks.recordHandoff(url)
+        handOver(boundUrl, userAgent, name, part, length)
     }
 
     /** When the Manage page's part links are read after it loads, in milliseconds. */
@@ -563,12 +772,12 @@ class TakeoutBrowserActivity : ComponentActivity() {
         val json = raw?.let { runCatching { kotlinx.serialization.json.Json.parseToJsonElement(it) }.getOrNull() }
         val text = (json as? JsonPrimitive)?.content ?: return
         val list = runCatching { kotlinx.serialization.json.Json.parseToJsonElement(text) as? JsonArray }.getOrNull().orEmpty()
-            .mapNotNull { (it as? JsonPrimitive)?.content }
+            .mapNotNull { (it as? JsonPrimitive)?.content?.takeIf(::isPartLink) }
         val merged = mergePartLinks(queue, list.map { Uri.parse(it).getQueryParameter("i")?.toIntOrNull() to it })
         if (merged.isEmpty() || merged == queue) return // No new links: the user taps Download on each part.
         queue = merged
         state.update { it.copy(total = maxOf(queue.size, emailParts)) }
-        if (state.input.confirmed && current == null) openNextPart()
+        if (state.input.confirmed && current == null) choosePart()
     }
 
     /** Confirm account: downloads may be handed over; the parts are opened in turn. */
@@ -579,72 +788,96 @@ class TakeoutBrowserActivity : ComponentActivity() {
             startSetup()
             return
         }
+        val page = downloadAccountUrl ?: return
+        if (!downloadBrowsing() || web.url != page || downloadStartedUrl != page) return
+        val selected = emailOf(state.input.account)
+        if (selected.isBlank()) return
+        val previousUser = confirmedUser.takeIf { selected.equals(confirmedAccount, ignoreCase = true) }
+        confirmedAccount = selected
+        confirmedUser = authUser(page) ?: previousUser
         state.update { it.copy(confirmed = true) }
-        pendingDownload?.let { pendingDownload = null; it() }
-        if (queue.isNotEmpty() && current == null) openNextPart()
+        val retry = downloadRecovery.accountVerified()
+        setDownloadWait(null)
+        if (retry != null) loadSelectedDownload(retry)
+        else if (queue.isNotEmpty() && current == null) choosePart()
     }
 
-    /** Pick another: back to Google's account chooser. */
+    /** Pick another: back to Google's account chooser for the current export or part. */
     private fun pickAnother() {
-        if (state.setup) resetSetupSignIn()
-        pendingDownload = null
+        diagnostics.record(TakeoutDiagnosticEvent.Recovery(TakeoutDiagnosticRecovery.PickAnotherRequested))
         state.update { it.copy(signedIn = false, account = "", confirmed = false, refused = false) }
-        if (state.setup) state.setupInput = state.setupInput.copy(phase = SetupPhase.SignIn, account = "")
         expectedAccount = ""
-        web.loadUrl(chooser(manage ?: links.getOrElse(next) { links[0] }))
-    }
-
-    /**
-     * Opens the next part not yet handed over or read. Off screen the progress is not polled, so it
-     * is read first: a part the core finished meanwhile is not opened again.
-     */
-    private fun openNextPart() {
-        if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-            choosePart()
+        if (state.setup) {
+            resetSetupSignIn()
+            state.setupInput = state.setupInput.copy(phase = SetupPhase.SignIn, account = "")
+            web.loadUrl(chooser(links.first()))
             return
         }
-        if (choosing) return
-        choosing = true
-        refreshProgress {
-            choosing = false
-            choosePart()
-        }
+        resetDownloadObservation()
+        downloadStartedUrl = null
+        downloadFailedUrl = null
+        downloadRecovery.requireAccount()
+        confirmedAccount = ""
+        confirmedUser = null
+        armedPartUrl = null
+        queue = emptyList()
+        current = null
+        val target = manage ?: links.getOrElse(next) { links.first() }
+        downloadRecovery.select(target)
+        setDownloadWait(TakeoutDownloadWait.Loading)
+        scheduleDownloadTimeout()
+        web.loadUrl(chooser(target))
     }
 
-    /** Loads the next part's link; the download listener hands it to the core. */
-    private fun choosePart() {
-        val done = state.input.parts.filter { it.state == "done" }.map { it.index }.toSet()
-        val nextPart = queue.firstOrNull { (i, _) -> i !in state.input.handed && i !in done }
-        current = nextPart
-        if (nextPart == null) {
-            // Every part known is handed over: back on the export's page, which the user may still
-            // look at and whose links are read again, for parts listed further down or on a later page.
-            manage?.let { web.loadUrl(inAccount(it)) }
+    /** Loads the next pending part, or goes back to Manage to see later pages. */
+    private fun choosePart(returnToManage: Boolean = false) {
+        if (!downloadBrowsing() || !state.input.confirmed || downloadRecovery.needsAccount) return
+        val done = state.input.parts.filter { it.state == "done" || it.isRunning() }.mapTo(mutableSetOf()) { it.index }
+        current = queue.firstOrNull { (i, _) -> i !in state.input.handed && i !in done }
+        val target = current?.second ?: manage?.takeIf { returnToManage } ?: return
+        loadSelectedDownload(target)
+    }
+
+    private fun isPartLink(url: String): Boolean {
+        if (takeoutSetupHost(url) != "takeout.google.com") return false
+        val uri = Uri.parse(url)
+        return links.any { it == url && it != manage } ||
+            (uri.path.orEmpty().contains("download", ignoreCase = true) && uri.getQueryParameter("j") != null)
+    }
+
+    private fun loadSelectedDownload(target: String) {
+        val url = inAccount(target)
+        if (url == null) {
+            diagnostics.record(TakeoutDiagnosticEvent.Error(TakeoutDiagnosticError.AccountChanged))
+            downloadRecovery.requireAccount()
+            setDownloadWait(TakeoutDownloadWait.AccountChanged)
             return
         }
-        web.loadUrl(inAccount(nextPart.second))
+        downloadRecovery.select(url)
+        navigateDownload(url, part = current != null || isPartLink(target))
     }
 
-    /** A link in the account the user confirmed. */
-    private fun inAccount(link: String): String {
-        val user = authUser(web.url) ?: return link
-        return if (Uri.parse(link).getQueryParameter("authuser") != null) link
-        else Uri.parse(link).buildUpon().appendQueryParameter("authuser", user.toString()).build().toString()
+    /** A link in the confirmed account. Reject an explicitly different account index. */
+    private fun inAccount(link: String): String? {
+        val user = confirmedUser ?: return link
+        val explicit = authUser(link)
+        if (explicit != null) return link.takeIf { explicit == user }
+        return Uri.parse(link).buildUpon().appendQueryParameter("authuser", user.toString()).build().toString()
     }
 
-    private fun handOver(url0: String, userAgent: String, name: String, index: Int, length: Long) {
+    private fun handOver(url: String, userAgent: String, name: String, index: Int, length: Long) {
         if (index in state.input.handed) return
+        val sourceUrl = armedPartUrl ?: current?.takeIf { it.first == index }?.second?.let(::inAccount)
+        val user = confirmedUser
+        val account = confirmedAccount
+        armedPartUrl = null
         state.update { it.copy(handed = it.handed + index, passwordPart = -1) }
         if (ImportNotification.password != null) {
             ImportNotification.password = null
             ImportNotification.onChanged(this)
         }
-        // The part's own Takeout link, which the core tries if the captured address stops working.
-        val sourceUrl = current?.takeIf { it.first == index }?.second?.let(::inAccount)
-        // The part comes from the account the user confirmed: its index rides on the download URL.
-        val user = authUser(web.url)
-        val url = if (user != null && Uri.parse(url0).getQueryParameter("authuser") == null && !url0.contains("/u/"))
-            Uri.parse(url0).buildUpon().appendQueryParameter("authuser", user.toString()).build().toString() else url0
+        setDownloadWait(null)
+        diagnostics.record(TakeoutDiagnosticEvent.Phase(TakeoutDiagnosticPhase.HandingOver))
         val cm = CookieManager.getInstance()
         val cookies = buildMap {
             cm.getCookie(url)?.let { put(url, it) }
@@ -663,10 +896,11 @@ class TakeoutBrowserActivity : ComponentActivity() {
                     put("index", index)
                     user?.let { put("authuser", it) }
                     put("user_agent", userAgent)
-                    put("account", emailOf(state.input.account))
+                    put("account", account)
                     putJsonObject("cookies") { for ((k, v) in cookies) put(k, v) }
                 })
             } catch (e: Exception) {
+                diagnostics.record(TakeoutDiagnosticEvent.Error(TakeoutDiagnosticError.PartHandoffFailed))
                 Log.w(TAG, "Handing a Takeout part to the core failed: ${e.javaClass.simpleName}")
             }
             refreshProgress()
@@ -675,28 +909,24 @@ class TakeoutBrowserActivity : ComponentActivity() {
         runOnUiThread {
             // Opening the parts on their own after Confirm: the next one, with no tap.
             if (queue.isNotEmpty()) {
-                openNextPart()
+                choosePart(returnToManage = true)
                 return@runOnUiThread
             }
-            val m = manage?.let(::inAccount)
-            when {
-                m != null -> web.loadUrl(m)
-                next < links.size -> web.loadUrl(inAccount(links[next]))
-            }
+            val target = manage ?: links.getOrNull(next)
+            if (target != null && downloadBrowsing()) loadSelectedDownload(target)
         }
     }
 
     /**
-     * This export's parts as the core reports them: the panel's progress and Details. [then] runs
-     * on the main thread after them, also when the core did not answer.
+     * This export's parts as the core reports them, for panel progress and Details.
      */
-    private fun refreshProgress(then: () -> Unit = {}) {
+    private fun refreshProgress() {
         worker.execute {
             val s = runCatching {
                 MostJson.decodeFromJsonElement(GPhotosStatus.serializer(), AndroidCore.callBlocking("gphotos.status", JsonObject(emptyMap())))
             }.getOrNull()
             if (s == null) {
-                runOnUiThread { if (!isFinishing && !isDestroyed) then() }
+                diagnostics.record(TakeoutDiagnosticEvent.Error(TakeoutDiagnosticError.CoreStatusUnavailable))
                 return@execute
             }
             val mine: List<GPhotosPart> = s.parts.filter { it.exportId == exportId }.sortedBy { it.index }
@@ -706,13 +936,16 @@ class TakeoutBrowserActivity : ComponentActivity() {
                 emailParts = listed
                 state.metered = s.metered && s.settings.wifiOnly
                 state.update { it.copy(parts = mine, total = maxOf(it.total, queue.size, listed)) }
-                then()
+                val panel = takeoutPanel(state.input)
+                diagnostics.record(TakeoutDiagnosticEvent.Progress(panel.handedCount, state.input.total, mine.count { it.state == "done" }))
+                if (panel.safeToClose) diagnostics.record(TakeoutDiagnosticEvent.Phase(TakeoutDiagnosticPhase.ReadyToClose))
             }
         }
     }
 
     /** Cancel: closes at once when nothing was handed over, else asks first. */
     private fun cancel() {
+        diagnostics.record(TakeoutDiagnosticEvent.Recovery(TakeoutDiagnosticRecovery.CancelRequested))
         if (takeoutCancelPrompt(takeoutPanel(state.input)) == null) finish() else state.asking = true
     }
 
